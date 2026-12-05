@@ -6,6 +6,8 @@ document.addEventListener('DOMContentLoaded', () => {
     
     let currentTheme = localStorage.getItem('snapclone_theme') || 'light';
     let currentLang = localStorage.getItem('snapclone_lang') || 'zh';
+    let cookiesState = { configured: false, domains: [] };
+    let cookiesNoticeKey = '';
 
     function applyTheme(theme) {
         if (theme === 'dark') {
@@ -23,6 +25,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function applyLanguage(lang) {
         window.setLanguage(lang);
+        renderCookiesStatus(cookiesState);
         if (lang === 'zh') {
             langBoxPrimary.textContent = '中';
             langBoxSecondary.textContent = 'En';
@@ -322,20 +325,26 @@ document.addEventListener('DOMContentLoaded', () => {
     const cookiesDeleteBtn = document.getElementById('cookiesDeleteBtn');
     const cookiesStatusEl = document.getElementById('cookiesStatus');
 
-    function renderCookiesStatus(status) {
-        if (!cookiesStatusEl) return;
-        if (status.configured) {
+    function renderCookiesStatus(status, noticeKey = cookiesNoticeKey) {
+        const el = document.getElementById('cookiesStatus');
+        if (!el) return;
+        let text;
+        if (status && status.configured) {
             const domains = (status.domains && status.domains.length) ? status.domains.join(', ') : 'cookies.txt';
-            cookiesStatusEl.textContent = window.t('cookiesStatusActive').replace('{domains}', domains);
+            text = window.t('cookiesStatusActive').replace('{domains}', domains);
         } else {
-            cookiesStatusEl.textContent = window.t('cookiesStatusNone');
+            text = window.t('cookiesStatusNone');
         }
+        if (noticeKey) text = window.t(noticeKey) + ' — ' + text;
+        el.textContent = text;
     }
 
     async function refreshCookiesStatus() {
         try {
             const resp = await fetch('/api/cookies/status');
-            renderCookiesStatus(await resp.json());
+            cookiesState = await resp.json();
+            cookiesNoticeKey = '';
+            renderCookiesStatus(cookiesState);
         } catch (e) {
             if (cookiesStatusEl) cookiesStatusEl.textContent = e.message;
         }
@@ -363,8 +372,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 const resp = await fetch('/api/cookies/upload', { method: 'POST', body: fd });
                 const data = await resp.json();
                 if (!resp.ok || !data.success) throw new Error(data.detail || window.t('cookiesInvalid'));
-                renderCookiesStatus({ configured: true, domains: data.domains || [] });
-                cookiesStatusEl.textContent = window.t('cookiesUploadOk') + ' — ' + cookiesStatusEl.textContent;
+                cookiesState = { configured: true, domains: data.domains || [] };
+                cookiesNoticeKey = 'cookiesUploadOk';
+                renderCookiesStatus(cookiesState);
             } catch (e) {
                 showError(e.message, 'cookiesError');
             } finally {
@@ -379,8 +389,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 await fetch('/api/cookies', { method: 'DELETE' });
                 if (cookiesFileInput) cookiesFileInput.value = '';
                 cookiesFileName.textContent = window.t('noFileChosen');
-                renderCookiesStatus({ configured: false, domains: [] });
-                cookiesStatusEl.textContent = window.t('cookiesDeleted');
+                cookiesState = { configured: false, domains: [] };
+                cookiesNoticeKey = 'cookiesDeleted';
+                renderCookiesStatus(cookiesState);
             } catch (e) {
                 showError(e.message, 'cookiesError');
             }

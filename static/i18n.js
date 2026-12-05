@@ -54,11 +54,11 @@ const translations = {
 
         // Cookies
         cookiesTitle: "登录态设置 (Cookies)",
-        cookiesDesc: "Instagram、Facebook 等站点需要登录才能看到视频。用浏览器扩展导出 Netscape 格式的 cookies.txt 并上传，解析和下载就会自动带上登录态。文件只保存在本机。",
-        cookiesStep1: "在 Chrome / Edge 浏览器中安装扩展 <strong>Get cookies.txt LOCALLY</strong>（或 Cookie-Editor）。",
-        cookiesStep2: "在该浏览器中登录目标网站（如 Instagram、Facebook）。",
-        cookiesStep3: "停留在该网站页面，点扩展图标 → Export，格式选 <strong>Netscape</strong>，导出 cookies.txt。若使用 Cookie-Editor，请勿填写导出密码。",
-        cookiesStep4: "回到本工具，在下方选择该文件并上传；成功后重新解析链接。",
+        cookiesDesc: "部分内容（如某些 Instagram Reel、私密帖子）需要登录才能看到。用浏览器扩展导出 Netscape 格式的 cookies.txt 并上传，解析和下载就会自动带上登录态。文件只保存在本机。",
+        cookiesStep1: "在 Chrome / Edge 中安装扩展 <strong>Get cookies.txt LOCALLY</strong>。",
+        cookiesStep2: "在该浏览器中登录目标网站（如 Instagram）。",
+        cookiesStep3: "停留在该网站页面，点扩展图标 → Export，导出 cookies.txt。",
+        cookiesStep4: "回到本工具上传该文件，然后重新解析链接。",
         cookiesChooseFile: "选择 cookies.txt",
         cookiesUploadBtn: "上传 Cookies",
         cookiesDeleteBtn: "移除 Cookies",
@@ -123,11 +123,11 @@ const translations = {
 
         // Cookies
         cookiesTitle: "Login State (Cookies)",
-        cookiesDesc: "Sites like Instagram and Facebook require a login to reveal videos. Export a Netscape-format cookies.txt from your browser extension and upload it; extraction and downloads will then use your login state. The file stays on this machine.",
-        cookiesStep1: "Install the <strong>Get cookies.txt LOCALLY</strong> extension (or Cookie-Editor) in Chrome / Edge.",
-        cookiesStep2: "Log in to the target site in that browser (e.g. Instagram, Facebook).",
-        cookiesStep3: "Stay on that site's page, open the extension → Export, choose <strong>Netscape</strong> format, and save cookies.txt. If using Cookie-Editor, leave the export password empty.",
-        cookiesStep4: "Come back here, choose the file below and upload it, then parse your link again.",
+        cookiesDesc: "Some content (e.g. certain Instagram Reels or private posts) requires a login to be visible. Export a Netscape-format cookies.txt from your browser extension and upload it; extraction and downloads will then use your login state. The file stays on this machine.",
+        cookiesStep1: "Install the <strong>Get cookies.txt LOCALLY</strong> extension in Chrome / Edge.",
+        cookiesStep2: "Log in to the target site in that browser (e.g. Instagram).",
+        cookiesStep3: "Stay on that site's page, open the extension → Export, and save cookies.txt.",
+        cookiesStep4: "Upload the file here, then parse your link again.",
         cookiesChooseFile: "Choose cookies.txt",
         cookiesUploadBtn: "Upload Cookies",
         cookiesDeleteBtn: "Remove Cookies",
