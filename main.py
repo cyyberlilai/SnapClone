@@ -28,12 +28,34 @@ BEST_VIDEO_FORMAT = "bestvideo+bestaudio/best"
 TEMP_DOWNLOAD_SUFFIXES = (".part", ".temp", ".tmp", ".ytdl")
 
 
+def is_bilibili_url(url: str) -> bool:
+    return "bilibili.com" in url or "b23.tv" in url
+
+
+def should_fallback_to_ffmpeg(url: str, exc: Exception) -> bool:
+    if not is_bilibili_url(url):
+        return False
+    text = str(exc)
+    return ("567" in text and "Unknown Status" in text) or "403" in text
+
+
+def cleanup_download_candidates(dl_dir: str, file_id: str):
+    prefix = f"{file_id}."
+    try:
+        for entry in os.scandir(dl_dir):
+            if entry.is_file() and entry.name.startswith(prefix):
+                remove_file(entry.path)
+    except FileNotFoundError:
+        pass
+
+
 def build_video_ydl_opts(
     *,
     download: bool,
     outtmpl: Optional[str] = None,
     progress_hooks: Optional[list] = None,
     restrict_filenames: bool = False,
+    force_ffmpeg: bool = False,
 ) -> dict:
     opts = {
         "quiet": True,
@@ -41,7 +63,19 @@ def build_video_ydl_opts(
         "noplaylist": True,
         "format": BEST_VIDEO_FORMAT,
         "merge_output_format": "mp4",
+        "socket_timeout": 20,
+        "retries": 3,
+        "fragment_retries": 3,
     }
+
+    # YouTube may need a JS runtime for signature/n challenges. Prefer bun when deno is absent.
+    if not shutil.which("deno") and shutil.which("bun"):
+        opts["js_runtimes"] = {"bun": {}}
+
+    if force_ffmpeg:
+        # Bilibili CDNs may reject FFmpeg requests without a Range header (403/567).
+        opts["external_downloader"] = {"http": "ffmpeg"}
+        opts["http_headers"] = {"Range": "bytes=0-"}
 
     if download:
         if not outtmpl:
@@ -116,6 +150,17 @@ def build_download_name(title: str, ext: str) -> str:
 def guess_media_type(path: str) -> str:
     media_type, _ = mimetypes.guess_type(path)
     return media_type or "application/octet-stream"
+
+
+def pick_best_thumbnail_url(info: dict) -> str:
+    thumbnails = info.get('thumbnails') or []
+    if not thumbnails:
+        return info.get('thumbnail') or ''
+    sized = [t for t in thumbnails if t.get('width')]
+    if sized:
+        best = max(sized, key=lambda t: (t.get('width') or 0, t.get('height') or 0))
+        return best.get('url') or ''
+    return thumbnails[-1].get('url') or info.get('thumbnail') or ''
 
 
 def media_quality_key(media_format: dict) -> tuple:
@@ -205,18 +250,7 @@ def extract_media_info(request: URLRequest):
             info_dict = ydl.extract_info(request.url, download=False)
             title = info_dict.get('title', 'Unknown_Title')
             
-            # Find the best thumbnail by width
-            thumbnails = info_dict.get('thumbnails', [])
-            if thumbnails:
-                # Sort by width descending
-                best_thumb = sorted(
-                    [t for t in thumbnails if t.get('width')], 
-                    key=lambda x: x['width'], 
-                    reverse=True
-                )
-                thumbnail = best_thumb[0]['url'] if best_thumb else thumbnails[-1]['url']
-            else:
-                thumbnail = info_dict.get('thumbnail', '')
+            thumbnail = pick_best_thumbnail_url(info_dict)
             
             direct_url = pick_best_stream_url(info_dict)
             
@@ -249,28 +283,39 @@ def download_best_quality(url: str, background_tasks: BackgroundTasks):
     os.makedirs(dl_dir, exist_ok=True)
     file_id = str(uuid.uuid4())
     outtmpl = os.path.join(dl_dir, f"{file_id}.%(ext)s")
-    ydl_opts = build_video_ydl_opts(download=True, outtmpl=outtmpl)
-    
-    try:
+
+    def do_download(force_ffmpeg: bool = False):
+        ydl_opts = build_video_ydl_opts(
+            download=True, outtmpl=outtmpl, force_ffmpeg=force_ffmpeg
+        )
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(url, download=True)
             filename = find_downloaded_media_file(dl_dir, file_id, info)
             if not filename:
                 raise FileNotFoundError("Downloaded file not found")
-            
+
             title = info.get('title') or info.get('id') or 'download'
             final_ext = os.path.splitext(filename)[1].lower()
             download_name = build_download_name(title, final_ext)
             encoded_title = quote(download_name.encode('utf-8'))
             media_type = guess_media_type(filename)
-            
+
             background_tasks.add_task(remove_file, filename)
             return FileResponse(
                 path=filename,
                 media_type=media_type,
                 headers={'Content-Disposition': f"attachment; filename*=UTF-8''{encoded_title}"}
             )
+
+    try:
+        return do_download()
     except Exception as e:
+        if should_fallback_to_ffmpeg(url, e):
+            cleanup_download_candidates(dl_dir, file_id)
+            try:
+                return do_download(force_ffmpeg=True)
+            except Exception as fallback_error:
+                return {"success": False, "error": str(fallback_error)}
         return {"success": False, "error": str(e)}
 
 # --- BATCH PROGRESS SSE LOGIC ---
@@ -343,7 +388,7 @@ def run_batch_video_download(batch_id: str, urls: list):
                 "msg": f"Downloading video {current_idx}/{total_urls}"
             })
 
-    ydl_opts = build_video_ydl_opts(
+    base_opts = build_video_ydl_opts(
         download=True,
         outtmpl=os.path.join(batch_dir, '%(title)s_%(id)s.%(ext)s'),
         progress_hooks=[progress_hook],
@@ -351,13 +396,31 @@ def run_batch_video_download(batch_id: str, urls: list):
     )
 
     try:
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            for index, url in enumerate(urls):
-                progress_data[batch_id]['current_item'] = index + 1
-                progress_data[batch_id]['msg'] = f"Processing {index+1}/{len(urls)}..."
-                try:
+        for index, url in enumerate(urls):
+            progress_data[batch_id]['current_item'] = index + 1
+            progress_data[batch_id]['msg'] = f"Processing {index+1}/{len(urls)}..."
+            try:
+                with yt_dlp.YoutubeDL(base_opts) as ydl:
                     ydl.download([url])
-                except: continue
+            except Exception as e:
+                if should_fallback_to_ffmpeg(url, e):
+                    progress_data[batch_id]['msg'] = (
+                        f"Downloading video {index+1}/{len(urls)} (compatibility mode)"
+                    )
+                    try:
+                        fallback_opts = build_video_ydl_opts(
+                            download=True,
+                            outtmpl=os.path.join(batch_dir, '%(title)s_%(id)s.%(ext)s'),
+                            progress_hooks=[progress_hook],
+                            restrict_filenames=True,
+                            force_ffmpeg=True,
+                        )
+                        with yt_dlp.YoutubeDL(fallback_opts) as ydl:
+                            ydl.download([url])
+                    except Exception:
+                        continue
+                else:
+                    continue
         
         progress_data[batch_id]['status'] = 'zipping'
         progress_data[batch_id]['msg'] = 'Packing files into ZIP...'
@@ -425,8 +488,7 @@ def run_batch_thumbnail_download(batch_id: str, urls: list):
                     })
                     try:
                         info = ydl.extract_info(url, download=False)
-                        thumbnails = info.get('thumbnails', [])
-                        thumb_url = thumbnails[-1]['url'] if thumbnails else info.get('thumbnail')
+                        thumb_url = pick_best_thumbnail_url(info)
                         if thumb_url:
                             resp = requests.get(thumb_url, timeout=10)
                             if resp.status_code == 200:
