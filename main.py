@@ -26,6 +26,69 @@ progress_data: Dict[str, dict] = {}
 # Get absolute best quality and merge into mp4 container
 BEST_VIDEO_FORMAT = "bestvideo+bestaudio/best"
 TEMP_DOWNLOAD_SUFFIXES = (".part", ".temp", ".tmp", ".ytdl")
+COOKIE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cookies.txt")
+
+
+def get_ytdlp_cookie_opts() -> dict:
+    """Pass the locally stored cookies.txt to yt-dlp when available."""
+    if os.path.isfile(COOKIE_FILE) and os.path.getsize(COOKIE_FILE) > 0:
+        return {"cookiefile": COOKIE_FILE}
+    return {}
+
+
+def get_requests_cookies():
+    """Load cookies.txt into a requests cookie jar for the image proxy."""
+    jar = requests.cookies.RequestsCookieJar()
+    if not os.path.isfile(COOKIE_FILE):
+        return jar
+    try:
+        with open(COOKIE_FILE, 'r', encoding='utf-8', errors='ignore') as fh:
+            for raw in fh:
+                line = raw.rstrip('\r\n')
+                if not line:
+                    continue
+                http_only = line.startswith('#HttpOnly_')
+                if http_only:
+                    line = line[len('#HttpOnly_'):]
+                elif line.startswith('#'):
+                    continue
+                parts = line.split('\t')
+                if len(parts) < 7:
+                    continue
+                domain, _, path, secure, expiry, name, value = parts[:7]
+                try:
+                    expires = int(expiry) if expiry.strip() else None
+                except ValueError:
+                    expires = None
+                if name.strip():
+                    jar.set(
+                        name.strip(), value.strip(), domain=domain.strip(),
+                        path=path.strip() or '/', secure=secure.strip().upper() == 'TRUE',
+                        expires=expires, rest={'HttpOnly': http_only},
+                    )
+    except Exception as exc:
+        print("Failed to load cookies.txt:", exc)
+    return jar
+
+
+def cookie_file_domains() -> list:
+    domains = set()
+    if not os.path.isfile(COOKIE_FILE):
+        return []
+    try:
+        with open(COOKIE_FILE, 'r', encoding='utf-8', errors='ignore') as fh:
+            for raw in fh:
+                line = raw.strip()
+                if line.startswith('#HttpOnly_'):
+                    line = line[len('#HttpOnly_'):]
+                elif line.startswith('#'):
+                    continue
+                parts = line.split('\t')
+                if len(parts) >= 7 and parts[0]:
+                    domains.add(parts[0].lstrip('.'))
+    except Exception:
+        pass
+    return sorted(domains)
 
 
 def is_bilibili_url(url: str) -> bool:
@@ -67,6 +130,7 @@ def build_video_ydl_opts(
         "retries": 3,
         "fragment_retries": 3,
     }
+    opts.update(get_ytdlp_cookie_opts())
 
     # YouTube may need a JS runtime for signature/n challenges. Prefer bun when deno is absent.
     if not shutil.which("deno") and shutil.which("bun"):
@@ -214,7 +278,7 @@ async def proxy_image(url: str, download: bool = False):
             elif "bilibili.com" in url:
                 headers['Referer'] = "https://www.bilibili.com/"
             
-        resp = requests.get(url, headers=headers, timeout=20, stream=True)
+        resp = requests.get(url, headers=headers, cookies=get_requests_cookies(), timeout=20, stream=True)
         resp.raise_for_status()
         
         content_type = resp.headers.get('Content-Type', 'image/jpeg')
@@ -233,6 +297,43 @@ async def proxy_image(url: str, download: bool = False):
     except Exception as e:
         print(f"Proxy error: {e}")
         raise HTTPException(status_code=400, detail=str(e))
+
+@app.get("/api/cookies/status")
+def cookies_status():
+    configured = os.path.isfile(COOKIE_FILE) and os.path.getsize(COOKIE_FILE) > 0
+    return {
+        "success": True,
+        "configured": configured,
+        "domains": cookie_file_domains() if configured else [],
+        "size": os.path.getsize(COOKIE_FILE) if configured else 0,
+    }
+
+
+@app.post("/api/cookies/upload")
+async def upload_cookies(file: UploadFile = File(...)):
+    content = await file.read()
+    text = content.decode('utf-8', errors='ignore')
+    looks_valid = (
+        'Netscape HTTP Cookie File' in text
+        or any(
+            len(line.split('\t')) >= 7
+            for line in text.splitlines()
+            if line.strip() and not line.startswith('#')
+        )
+    )
+    if not looks_valid:
+        raise HTTPException(status_code=400, detail="不是有效的 Netscape 格式 cookies.txt 文件")
+    with open(COOKIE_FILE, 'wb') as fh:
+        fh.write(content)
+    return {"success": True, "domains": cookie_file_domains(), "size": len(content)}
+
+
+@app.delete("/api/cookies")
+def delete_cookies():
+    if os.path.isfile(COOKIE_FILE):
+        os.remove(COOKIE_FILE)
+    return {"success": True}
+
 
 @app.get("/")
 def read_root():
@@ -476,8 +577,10 @@ def run_batch_thumbnail_download(batch_id: str, urls: list):
     total_urls = len(urls)
     
     try:
+        ydl_opts = {'quiet': True, 'extract_flat': False}
+        ydl_opts.update(get_ytdlp_cookie_opts())
         with zipfile.ZipFile(zip_path, 'w') as zipf:
-            with yt_dlp.YoutubeDL({'quiet': True, 'extract_flat': False}) as ydl:
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                 for index, url in enumerate(urls):
                     current_idx = index + 1
                     progress_data[batch_id].update({

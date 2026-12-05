@@ -183,6 +183,36 @@
 
                 <div id="batchVideoError" class="hidden error-msg" style="margin-top: 1.5rem; font-size: 0.9rem;"></div>
             </div>
+
+            <!-- Cookies Settings -->
+            <div class="tool-card glass-card">
+                <h2>
+                    <svg class="tool-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 11V5m0 0a2 2 0 110-4 2 2 0 010 4zm-6 8a2 2 0 110-4 2 2 0 010 4zm12 0a2 2 0 110-4 2 2 0 010 4zm-6 6a2 2 0 110-4 2 2 0 010 4zM12 11l5 3m-5-3L7 14m5-3l5-3m-5 3L7 8"></path></svg>
+                    <span data-i18n="cookiesTitle">登录态设置 (Cookies)</span>
+                </h2>
+                <p data-i18n="cookiesDesc" style="font-size: 0.95rem; color: var(--text-muted); margin-bottom: 1.5rem; line-height: 1.6;"></p>
+                <ol style="font-size: 0.85rem; color: var(--text-muted); line-height: 1.8; margin: 0 0 2rem 1.2rem; padding-left: 0.5rem;">
+                    <li data-i18n="cookiesStep1"></li>
+                    <li data-i18n="cookiesStep2"></li>
+                    <li data-i18n="cookiesStep3"></li>
+                    <li data-i18n="cookiesStep4"></li>
+                </ol>
+                <div style="display: flex; flex-direction: column; gap: 1.5rem;">
+                    <div class="custom-file-input">
+                        <label for="cookiesFileInput" class="file-label">
+                            <span data-i18n="cookiesChooseFile">选择 cookies.txt</span>
+                        </label>
+                        <span id="cookiesFileName" class="file-name" data-i18n="noFileChosen">未选择文件</span>
+                        <input type="file" id="cookiesFileInput" accept=".txt" style="display: none;">
+                    </div>
+                    <div style="display: flex; gap: 1rem;">
+                        <button id="cookiesUploadBtn" class="dl-btn btn-amber" style="flex: 1; justify-content: center;" data-i18n="cookiesUploadBtn">上传 Cookies</button>
+                        <button id="cookiesDeleteBtn" class="dl-btn btn-blue" style="flex: 1; justify-content: center;" data-i18n="cookiesDeleteBtn">移除 Cookies</button>
+                    </div>
+                    <p id="cookiesStatus" style="font-size: 0.85rem; color: var(--text-muted); line-height: 1.6;"></p>
+                </div>
+                <div id="cookiesError" class="hidden error-msg" style="margin-top: 1.5rem; font-size: 0.9rem;"></div>
+            </div>
         </section>
     </div>
     <script src="/static/script.js?v=5"></script>

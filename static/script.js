@@ -314,4 +314,76 @@ document.addEventListener('DOMContentLoaded', () => {
             batchVideoDownloadBtn.disabled = false;
         }
     });
+
+    // --- COOKIES UPLOAD ---
+    const cookiesFileInput = document.getElementById('cookiesFileInput');
+    const cookiesFileName = document.getElementById('cookiesFileName');
+    const cookiesUploadBtn = document.getElementById('cookiesUploadBtn');
+    const cookiesDeleteBtn = document.getElementById('cookiesDeleteBtn');
+    const cookiesStatusEl = document.getElementById('cookiesStatus');
+
+    function renderCookiesStatus(status) {
+        if (!cookiesStatusEl) return;
+        if (status.configured) {
+            const domains = (status.domains && status.domains.length) ? status.domains.join(', ') : 'cookies.txt';
+            cookiesStatusEl.textContent = window.t('cookiesStatusActive').replace('{domains}', domains);
+        } else {
+            cookiesStatusEl.textContent = window.t('cookiesStatusNone');
+        }
+    }
+
+    async function refreshCookiesStatus() {
+        try {
+            const resp = await fetch('/api/cookies/status');
+            renderCookiesStatus(await resp.json());
+        } catch (e) {
+            if (cookiesStatusEl) cookiesStatusEl.textContent = e.message;
+        }
+    }
+    refreshCookiesStatus();
+
+    if (cookiesFileInput) {
+        cookiesFileInput.addEventListener('change', () => {
+            const f = cookiesFileInput.files[0];
+            cookiesFileName.textContent = f ? f.name : window.t('noFileChosen');
+        });
+    }
+
+    if (cookiesUploadBtn) {
+        cookiesUploadBtn.addEventListener('click', async () => {
+            const file = cookiesFileInput && cookiesFileInput.files[0];
+            if (!file) {
+                showError(window.t('cookiesInvalid'), 'cookiesError');
+                return;
+            }
+            const fd = new FormData();
+            fd.append('file', file);
+            cookiesUploadBtn.disabled = true;
+            try {
+                const resp = await fetch('/api/cookies/upload', { method: 'POST', body: fd });
+                const data = await resp.json();
+                if (!resp.ok || !data.success) throw new Error(data.detail || window.t('cookiesInvalid'));
+                renderCookiesStatus({ configured: true, domains: data.domains || [] });
+                cookiesStatusEl.textContent = window.t('cookiesUploadOk') + ' — ' + cookiesStatusEl.textContent;
+            } catch (e) {
+                showError(e.message, 'cookiesError');
+            } finally {
+                cookiesUploadBtn.disabled = false;
+            }
+        });
+    }
+
+    if (cookiesDeleteBtn) {
+        cookiesDeleteBtn.addEventListener('click', async () => {
+            try {
+                await fetch('/api/cookies', { method: 'DELETE' });
+                if (cookiesFileInput) cookiesFileInput.value = '';
+                cookiesFileName.textContent = window.t('noFileChosen');
+                renderCookiesStatus({ configured: false, domains: [] });
+                cookiesStatusEl.textContent = window.t('cookiesDeleted');
+            } catch (e) {
+                showError(e.message, 'cookiesError');
+            }
+        });
+    }
 });

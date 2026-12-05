@@ -5,6 +5,7 @@ __pycache__/
 
 # 敏感数据与本地配置
 fb_info.json
+cookies.txt
 .DS_Store
 .env
 
