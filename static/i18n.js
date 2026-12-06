@@ -54,9 +54,9 @@ const translations = {
 
         // Cookies
         cookiesTitle: "登录态设置 (Cookies)",
-        cookiesDesc: "部分内容（如某些 Instagram Reel、私密帖子）需要登录才能看到。用浏览器扩展导出 Netscape 格式的 cookies.txt 并上传，解析和下载就会自动带上登录态。文件只保存在本机。",
+        cookiesDesc: "部分内容（如 Reddit 视频、私密帖子、某些 Instagram Reel）需要登录才能看到。用浏览器扩展导出 Netscape 格式的 cookies.txt 并上传，解析和下载就会自动带上登录态。文件只保存在本机。",
         cookiesStep1: "在 Chrome / Edge 中安装扩展 <strong>Get cookies.txt LOCALLY</strong>。",
-        cookiesStep2: "在该浏览器中登录目标网站（如 Instagram）。",
+        cookiesStep2: "在该浏览器中登录目标网站（如 Instagram、Reddit）。",
         cookiesStep3: "停留在该网站页面，点扩展图标 → Export，导出 cookies.txt。",
         cookiesStep4: "回到本工具上传该文件，然后重新解析链接。",
         cookiesChooseFile: "选择 cookies.txt",
@@ -123,9 +123,9 @@ const translations = {
 
         // Cookies
         cookiesTitle: "Login State (Cookies)",
-        cookiesDesc: "Some content (e.g. certain Instagram Reels or private posts) requires a login to be visible. Export a Netscape-format cookies.txt from your browser extension and upload it; extraction and downloads will then use your login state. The file stays on this machine.",
+        cookiesDesc: "Some content (e.g. Reddit videos, private posts, or certain Instagram Reels) requires a login to be visible. Export a Netscape-format cookies.txt from your browser extension and upload it; extraction and downloads will then use your login state. The file stays on this machine.",
         cookiesStep1: "Install the <strong>Get cookies.txt LOCALLY</strong> extension in Chrome / Edge.",
-        cookiesStep2: "Log in to the target site in that browser (e.g. Instagram).",
+        cookiesStep2: "Log in to the target site in that browser (e.g. Instagram, Reddit).",
         cookiesStep3: "Stay on that site's page, open the extension → Export, and save cookies.txt.",
         cookiesStep4: "Upload the file here, then parse your link again.",
         cookiesChooseFile: "Choose cookies.txt",
