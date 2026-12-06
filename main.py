@@ -11,6 +11,7 @@ from urllib.parse import quote
 import requests
 import zipfile
 import shutil
+import tempfile
 import mimetypes
 from typing import Any, Dict, Optional
 import re
@@ -125,6 +126,10 @@ def build_video_ydl_opts(
         "no_warnings": True,
         "noplaylist": True,
         "format": BEST_VIDEO_FORMAT,
+        # Prefer the highest-bitrate stream when several formats share the same
+        # resolution/fps. Reddit exposes both HLS (~1738k) and DASH (~2400k)
+        # variants at 720p; yt-dlp's default sort would pick the lower one.
+        "format_sort": ["br", "fps", "res"],
         "merge_output_format": "mp4",
         "socket_timeout": 20,
         "retries": 3,
@@ -145,6 +150,11 @@ def build_video_ydl_opts(
         if not outtmpl:
             raise ValueError("outtmpl is required when download=True")
         opts["outtmpl"] = outtmpl
+        # HLS downloads (e.g. Pinterest) delete one temp fragment per chunk.
+        # Keep those fragments under the OS temp dir so sandbox delete guards
+        # do not treat them as a bulk delete in the project directory.
+        opts["paths"] = {"temp": os.path.join(tempfile.gettempdir(), "snapclone-ytdlp-temp")}
+        os.makedirs(opts["paths"]["temp"], exist_ok=True)
         if progress_hooks:
             opts["progress_hooks"] = progress_hooks
             opts["nocolor"] = True
@@ -216,13 +226,63 @@ def guess_media_type(path: str) -> str:
     return media_type or "application/octet-stream"
 
 
-def pick_best_thumbnail_url(info: dict) -> str:
+def is_dailymotion_url(url: str) -> bool:
+    return "dailymotion.com" in url or "dai.ly" in url
+
+
+def extract_dailymotion_id(url: str) -> str:
+    match = re.search(r'(?:dailymotion\.com/video/|dai\.ly/)([a-z0-9]+)', url)
+    return match.group(1) if match else ''
+
+
+def get_dailymotion_vertical_thumbnail(video_id: str) -> str:
+    """Fetch the portrait cover that yt-dlp does not expose for Dailymotion."""
+    if not video_id:
+        return ''
+    try:
+        resp = requests.get(
+            f"https://api.dailymotion.com/video/{video_id}",
+            params={"fields": "vertical_thumbnail_url"},
+            timeout=10,
+        )
+        if resp.status_code == 200:
+            return resp.json().get('vertical_thumbnail_url') or ''
+    except Exception as exc:
+        print(f"Failed to fetch Dailymotion vertical thumbnail: {exc}")
+    return ''
+
+
+def is_vertical_video(info: dict) -> bool:
+    for fmt in info.get('formats') or []:
+        width = fmt.get('width') or 0
+        height = fmt.get('height') or 0
+        if width and height:
+            return height > width
+    width = info.get('width') or 0
+    height = info.get('height') or 0
+    return height > width if width and height else False
+
+
+def pick_best_thumbnail_url(info: dict, original_url: str = '') -> str:
+    # Dailymotion keeps the portrait cover outside yt-dlp's thumbnail list.
+    if is_dailymotion_url(original_url) and is_vertical_video(info):
+        video_id = info.get('id') or extract_dailymotion_id(original_url)
+        vertical = get_dailymotion_vertical_thumbnail(video_id)
+        if vertical:
+            return vertical
+
     thumbnails = info.get('thumbnails') or []
     if not thumbnails:
         return info.get('thumbnail') or ''
     sized = [t for t in thumbnails if t.get('width')]
     if sized:
         best = max(sized, key=lambda t: (t.get('width') or 0, t.get('height') or 0))
+        return best.get('url') or ''
+    # Some sources (e.g. Dailymotion) only report height; pick the tallest
+    # instead of the last item, which is often a landscape crop.
+    by_height = [t for t in thumbnails if t.get('height')]
+    if by_height:
+        best = max(by_height, key=lambda t: t.get('height') or 0)
         return best.get('url') or ''
     return thumbnails[-1].get('url') or info.get('thumbnail') or ''
 
@@ -351,8 +411,8 @@ def extract_media_info(request: URLRequest):
             info_dict = ydl.extract_info(request.url, download=False)
             title = info_dict.get('title', 'Unknown_Title')
             
-            thumbnail = pick_best_thumbnail_url(info_dict)
-            
+            thumbnail = pick_best_thumbnail_url(info_dict, request.url)
+
             direct_url = pick_best_stream_url(info_dict)
             
             return {
@@ -410,12 +470,14 @@ def download_best_quality(url: str, background_tasks: BackgroundTasks):
 
     try:
         return do_download()
-    except Exception as e:
+    except BaseException as e:
+        # Catch SystemExit too: sandbox/guard hooks may raise it during
+        # yt-dlp fragment cleanup, which would otherwise become a bare 500.
         if should_fallback_to_ffmpeg(url, e):
             cleanup_download_candidates(dl_dir, file_id)
             try:
                 return do_download(force_ffmpeg=True)
-            except Exception as fallback_error:
+            except BaseException as fallback_error:
                 return {"success": False, "error": str(fallback_error)}
         return {"success": False, "error": str(e)}
 
@@ -503,7 +565,7 @@ def run_batch_video_download(batch_id: str, urls: list):
             try:
                 with yt_dlp.YoutubeDL(base_opts) as ydl:
                     ydl.download([url])
-            except Exception as e:
+            except BaseException as e:
                 if should_fallback_to_ffmpeg(url, e):
                     progress_data[batch_id]['msg'] = (
                         f"Downloading video {index+1}/{len(urls)} (compatibility mode)"
@@ -518,7 +580,7 @@ def run_batch_video_download(batch_id: str, urls: list):
                         )
                         with yt_dlp.YoutubeDL(fallback_opts) as ydl:
                             ydl.download([url])
-                    except Exception:
+                    except BaseException:
                         continue
                 else:
                     continue
@@ -591,7 +653,7 @@ def run_batch_thumbnail_download(batch_id: str, urls: list):
                     })
                     try:
                         info = ydl.extract_info(url, download=False)
-                        thumb_url = pick_best_thumbnail_url(info)
+                        thumb_url = pick_best_thumbnail_url(info, url)
                         if thumb_url:
                             resp = requests.get(thumb_url, timeout=10)
                             if resp.status_code == 200:

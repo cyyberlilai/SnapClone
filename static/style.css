@@ -207,7 +207,7 @@ body {
 /* Primary Action Button - Gold */
 .btn-hero {
     background: var(--brand-grad);
-    color: var(--text-main); 
+    color: #0f172a;
     border: none;
     padding: 0 2rem;
     font-weight: 800;

@@ -4,3 +4,4 @@ yt-dlp
 pydantic
 requests
 python-multipart
+yt-dlp-threads
