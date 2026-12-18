@@ -1,7 +1,9 @@
 const translations = {
     zh: {
         title: "SnapClone",
-        subtitle: "支持 1000+ 平台的万能无水印视频/图片解析下载工具",
+        heroBadge: "支持 1000+ 平台 · FFmpeg 无损合流",
+        heroTitle: "原画级万能媒体解析引擎",
+        subtitle: "粘贴链接即可一键提取最高画质原视频、无损音画合并与原始封面",
         singleExtractTitle: "单链接解析",
         inputPlaceholder: "在此粘贴视频、图片或网页链接 (例如: YouTube, TikTok...)",
         extractBtn: "解析链接",
@@ -13,7 +15,7 @@ const translations = {
         batchThumbDesc: "上传包含视频链接的 .txt 文件 (每行一个链接)，服务器将自动打包所有封面为 ZIP 文件供您下载。",
         batchThumbBtn: "批量下载封面 ZIP",
         batchThumbLoading: "正在后台批量解析并打包封面，可能需要几分钟，请勿刷新页面...",
-        batchVideoTitle: "批量下载原视频 (TXT)",
+        batchVideoTitle: "批量下载视频 (TXT)",
         batchVideoDesc: "上传包含视频链接的 .txt 文件 (每行一个链接)，服务器将在后台逐个下载各站点可获取的最高画质原始视频；如遇分离音视频源，将自动无损合并后再打包为 ZIP 文件。",
         batchVideoBtn: "批量下载视频 ZIP",
         batchVideoLoading: "正在后台逐个下载最高画质视频（文件体积较大）；如果站点提供的是分离音视频源，系统会自动无损合并。此过程可能需要较长时间，请耐心等待，切勿刷新页面...",
@@ -54,10 +56,10 @@ const translations = {
 
         // Cookies
         cookiesTitle: "登录态设置 (Cookies)",
-        cookiesDesc: "部分内容（如 Reddit 视频、私密帖子、某些 Instagram Reel）需要登录才能看到。用浏览器扩展导出 Netscape 格式的 cookies.txt 并上传，解析和下载就会自动带上登录态。文件只保存在本机。",
+        cookiesDesc: "绝大多数公开视频无需配置即可直接解析。仅部分内容（如 Reddit 视频、Instagram 特定帖子或私密内容）需要登录态；用下方扩展导出对应网站的 cookies.txt 上传即可（文件仅保存在本机）。",
         cookiesStep1: "在 Chrome / Edge 中安装扩展 <strong>Get cookies.txt LOCALLY</strong>。",
         cookiesStep2: "在该浏览器中登录目标网站（如 Instagram、Reddit）。",
-        cookiesStep3: "停留在该网站页面，点扩展图标 → Export，导出 cookies.txt。",
+        cookiesStep3: "停留在该网站页面，点扩展图标 → Export（使用默认 Netscape 格式），导出 cookies.txt。",
         cookiesStep4: "回到本工具上传该文件，然后重新解析链接。",
         cookiesChooseFile: "选择 cookies.txt",
         cookiesUploadBtn: "上传 Cookies",
@@ -66,11 +68,29 @@ const translations = {
         cookiesStatusActive: "当前状态：已生效，覆盖域名：{domains}",
         cookiesUploadOk: "Cookies 已保存并生效",
         cookiesDeleted: "Cookies 已移除",
-        cookiesInvalid: "请选择有效的 Netscape 格式 cookies.txt 文件"
+        cookiesInvalid: "请选择有效的 Netscape 格式 cookies.txt 文件",
+        cookiesExpand: "展开配置",
+        cookiesCollapse: "收起配置",
+        cookiesNavGuest: "Cookies：游客模式",
+        cookiesNavActive: "Cookies：已生效",
+        cookiesNavActiveCount: "Cookies：已生效 ({count})",
+        cookiesHelpBtn: "如何导出？",
+        cookiesDropHint: "拖拽 cookies.txt 到此处，或点击选择文件",
+        cookiesBadgeUnconfigured: "未配置 · 游客模式",
+        cookiesBadgeActiveCount: "已启用 {count} 个域名",
+        cookiesBadgeActive: "已启用 cookies",
+        cookiesLocalNote: "仅部分需登录内容需要，文件仅保存在本机",
+        cookiesDomainsPrefix: "覆盖域名：",
+
+        // Footer
+        footerCopyright: "© 2026 SnapClone",
+        footerPrivacy: "Cookies 仅在本地处理 · 不上传第三方"
     },
     en: {
         title: "SnapClone",
-        subtitle: "Universal watermark-free video/image downloader supporting 1000+ platforms",
+        heroBadge: "1000+ Platforms · Lossless FFmpeg Merge",
+        heroTitle: "Save Anything. In Original Quality.",
+        subtitle: "Paste any link to extract source-quality videos, lossless merged streams, and original thumbnails.",
         singleExtractTitle: "Single Link Extraction",
         inputPlaceholder: "Paste video, image, or web link here (e.g., YouTube, TikTok...)",
         extractBtn: "Extract Link",
@@ -82,7 +102,7 @@ const translations = {
         batchThumbDesc: "Upload a .txt file containing video links (one link per line), and the server will automatically pack all thumbnails into a ZIP file for you to download.",
         batchThumbBtn: "Batch Download Thumbnails ZIP",
         batchThumbLoading: "Parsing and packing thumbnails in the background, this may take a few minutes, please do not refresh the page...",
-        batchVideoTitle: "Batch Download Original Videos (TXT)",
+        batchVideoTitle: "Batch Download Videos (TXT)",
         batchVideoDesc: "Upload a .txt file containing video links (one per line). The server will download the highest-quality source video available for each site and merge streams losslessly only when the site provides video/audio separately before packing everything into a ZIP file.",
         batchVideoBtn: "Batch Download Videos ZIP",
         batchVideoLoading: "Downloading the highest-quality videos in the background (large files). When a site provides separate video/audio streams, they will be merged losslessly. This may take a long time depending on network speed and video quantity. Please do not refresh the page...",
@@ -123,10 +143,10 @@ const translations = {
 
         // Cookies
         cookiesTitle: "Login State (Cookies)",
-        cookiesDesc: "Some content (e.g. Reddit videos, private posts, or certain Instagram Reels) requires a login to be visible. Export a Netscape-format cookies.txt from your browser extension and upload it; extraction and downloads will then use your login state. The file stays on this machine.",
+        cookiesDesc: "Most public videos work without cookies. Only certain content (such as Reddit videos, specific Instagram posts, or private content) requires a login; export that site's cookies.txt with the extension below and upload it here (stored locally only).",
         cookiesStep1: "Install the <strong>Get cookies.txt LOCALLY</strong> extension in Chrome / Edge.",
         cookiesStep2: "Log in to the target site in that browser (e.g. Instagram, Reddit).",
-        cookiesStep3: "Stay on that site's page, open the extension → Export, and save cookies.txt.",
+        cookiesStep3: "Stay on that site's page, open the extension → Export (keep the default Netscape format), and save cookies.txt.",
         cookiesStep4: "Upload the file here, then parse your link again.",
         cookiesChooseFile: "Choose cookies.txt",
         cookiesUploadBtn: "Upload Cookies",
@@ -135,7 +155,23 @@ const translations = {
         cookiesStatusActive: "Status: active, domains: {domains}",
         cookiesUploadOk: "Cookies saved and active",
         cookiesDeleted: "Cookies removed",
-        cookiesInvalid: "Please choose a valid Netscape-format cookies.txt file"
+        cookiesInvalid: "Please choose a valid Netscape-format cookies.txt file",
+        cookiesExpand: "Configure",
+        cookiesCollapse: "Collapse",
+        cookiesNavGuest: "Cookies: Guest",
+        cookiesNavActive: "Cookies: Active",
+        cookiesNavActiveCount: "Cookies: Active ({count})",
+        cookiesHelpBtn: "How to export?",
+        cookiesDropHint: "Drop cookies.txt here, or click to browse",
+        cookiesBadgeUnconfigured: "Not configured · Guest",
+        cookiesBadgeActiveCount: "{count} domain(s) active",
+        cookiesBadgeActive: "Cookies active",
+        cookiesLocalNote: "Only needed for login-gated content · stored locally",
+        cookiesDomainsPrefix: "Domains: ",
+
+        // Footer
+        footerCopyright: "© 2026 SnapClone",
+        footerPrivacy: "Cookies processed locally · No third-party uploads"
     }
 };
 

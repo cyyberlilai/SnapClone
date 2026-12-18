@@ -1,0 +1,258 @@
+/**
+ * SnapClone Chrome Extension - Background Service Worker
+ * Sniffs video/audio network responses per tab and manages per-tab state & badge counts.
+ */
+
+const STORAGE_PREFIX = 'tabMedia:';
+
+const MEDIA_EXTENSIONS = new Set([
+  'mp4', 'webm', 'mov', 'm4v', 'mkv', 'flv', 'avi',
+  'm3u8', 'mpd',
+  'mp3', 'm4a', 'aac', 'ogg', 'opus', 'wav', 'flac'
+]);
+
+const AUDIO_EXTENSIONS = new Set(['mp3', 'm4a', 'aac', 'ogg', 'opus', 'wav', 'flac']);
+
+const SEGMENT_PATTERNS = [
+  /\.ts(\?|$)/i,
+  /\.m4s(\?|$)/i,
+  /(?:seg|chunk|frag)[_-]?\d+/i,
+  /range=\d+-\d+/i
+];
+
+function storageKey(tabId) {
+  return `${STORAGE_PREFIX}${tabId}`;
+}
+
+async function getTabMedia(tabId) {
+  if (tabId < 0) return [];
+  const data = await chrome.storage.session.get(storageKey(tabId));
+  return Array.isArray(data[storageKey(tabId)]) ? data[storageKey(tabId)] : [];
+}
+
+async function setTabMedia(tabId, items) {
+  if (tabId < 0) return;
+  await chrome.storage.session.set({ [storageKey(tabId)]: items });
+  await updateBadge(tabId, items.length);
+}
+
+async function updateBadge(tabId, count) {
+  try {
+    const text = count > 0 ? (count > 99 ? '99+' : String(count)) : '';
+    await chrome.action.setBadgeText({ tabId, text });
+    await chrome.action.setBadgeBackgroundColor({ tabId, color: '#d97706' });
+    await chrome.action.setBadgeTextColor({ tabId, color: '#ffffff' });
+  } catch {
+    // Tab may already be closed
+  }
+}
+
+function getHeader(headers, name) {
+  if (!Array.isArray(headers)) return '';
+  const target = name.toLowerCase();
+  const match = headers.find((h) => h.name && h.name.toLowerCase() === target);
+  return match && match.value ? match.value.trim() : '';
+}
+
+function extractExtension(url) {
+  try {
+    const parsed = new URL(url);
+    const pathname = parsed.pathname.toLowerCase();
+    const dotIdx = pathname.lastIndexOf('.');
+    if (dotIdx === -1) return '';
+    const ext = pathname.slice(dotIdx + 1).replace(/[^a-z0-9]/g, '');
+    return MEDIA_EXTENSIONS.has(ext) ? ext : '';
+  } catch {
+    return '';
+  }
+}
+
+function inferMediaInfo(url, contentType) {
+  const mime = (contentType || '').split(';')[0].trim().toLowerCase();
+  const ext = extractExtension(url);
+
+  if (SEGMENT_PATTERNS.some((re) => re.test(url))) {
+    return null;
+  }
+
+  let kind = '';
+  let format = ext ? ext.toUpperCase() : '';
+
+  if (mime.startsWith('video/')) {
+    kind = 'video';
+    if (!format) {
+      if (mime.includes('mp4')) format = 'MP4';
+      else if (mime.includes('webm')) format = 'WEBM';
+      else if (mime.includes('quicktime')) format = 'MOV';
+      else format = 'VIDEO';
+    }
+  } else if (mime.startsWith('audio/')) {
+    kind = 'audio';
+    if (!format) {
+      if (mime.includes('mpeg')) format = 'MP3';
+      else if (mime.includes('mp4') || mime.includes('aac')) format = 'M4A';
+      else if (mime.includes('ogg')) format = 'OGG';
+      else if (mime.includes('wav')) format = 'WAV';
+      else format = 'AUDIO';
+    }
+  } else if (mime.includes('mpegurl') || ext === 'm3u8') {
+    kind = 'video';
+    format = 'M3U8';
+  } else if (mime.includes('dash+xml') || ext === 'mpd') {
+    kind = 'video';
+    format = 'MPD';
+  } else if (ext) {
+    kind = AUDIO_EXTENSIONS.has(ext) ? 'audio' : 'video';
+    format = ext.toUpperCase();
+  }
+
+  if (!kind) return null;
+  return { kind, format, mime };
+}
+
+function deriveFilename(url, format, tabTitle) {
+  const ext = (format && format !== 'VIDEO' && format !== 'AUDIO')
+    ? format.toLowerCase()
+    : 'mp4';
+  try {
+    const parsed = new URL(url);
+    const seg = parsed.pathname.split('/').filter(Boolean).pop() || '';
+    const cleaned = decodeURIComponent(seg).replace(/[\\/:*?"<>|]/g, '_').trim();
+    if (cleaned && cleaned.includes('.') && cleaned.length <= 80) {
+      return cleaned;
+    }
+  } catch {
+    // Fallback below
+  }
+  const baseTitle = (tabTitle || 'media')
+    .replace(/[\\/:*?"<>|]/g, '_')
+    .trim()
+    .slice(0, 60) || 'media';
+  return `${baseTitle}.${ext}`;
+}
+
+function isInternalSnapCloneUrl(url) {
+  return /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/api\//i.test(url);
+}
+
+chrome.webRequest.onHeadersReceived.addListener(
+  async (details) => {
+    if (details.tabId < 0 || !details.url || !details.url.startsWith('http')) return;
+    if (isInternalSnapCloneUrl(details.url)) return;
+    if (details.statusCode && details.statusCode >= 400) return;
+
+    const contentType = getHeader(details.responseHeaders, 'content-type');
+    const info = inferMediaInfo(details.url, contentType);
+    if (!info) return;
+
+    const contentLengthRaw = getHeader(details.responseHeaders, 'content-length');
+    const sizeBytes = contentLengthRaw ? parseInt(contentLengthRaw, 10) : 0;
+
+    let tabTitle = '';
+    try {
+      const tab = await chrome.tabs.get(details.tabId);
+      tabTitle = tab?.title || '';
+    } catch {
+      tabTitle = '';
+    }
+
+    const items = await getTabMedia(details.tabId);
+    const existingIdx = items.findIndex((item) => item.url === details.url);
+
+    if (existingIdx !== -1) {
+      if (sizeBytes > (items[existingIdx].sizeBytes || 0)) {
+        items[existingIdx].sizeBytes = sizeBytes;
+        await setTabMedia(details.tabId, items);
+      }
+      return;
+    }
+
+    const item = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      url: details.url,
+      kind: info.kind,
+      format: info.format,
+      mime: info.mime,
+      sizeBytes: Number.isFinite(sizeBytes) ? sizeBytes : 0,
+      filename: deriveFilename(details.url, info.format, tabTitle),
+      poster: '',
+      source: 'network',
+      timestamp: Date.now()
+    };
+
+    const next = [item, ...items].slice(0, 120);
+    await setTabMedia(details.tabId, next);
+  },
+  { urls: ['<all_urls>'] },
+  ['responseHeaders']
+);
+
+chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
+  if (changeInfo.status === 'loading' && changeInfo.url) {
+    await setTabMedia(tabId, []);
+  }
+});
+
+chrome.tabs.onRemoved.addListener(async (tabId) => {
+  await chrome.storage.session.remove(storageKey(tabId));
+});
+
+chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  (async () => {
+    const { type, tabId } = message || {};
+    if (type === 'GET_TAB_MEDIA') {
+      const items = await getTabMedia(tabId);
+      sendResponse({ ok: true, items });
+      return;
+    }
+    if (type === 'MERGE_DOM_MEDIA') {
+      const current = await getTabMedia(tabId);
+      const seen = new Set(current.map((i) => i.url));
+      const added = [];
+      for (const raw of (message.items || [])) {
+        if (!raw || !raw.url || seen.has(raw.url)) continue;
+        if (!/^https?:/i.test(raw.url)) continue;
+        seen.add(raw.url);
+        added.push({
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          url: raw.url,
+          kind: raw.kind || 'video',
+          format: raw.format || 'MP4',
+          mime: raw.mime || '',
+          sizeBytes: raw.sizeBytes || 0,
+          filename: raw.filename || deriveFilename(raw.url, raw.format, message.tabTitle),
+          poster: raw.poster || '',
+          source: 'dom',
+          timestamp: Date.now()
+        });
+      }
+      const next = [...added, ...current].slice(0, 120);
+      await setTabMedia(tabId, next);
+      sendResponse({ ok: true, items: next });
+      return;
+    }
+    if (type === 'RENAME_MEDIA') {
+      const current = await getTabMedia(tabId);
+      const next = current.map((it) =>
+        it.id === message.id ? { ...it, filename: message.filename } : it
+      );
+      await setTabMedia(tabId, next);
+      sendResponse({ ok: true, items: next });
+      return;
+    }
+    if (type === 'REMOVE_MEDIA') {
+      const current = await getTabMedia(tabId);
+      const next = current.filter((it) => it.id !== message.id);
+      await setTabMedia(tabId, next);
+      sendResponse({ ok: true, items: next });
+      return;
+    }
+    if (type === 'CLEAR_TAB_MEDIA') {
+      await setTabMedia(tabId, []);
+      sendResponse({ ok: true, items: [] });
+      return;
+    }
+    sendResponse({ ok: false });
+  })();
+  return true;
+});

@@ -72,6 +72,39 @@ def get_requests_cookies():
     return jar
 
 
+COMMON_SUBDOMAIN_PREFIXES = ("www.", "m.", "mobile.", "old.", "new.")
+PUBLIC_NO_COOKIE_DOMAINS = {
+    "bilibili.com",
+    "b23.tv",
+    "youtube.com",
+    "youtu.be",
+    "facebook.com",
+    "fb.watch",
+    "x.com",
+    "twitter.com",
+    "pinterest.com",
+    "dailymotion.com",
+    "threads.com",
+    "threads.net",
+}
+
+
+def normalize_cookie_domain(raw_domain: str) -> str:
+    """Normalize leading dots and common host prefixes for display."""
+    domain = raw_domain.strip().lstrip('.').lower()
+    for prefix in COMMON_SUBDOMAIN_PREFIXES:
+        if domain.startswith(prefix):
+            domain = domain[len(prefix):]
+            break
+    return domain
+
+
+def is_public_no_cookie_domain(domain: str) -> bool:
+    return domain in PUBLIC_NO_COOKIE_DOMAINS or any(
+        domain.endswith("." + base) for base in PUBLIC_NO_COOKIE_DOMAINS
+    )
+
+
 def cookie_file_domains() -> list:
     domains = set()
     if not os.path.isfile(COOKIE_FILE):
@@ -86,7 +119,9 @@ def cookie_file_domains() -> list:
                     continue
                 parts = line.split('\t')
                 if len(parts) >= 7 and parts[0]:
-                    domains.add(parts[0].lstrip('.'))
+                    domain = normalize_cookie_domain(parts[0])
+                    if domain and not is_public_no_cookie_domain(domain):
+                        domains.add(domain)
     except Exception:
         pass
     return sorted(domains)

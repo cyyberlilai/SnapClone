@@ -8,6 +8,28 @@ document.addEventListener('DOMContentLoaded', () => {
     let currentLang = localStorage.getItem('snapclone_lang') || 'zh';
     let cookiesState = { configured: false, domains: [] };
     let cookiesNoticeKey = '';
+    let cookiesExpanded = false;
+
+    const cookiesCard = document.getElementById('cookiesCard');
+    const cookiesToggleBtn = document.getElementById('cookiesToggleBtn');
+    const cookiesBody = document.getElementById('cookiesBody');
+    const cookiesToggleLabel = document.getElementById('cookiesToggleLabel');
+    const cookiesSummaryStatus = document.getElementById('cookiesSummaryStatus');
+    const navCookiesPill = document.getElementById('navCookiesPill');
+    const navCookiesPillText = document.getElementById('navCookiesPillText');
+    const cookiesFileInput = document.getElementById('cookiesFileInput');
+    const cookiesFileName = document.getElementById('cookiesFileName');
+    const cookiesUploadBtn = document.getElementById('cookiesUploadBtn');
+    const cookiesDeleteBtn = document.getElementById('cookiesDeleteBtn');
+    const cookiesStatusEl = document.getElementById('cookiesStatus');
+    const cookiesStateBadge = document.getElementById('cookiesStateBadge');
+    const cookiesStateBadgeText = document.getElementById('cookiesStateBadgeText');
+    const cookiesHelpToggle = document.getElementById('cookiesHelpToggle');
+    const cookiesHelpBox = document.getElementById('cookiesHelpBox');
+    const cookiesDropzone = document.getElementById('cookiesDropzone');
+    const cookiesErrorEl = document.getElementById('cookiesError');
+    let selectedCookiesFile = null;
+    let cookiesHelpOpen = false;
 
     function applyTheme(theme) {
         if (theme === 'dark') {
@@ -26,6 +48,9 @@ document.addEventListener('DOMContentLoaded', () => {
     function applyLanguage(lang) {
         window.setLanguage(lang);
         renderCookiesStatus(cookiesState);
+        if (typeof setCookiesExpanded === 'function') {
+            setCookiesExpanded(cookiesExpanded);
+        }
         if (lang === 'zh') {
             langBoxPrimary.textContent = '中';
             langBoxSecondary.textContent = 'En';
@@ -48,6 +73,15 @@ document.addEventListener('DOMContentLoaded', () => {
         localStorage.setItem('snapclone_theme', currentTheme);
         applyTheme(currentTheme);
     });
+
+    const navbar = document.querySelector('.navbar');
+    if (navbar) {
+        const syncNavbarScrollState = () => {
+            navbar.classList.toggle('is-scrolled', window.scrollY > 48);
+        };
+        syncNavbarScrollState();
+        window.addEventListener('scroll', syncNavbarScrollState, { passive: true });
+    }
 
     // --- 2. COMMON UTILS ---
     function showError(msg, elId = 'error') {
@@ -156,6 +190,8 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('batchError').classList.add('hidden');
         batchDownloadBtn.disabled = true;
         thumbProgressPanel.classList.remove('hidden');
+        const thumbContainer = thumbProgressPanel.querySelector('.progress-container');
+        if (thumbContainer) thumbContainer.classList.remove('is-completed');
 
         const fd = new FormData();
         fd.append('file', file);
@@ -194,6 +230,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (progress.status === 'completed') {
                         eventSource.close();
                         batchDownloadBtn.disabled = false;
+                        const thumbContainer = thumbProgressPanel.querySelector('.progress-container');
+                        if (thumbContainer) thumbContainer.classList.add('is-completed');
                         thumbProgressDetailMsg.textContent = window.t('msgAllThumbsFinished');
                         if (progress.zip_url) {
                             triggerDownload(progress.zip_url, 'thumbnails_batch.zip');
@@ -245,6 +283,8 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('batchVideoError').classList.add('hidden');
         batchVideoDownloadBtn.disabled = true;
         progressPanel.classList.remove('hidden');
+        const videoContainer = progressPanel.querySelector('.progress-container');
+        if (videoContainer) videoContainer.classList.remove('is-completed');
 
         const fd = new FormData();
         fd.append('file', file);
@@ -291,6 +331,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (progress.status === 'completed') {
                         eventSource.close();
                         batchVideoDownloadBtn.disabled = false;
+                        const videoContainer = progressPanel.querySelector('.progress-container');
+                        if (videoContainer) videoContainer.classList.add('is-completed');
                         progressDetailMsg.textContent = window.t('msgAllVideosFinished');
                         if (progress.zip_url) {
                             triggerDownload(progress.zip_url, 'videos_batch.zip');
@@ -318,25 +360,90 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    // --- COOKIES UPLOAD ---
-    const cookiesFileInput = document.getElementById('cookiesFileInput');
-    const cookiesFileName = document.getElementById('cookiesFileName');
-    const cookiesUploadBtn = document.getElementById('cookiesUploadBtn');
-    const cookiesDeleteBtn = document.getElementById('cookiesDeleteBtn');
-    const cookiesStatusEl = document.getElementById('cookiesStatus');
+    // --- COOKIES UPLOAD & COLLAPSIBLE PANEL ---
+
+    function setCookiesExpanded(expanded) {
+        cookiesExpanded = Boolean(expanded);
+        if (cookiesCard) cookiesCard.classList.toggle('is-open', cookiesExpanded);
+        if (cookiesBody) cookiesBody.classList.toggle('hidden', !cookiesExpanded);
+        if (cookiesToggleBtn) cookiesToggleBtn.setAttribute('aria-expanded', String(cookiesExpanded));
+        if (navCookiesPill) navCookiesPill.setAttribute('aria-expanded', String(cookiesExpanded));
+        if (cookiesToggleLabel) {
+            cookiesToggleLabel.textContent = window.t(cookiesExpanded ? 'cookiesCollapse' : 'cookiesExpand');
+        }
+    }
+
+    if (cookiesToggleBtn) {
+        cookiesToggleBtn.addEventListener('click', () => {
+            setCookiesExpanded(!cookiesExpanded);
+        });
+    }
+
+    if (navCookiesPill) {
+        navCookiesPill.addEventListener('click', () => {
+            if (!cookiesExpanded) setCookiesExpanded(true);
+            if (cookiesCard) {
+                cookiesCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+        });
+    }
+
+    if (cookiesHelpToggle && cookiesHelpBox) {
+        cookiesHelpToggle.addEventListener('click', () => {
+            cookiesHelpOpen = !cookiesHelpOpen;
+            cookiesHelpBox.classList.toggle('hidden', !cookiesHelpOpen);
+            cookiesHelpToggle.setAttribute('aria-expanded', String(cookiesHelpOpen));
+        });
+    }
+
+    function normalizeCookieDomain(raw) {
+        return String(raw || '')
+            .trim()
+            .replace(/^\.+/, '')
+            .toLowerCase()
+            .replace(/^(www|m|mobile|old|new)\./, '');
+    }
 
     function renderCookiesStatus(status, noticeKey = cookiesNoticeKey) {
-        const el = document.getElementById('cookiesStatus');
-        if (!el) return;
-        let text;
-        if (status && status.configured) {
-            const domains = (status.domains && status.domains.length) ? status.domains.join(', ') : 'cookies.txt';
-            text = window.t('cookiesStatusActive').replace('{domains}', domains);
+        const isConfigured = Boolean(status && status.configured);
+        const rawList = (status && Array.isArray(status.domains)) ? status.domains : [];
+        const domainList = Array.from(new Set(rawList.map(normalizeCookieDomain).filter(Boolean)));
+        let summaryText;
+        let detailLine;
+        if (isConfigured) {
+            const domains = domainList.length ? domainList.join(', ') : 'cookies.txt';
+            summaryText = window.t('cookiesStatusActive').replace('{domains}', domains);
+            detailLine = domainList.length
+                ? (window.t('cookiesDomainsPrefix') + domains)
+                : window.t('cookiesLocalNote');
         } else {
-            text = window.t('cookiesStatusNone');
+            summaryText = window.t('cookiesStatusNone');
+            detailLine = window.t('cookiesLocalNote');
         }
-        if (noticeKey) text = window.t(noticeKey) + ' — ' + text;
-        el.textContent = text;
+        if (noticeKey) detailLine = window.t(noticeKey) + ' — ' + detailLine;
+
+        if (cookiesStatusEl) cookiesStatusEl.textContent = detailLine;
+        if (cookiesSummaryStatus) cookiesSummaryStatus.textContent = summaryText;
+        if (cookiesStateBadge) cookiesStateBadge.classList.toggle('is-active', isConfigured);
+        if (cookiesStateBadgeText) {
+            if (!isConfigured) {
+                cookiesStateBadgeText.textContent = window.t('cookiesBadgeUnconfigured');
+            } else if (domainList.length) {
+                cookiesStateBadgeText.textContent = window.t('cookiesBadgeActiveCount').replace('{count}', domainList.length);
+            } else {
+                cookiesStateBadgeText.textContent = window.t('cookiesBadgeActive');
+            }
+        }
+        if (navCookiesPill) navCookiesPill.classList.toggle('is-active', isConfigured);
+        if (navCookiesPillText) {
+            if (!isConfigured) {
+                navCookiesPillText.textContent = window.t('cookiesNavGuest');
+            } else if (domainList.length) {
+                navCookiesPillText.textContent = window.t('cookiesNavActiveCount').replace('{count}', domainList.length);
+            } else {
+                navCookiesPillText.textContent = window.t('cookiesNavActive');
+            }
+        }
     }
 
     async function refreshCookiesStatus() {
@@ -351,20 +458,46 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     refreshCookiesStatus();
 
+    function setSelectedCookiesFile(file) {
+        selectedCookiesFile = file || null;
+        if (cookiesFileName) {
+            cookiesFileName.textContent = selectedCookiesFile ? selectedCookiesFile.name : window.t('noFileChosen');
+        }
+    }
+
     if (cookiesFileInput) {
         cookiesFileInput.addEventListener('change', () => {
-            const f = cookiesFileInput.files[0];
-            cookiesFileName.textContent = f ? f.name : window.t('noFileChosen');
+            setSelectedCookiesFile(cookiesFileInput.files[0]);
+        });
+    }
+
+    if (cookiesDropzone) {
+        ['dragenter', 'dragover'].forEach((evt) => {
+            cookiesDropzone.addEventListener(evt, (e) => {
+                e.preventDefault();
+                cookiesDropzone.classList.add('is-dragover');
+            });
+        });
+        ['dragleave', 'drop'].forEach((evt) => {
+            cookiesDropzone.addEventListener(evt, (e) => {
+                e.preventDefault();
+                cookiesDropzone.classList.remove('is-dragover');
+            });
+        });
+        cookiesDropzone.addEventListener('drop', (e) => {
+            const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+            if (file) setSelectedCookiesFile(file);
         });
     }
 
     if (cookiesUploadBtn) {
         cookiesUploadBtn.addEventListener('click', async () => {
-            const file = cookiesFileInput && cookiesFileInput.files[0];
+            const file = selectedCookiesFile || (cookiesFileInput && cookiesFileInput.files[0]);
             if (!file) {
                 showError(window.t('cookiesInvalid'), 'cookiesError');
                 return;
             }
+            if (cookiesErrorEl) cookiesErrorEl.classList.add('hidden');
             const fd = new FormData();
             fd.append('file', file);
             cookiesUploadBtn.disabled = true;
@@ -385,10 +518,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (cookiesDeleteBtn) {
         cookiesDeleteBtn.addEventListener('click', async () => {
+            if (cookiesErrorEl) cookiesErrorEl.classList.add('hidden');
             try {
                 await fetch('/api/cookies', { method: 'DELETE' });
                 if (cookiesFileInput) cookiesFileInput.value = '';
-                cookiesFileName.textContent = window.t('noFileChosen');
+                setSelectedCookiesFile(null);
                 cookiesState = { configured: false, domains: [] };
                 cookiesNoticeKey = 'cookiesDeleted';
                 renderCookiesStatus(cookiesState);
