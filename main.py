@@ -1,12 +1,15 @@
 from fastapi import FastAPI, HTTPException, BackgroundTasks, UploadFile, File, Request
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel
 import yt_dlp
 import os
+import sys
 import uuid
 import json
 import asyncio
+import base64
+import secrets
 from urllib.parse import quote
 import requests
 import zipfile
@@ -18,8 +21,86 @@ import re
 
 app = FastAPI(title="SnapClone Professional API")
 
+
+@app.middleware("http")
+async def access_password_middleware(request: Request, call_next):
+    """Enforce HTTP Basic Auth across routes when ACCESS_PASSWORD is configured."""
+    expected_password = os.environ.get("ACCESS_PASSWORD", "").strip()
+    if not expected_password or request.url.path == "/health":
+        return await call_next(request)
+
+    auth_header = request.headers.get("Authorization", "")
+    scheme, _, token = auth_header.partition(" ")
+    if scheme.lower() == "basic" and token:
+        try:
+            decoded = base64.b64decode(token.strip(), validate=True).decode("utf-8")
+            _, _, password = decoded.partition(":")
+            if secrets.compare_digest(password, expected_password):
+                return await call_next(request)
+        except Exception:
+            pass
+
+    return Response(
+        content="Unauthorized",
+        status_code=401,
+        headers={"WWW-Authenticate": 'Basic realm="SnapClone"'},
+    )
+
+
+def get_resource_dir() -> str:
+    """Return read-only asset base directory (supports PyInstaller frozen bundles)."""
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        return sys._MEIPASS
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+def get_data_dir() -> str:
+    """Return writable data directory for downloads and cookies.txt."""
+    override = os.environ.get("SNAPCLONE_DATA_DIR")
+    if override:
+        return override
+    if getattr(sys, "frozen", False):
+        if sys.platform == "darwin":
+            return os.path.expanduser("~/Library/Application Support/SnapClone")
+        if os.name == "nt":
+            base = os.environ.get("APPDATA") or os.path.expanduser("~")
+            return os.path.join(base, "SnapClone")
+        return os.path.expanduser("~/.local/share/SnapClone")
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+RESOURCE_DIR = get_resource_dir()
+DATA_DIR = get_data_dir()
+STATIC_DIR = os.path.join(RESOURCE_DIR, "static")
+DOWNLOADS_DIR = os.path.join(DATA_DIR, "downloads")
+os.makedirs(DOWNLOADS_DIR, exist_ok=True)
+
+
+def find_ffmpeg_binary() -> Optional[str]:
+    """Locate bundled ffmpeg first, then fall back to system PATH / Homebrew."""
+    exe_name = "ffmpeg.exe" if os.name == "nt" else "ffmpeg"
+    candidates = [
+        os.path.join(RESOURCE_DIR, "bin", exe_name),
+        os.path.join(os.path.dirname(sys.executable), "bin", exe_name),
+        shutil.which("ffmpeg"),
+        "/opt/homebrew/bin/ffmpeg",
+        "/usr/local/bin/ffmpeg",
+    ]
+    for path in candidates:
+        if path and os.path.isfile(path):
+            return path
+    return None
+
+
+FFMPEG_BIN = find_ffmpeg_binary()
+if FFMPEG_BIN:
+    ffmpeg_dir = os.path.dirname(FFMPEG_BIN)
+    if ffmpeg_dir not in os.environ.get("PATH", ""):
+        os.environ["PATH"] = ffmpeg_dir + os.pathsep + os.environ.get("PATH", "")
+
+
 # Mount static files for the frontend
-app.mount("/static", StaticFiles(directory="static"), name="static")
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 # Progress storage for SSE
 # format: { batch_id: { status: "running", percent: 0, speed: "", eta: "", current_item: 0, total: 0, msg: "" } }
@@ -27,7 +108,7 @@ progress_data: Dict[str, dict] = {}
 # Get absolute best quality and merge into mp4 container
 BEST_VIDEO_FORMAT = "bestvideo+bestaudio/best"
 TEMP_DOWNLOAD_SUFFIXES = (".part", ".temp", ".tmp", ".ytdl")
-COOKIE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cookies.txt")
+COOKIE_FILE = os.path.join(DATA_DIR, "cookies.txt")
 
 
 def get_ytdlp_cookie_opts() -> dict:
@@ -171,6 +252,9 @@ def build_video_ydl_opts(
         "fragment_retries": 3,
     }
     opts.update(get_ytdlp_cookie_opts())
+
+    if FFMPEG_BIN:
+        opts["ffmpeg_location"] = FFMPEG_BIN
 
     # YouTube may need a JS runtime for signature/n challenges. Prefer bun when deno is absent.
     if not shutil.which("deno") and shutil.which("bun"):
@@ -430,9 +514,14 @@ def delete_cookies():
     return {"success": True}
 
 
+@app.get("/health")
+def health_check():
+    return {"status": "ok"}
+
+
 @app.get("/")
 def read_root():
-    return FileResponse("static/index.html")
+    return FileResponse(os.path.join(STATIC_DIR, "index.html"))
 
 class URLRequest(BaseModel):
     url: str
@@ -475,7 +564,7 @@ def remove_dir(path: str):
 
 @app.get("/api/download")
 def download_best_quality(url: str, background_tasks: BackgroundTasks):
-    dl_dir = "downloads"
+    dl_dir = DOWNLOADS_DIR
     os.makedirs(dl_dir, exist_ok=True)
     file_id = str(uuid.uuid4())
     outtmpl = os.path.join(dl_dir, f"{file_id}.%(ext)s")
@@ -555,7 +644,7 @@ async def start_batch_videos(background_tasks: BackgroundTasks, file: UploadFile
     return {"success": True, "batch_id": batch_id}
 
 def run_batch_video_download(batch_id: str, urls: list):
-    dl_dir = "downloads"
+    dl_dir = DOWNLOADS_DIR
     os.makedirs(dl_dir, exist_ok=True)
     batch_dir = os.path.join(dl_dir, f"batch_{batch_id}")
     os.makedirs(batch_dir, exist_ok=True)
@@ -643,8 +732,8 @@ def run_batch_video_download(batch_id: str, urls: list):
 
 @app.get("/api/batch-result/{batch_id}")
 def get_batch_result(batch_id: str, background_tasks: BackgroundTasks):
-    zip_path_v = os.path.join("downloads", f"videos_{batch_id}.zip")
-    zip_path_t = os.path.join("downloads", f"thumbnails_{batch_id}.zip")
+    zip_path_v = os.path.join(DOWNLOADS_DIR, f"videos_{batch_id}.zip")
+    zip_path_t = os.path.join(DOWNLOADS_DIR, f"thumbnails_{batch_id}.zip")
     zip_path = zip_path_v if os.path.exists(zip_path_v) else zip_path_t
     
     if os.path.exists(zip_path):
@@ -668,7 +757,7 @@ async def start_batch_thumbnails(background_tasks: BackgroundTasks, file: Upload
     return {"success": True, "batch_id": batch_id}
 
 def run_batch_thumbnail_download(batch_id: str, urls: list):
-    dl_dir = "downloads"
+    dl_dir = DOWNLOADS_DIR
     os.makedirs(dl_dir, exist_ok=True)
     zip_path = os.path.join(dl_dir, f"thumbnails_{batch_id}.zip")
     total_urls = len(urls)

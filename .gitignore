@@ -1,13 +1,17 @@
 # Python 虚拟环境
 venv/
 __pycache__/
-*.pyc
+*.py[cod]
 
 # 敏感数据与本地配置
 fb_info.json
 cookies.txt
 .DS_Store
 .env
+.env.*
+
+# 本地工作区记录
+.workbuddy/
 
 # 临时下载目录
 downloads/
@@ -21,3 +25,10 @@ downloads/
 # IDE 配置文件
 .vscode/
 .idea/
+
+# 打包构建产物
+build/
+dist/
+packaging/assets/
+packaging/bin/
+packaging/*.spec

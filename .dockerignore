@@ -1,0 +1,31 @@
+# Python & local virtualenv
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+
+# Secrets, cookies & local env
+cookies.txt
+fb_info.json
+.env
+.env.*
+
+# Runtime temporary downloads
+downloads/
+*.mp4
+*.mkv
+*.webm
+*.zip
+*.part
+*.ytdl
+
+# Repository, docs, IDE & auxiliary files
+.git/
+.gitignore
+.workbuddy/
+.vscode/
+.idea/
+.DS_Store
+extension/
+TEST_LINKS.md
+README.md
