@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import sys
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKAGING_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -16,15 +16,87 @@ DIST_DIR = os.path.join(ROOT_DIR, "dist")
 WORK_DIR = os.path.join(ROOT_DIR, "build")
 
 
+def render_brand_icon(size: int = 1024) -> Image.Image:
+    """Render high-res transparent Amber-Gold logo matching static/favicon.svg."""
+    scale = size * 2
+
+    def tx(x: float) -> float:
+        return (50.0 + (x - 50.0) * 1.25) / 100.0 * scale
+
+    def ty(y: float) -> float:
+        return (50.0 + (y - 50.0) * 1.25) / 100.0 * scale
+
+    def ts(v: float) -> float:
+        return v * 1.25 / 100.0 * scale
+
+    grad_small = Image.new("RGBA", (256, 256))
+    px = grad_small.load()
+    c1 = (0xFD, 0xE0, 0x47)  # #fde047
+    c2 = (0xF5, 0x9E, 0x0B)  # #f59e0b
+    for y in range(256):
+        for x in range(256):
+            sx = 50.0 + (x / 255.0 * 100.0 - 50.0) / 1.25
+            sy = 50.0 + (y / 255.0 * 100.0 - 50.0) / 1.25
+            u = max(0.0, min(1.0, (sx - 15.0) / 70.0))
+            v = max(0.0, min(1.0, (sy - 20.0) / 60.0))
+            t = max(0.0, min(1.0, (u + v) * 0.5))
+            px[x, y] = (
+                int(round(c1[0] + (c2[0] - c1[0]) * t)),
+                int(round(c1[1] + (c2[1] - c1[1]) * t)),
+                int(round(c1[2] + (c2[2] - c1[2]) * t)),
+                255,
+            )
+    grad = grad_small.resize((scale, scale), Image.Resampling.BILINEAR)
+
+    mask = Image.new("L", (scale, scale), 0)
+    md = ImageDraw.Draw(mask)
+    md.rounded_rectangle([tx(15), ty(35), tx(85), ty(80)], radius=ts(5), fill=255)
+    md.polygon(
+        [(tx(35), ty(35.5)), (tx(40), ty(20)), (tx(60), ty(20)), (tx(65), ty(35.5))],
+        fill=255,
+    )
+
+    out = Image.new("RGBA", (scale, scale), (0, 0, 0, 0))
+    out.paste(grad, (0, 0), mask)
+
+    draw = ImageDraw.Draw(out)
+    ink = (0x18, 0x18, 0x1B, 255)  # #18181b
+    stroke_w = ts(8)
+    r_cap = stroke_w / 2.0
+
+    def draw_capsule(p1: tuple[float, float], p2: tuple[float, float]) -> None:
+        draw.line([p1, p2], fill=ink, width=int(round(stroke_w)))
+        for p in (p1, p2):
+            draw.ellipse([p[0] - r_cap, p[1] - r_cap, p[0] + r_cap, p[1] + r_cap], fill=ink)
+
+    draw_capsule((tx(50), ty(43)), (tx(50), ty(67)))
+    draw_capsule((tx(38), ty(55)), (tx(50), ty(67)))
+    draw_capsule((tx(50), ty(67)), (tx(62), ty(55)))
+
+    dot_r = ts(4)
+    cx, cy = tx(75), ty(48)
+    draw.ellipse([cx - dot_r, cy - dot_r, cx + dot_r, cy + dot_r], fill=ink)
+
+    return out.resize((size, size), Image.Resampling.LANCZOS)
+
+
 def ensure_icons() -> tuple[str, str]:
-    """Generate .ico (Windows) and .icns (macOS) icons from extension PNG icons."""
+    """Generate .ico (Windows) and .icns (macOS) icons matching static/favicon.svg."""
     os.makedirs(BUILD_ASSETS_DIR, exist_ok=True)
-    icon128 = os.path.join(ROOT_DIR, "extension", "icons", "icon128.png")
     ico_path = os.path.join(BUILD_ASSETS_DIR, "SnapClone.ico")
     icns_path = os.path.join(BUILD_ASSETS_DIR, "SnapClone.icns")
+    icon128 = os.path.join(ROOT_DIR, "extension", "icons", "icon128.png")
 
-    img = Image.open(icon128).convert("RGBA")
-    img.save(ico_path, format="ICO", sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+    try:
+        img = render_brand_icon(1024)
+    except Exception:
+        img = Image.open(icon128).convert("RGBA")
+
+    img.save(
+        ico_path,
+        format="ICO",
+        sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)],
+    )
 
     if sys.platform == "darwin" and shutil.which("iconutil"):
         iconset_dir = os.path.join(BUILD_ASSETS_DIR, "SnapClone.iconset")
@@ -52,9 +124,46 @@ def ensure_icons() -> tuple[str, str]:
     return ico_path, icns_path
 
 
-def find_ffmpeg_for_bundle(explicit_path: str | None) -> str | None:
-    if explicit_path and os.path.isfile(explicit_path):
-        return explicit_path
+def get_macho_arches(binary_path: str) -> set[str]:
+    """Return Mach-O architectures supported by binary_path using lipo."""
+    if sys.platform != "darwin" or not shutil.which("lipo"):
+        return set()
+    res = subprocess.run(
+        ["lipo", "-archs", binary_path],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if res.returncode != 0:
+        return set()
+    return set(res.stdout.strip().split())
+
+
+def verify_python_arch_for_macos(target_arch: str | None) -> None:
+    """Fail fast if target_arch cannot be produced by the active Python interpreter."""
+    if sys.platform != "darwin" or not target_arch:
+        return
+    arches = get_macho_arches(sys.executable)
+    if arches and target_arch not in arches and "universal2" != target_arch:
+        raise RuntimeError(
+            f"Active Python ({sys.executable}) supports {sorted(arches)}, not target_arch={target_arch}. "
+            f"For x86_64 builds on Apple Silicon, invoke an x86_64 Python via `arch -x86_64`."
+        )
+
+
+def find_ffmpeg_for_bundle(explicit_path: str | None, target_arch: str | None = None) -> str | None:
+    if explicit_path:
+        if not os.path.isfile(explicit_path):
+            raise FileNotFoundError(f"Explicit --ffmpeg binary not found: {explicit_path}")
+        resolved = os.path.realpath(explicit_path)
+        if sys.platform == "darwin" and target_arch:
+            arches = get_macho_arches(resolved)
+            if arches and target_arch not in arches:
+                raise ValueError(
+                    f"FFmpeg binary {resolved} has architectures {sorted(arches)}, expected {target_arch}"
+                )
+        return resolved
+
     exe_name = "ffmpeg.exe" if os.name == "nt" else "ffmpeg"
     candidates = [
         os.path.join(PACKAGING_DIR, "bin", exe_name),
@@ -64,7 +173,12 @@ def find_ffmpeg_for_bundle(explicit_path: str | None) -> str | None:
     ]
     for c in candidates:
         if c and os.path.isfile(c):
-            return os.path.realpath(c)
+            resolved = os.path.realpath(c)
+            if sys.platform == "darwin" and target_arch:
+                arches = get_macho_arches(resolved)
+                if arches and target_arch not in arches:
+                    continue
+            return resolved
     return None
 
 
@@ -97,13 +211,40 @@ def build_pyinstaller(ffmpeg_bin: str | None, ico_path: str, icns_path: str, tar
         "starlette",
         "--collect-submodules",
         "yt_dlp",
+        "--collect-submodules",
+        "yt_dlp_threads",
+        "--collect-submodules",
+        "webview",
         "--collect-data",
         "certifi",
+        "--collect-data",
+        "webview",
         "--hidden-import",
         "multipart",
         "--hidden-import",
         "python_multipart",
     ]
+
+    if sys.platform == "darwin":
+        for mod in (
+            "webview.platforms.cocoa",
+            "objc",
+            "WebKit",
+            "Cocoa",
+            "Quartz",
+            "UniformTypeIdentifiers",
+        ):
+            cmd.extend(["--hidden-import", mod])
+    elif os.name == "nt":
+        for mod in (
+            "webview.platforms.edgechromium",
+            "webview.platforms.winforms",
+            "clr",
+        ):
+            cmd.extend(["--hidden-import", mod])
+        for pkg in ("pythonnet", "clr_loader"):
+            cmd.extend(["--collect-submodules", pkg])
+        cmd.extend(["--collect-data", "clr_loader"])
 
     if ffmpeg_bin:
         exe_name = "ffmpeg.exe" if os.name == "nt" else "ffmpeg"
@@ -174,8 +315,9 @@ def main() -> None:
     parser.add_argument("--skip-dmg", action="store_true", help="Skip macOS DMG generation")
     args = parser.parse_args()
 
+    verify_python_arch_for_macos(args.target_arch)
     ico_path, icns_path = ensure_icons()
-    ffmpeg_bin = find_ffmpeg_for_bundle(args.ffmpeg)
+    ffmpeg_bin = find_ffmpeg_for_bundle(args.ffmpeg, args.target_arch)
     print("Bundling ffmpeg:", ffmpeg_bin or "NONE (system PATH fallback)")
 
     build_pyinstaller(ffmpeg_bin, ico_path, icns_path, args.target_arch)
