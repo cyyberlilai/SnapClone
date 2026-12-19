@@ -106,7 +106,13 @@ def build_pyinstaller(ffmpeg_bin: str | None, ico_path: str, icns_path: str, tar
     ]
 
     if ffmpeg_bin:
-        cmd.extend(["--add-binary", f"{ffmpeg_bin}{sep}bin"])
+        exe_name = "ffmpeg.exe" if os.name == "nt" else "ffmpeg"
+        staged_bin_dir = os.path.join(WORK_DIR, "staged_bin")
+        os.makedirs(staged_bin_dir, exist_ok=True)
+        staged_ffmpeg = os.path.join(staged_bin_dir, exe_name)
+        shutil.copy2(ffmpeg_bin, staged_ffmpeg)
+        os.chmod(staged_ffmpeg, 0o755)
+        cmd.extend(["--add-binary", f"{staged_ffmpeg}{sep}bin"])
 
     if sys.platform == "darwin":
         if os.path.isfile(icns_path):
