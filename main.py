@@ -1,7 +1,8 @@
 from fastapi import FastAPI, HTTPException, BackgroundTasks, UploadFile, File, Request
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, Response, StreamingResponse
-from pydantic import BaseModel
+from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
+from pydantic import BaseModel, Field
+import concurrent.futures
 import yt_dlp
 import html
 import ipaddress
@@ -634,6 +635,21 @@ def read_root():
     return FileResponse(os.path.join(STATIC_DIR, "index.html"))
 
 
+@app.get("/desktop")
+def read_desktop():
+    desktop_html = os.path.join(STATIC_DIR, "desktop.html")
+    if os.path.isfile(desktop_html):
+        return FileResponse(desktop_html)
+    return HTMLResponse(
+        content=(
+            "<!DOCTYPE html><html><head><meta charset='utf-8'><title>SnapClone Desktop</title></head>"
+            "<body><h1>SnapClone Desktop Backend Ready</h1>"
+            "<p>desktop.html is not present yet. <a href='/'>Open Web UI</a></p></body></html>"
+        ),
+        status_code=200,
+    )
+
+
 @app.get("/api/extension/download")
 def download_extension_zip():
     ext_dir = os.path.join(get_resource_dir(), "extension")
@@ -1150,6 +1166,38 @@ class _SubtitleWarnLogger:
         pass
 
 
+def _extract_subtitle_tracks(info_dict: dict) -> list[dict]:
+    """Extract and sort manual + auto subtitle tracks from a yt-dlp info_dict."""
+    tracks = []
+    for kind, source_key in (("manual", "subtitles"), ("auto", "automatic_captions")):
+        sub_map = info_dict.get(source_key) or {}
+        for lang, entries in sub_map.items():
+            if not lang or lang.lower() in ("live_chat", "danmaku") or not isinstance(entries, list):
+                continue
+            chosen = pick_preferred_subtitle_format(entries)
+            if not chosen:
+                continue
+            ext = (chosen.get("ext") or "vtt").lower()
+            track_url = chosen.get("url")
+            if not track_url and chosen.get("data"):
+                track_url = store_inline_subtitle(chosen["data"], ext)
+            if not track_url:
+                continue
+            is_ai_prefixed = lang.lower().startswith("ai-")
+            effective_kind = "auto" if is_ai_prefixed else kind
+            lang_name = format_subtitle_lang_label(lang, chosen.get("name"), is_ai_prefixed)
+            tracks.append({
+                "id": f"{effective_kind}:{lang}",
+                "lang": lang,
+                "label": lang_name,
+                "kind": effective_kind,
+                "ext": ext,
+                "url": track_url,
+            })
+    tracks.sort(key=subtitle_lang_sort_key)
+    return tracks
+
+
 @app.post("/api/subtitles")
 def list_subtitles(request: URLRequest):
     ydl_opts = build_video_ydl_opts(download=False)
@@ -1166,35 +1214,7 @@ def list_subtitles(request: URLRequest):
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info_dict = ydl.extract_info(request.url, download=False)
             title = info_dict.get("title") or "subtitles"
-            tracks = []
-
-            for kind, source_key in (("manual", "subtitles"), ("auto", "automatic_captions")):
-                sub_map = info_dict.get(source_key) or {}
-                for lang, entries in sub_map.items():
-                    if not lang or lang.lower() in ("live_chat", "danmaku") or not isinstance(entries, list):
-                        continue
-                    chosen = pick_preferred_subtitle_format(entries)
-                    if not chosen:
-                        continue
-                    ext = (chosen.get("ext") or "vtt").lower()
-                    track_url = chosen.get("url")
-                    if not track_url and chosen.get("data"):
-                        track_url = store_inline_subtitle(chosen["data"], ext)
-                    if not track_url:
-                        continue
-                    is_ai_prefixed = lang.lower().startswith("ai-")
-                    effective_kind = "auto" if is_ai_prefixed else kind
-                    lang_name = format_subtitle_lang_label(lang, chosen.get("name"), is_ai_prefixed)
-                    tracks.append({
-                        "id": f"{effective_kind}:{lang}",
-                        "lang": lang,
-                        "label": lang_name,
-                        "kind": effective_kind,
-                        "ext": ext,
-                        "url": track_url,
-                    })
-
-            tracks.sort(key=subtitle_lang_sort_key)
+            tracks = _extract_subtitle_tracks(info_dict)
             default_content = None
             if tracks:
                 try:
@@ -1504,3 +1524,1330 @@ def run_batch_thumbnail_download(batch_id: str, urls: list):
         })
     except Exception as e:
         progress_data[batch_id].update({"status": "error", "msg": str(e)})
+
+
+# ==============================================================================
+# DESKTOP APP BACKEND & COMPATIBILITY ALIASES
+# ==============================================================================
+
+
+@app.post("/api/convert/mp3")
+async def convert_video_to_mp3_alias(background_tasks: BackgroundTasks, file: UploadFile = File(...)):
+    """Alias for /api/convert-mp3 used by desktop UI."""
+    return await convert_video_to_mp3(background_tasks=background_tasks, file=file)
+
+
+@app.get("/api/convert/mp3-url")
+def download_audio_mp3_get_alias(url: str, background_tasks: BackgroundTasks):
+    """GET alias for /api/download-audio used by desktop UI."""
+    return download_audio_mp3(url=url, background_tasks=background_tasks)
+
+
+@app.post("/api/convert/mp3-url")
+def download_audio_mp3_post_alias(request: URLRequest, background_tasks: BackgroundTasks):
+    """POST alias for /api/download-audio accepting JSON {url}."""
+    return download_audio_mp3(url=request.url, background_tasks=background_tasks)
+
+
+_VALID_AUTO_DOWNLOAD = ("all", "video", "audio", "off")
+_VALID_THEMES = ("light", "dark")
+_VALID_LANGS = ("zh", "en")
+
+_IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".avif", ".svg", ".ico"}
+_AUDIO_EXTS = {".mp3", ".m4a", ".wav", ".flac", ".aac", ".ogg", ".opus", ".wma"}
+_VIDEO_EXTS = {".mp4", ".webm", ".mkv", ".mov", ".m4v", ".avi", ".flv", ".ts"}
+_SUBTITLE_EXTS = {".srt", ".vtt", ".ass", ".ssa", ".lrc"}
+_FILE_EXTS = {".zip", ".tar", ".gz", ".7z", ".rar", ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".dmg", ".exe", ".iso", ".apk", ".txt", ".json", ".csv"}
+
+_desktop_settings_lock = threading.Lock()
+_desktop_tasks_lock = threading.Lock()
+_desktop_tasks: "OrderedDict[str, dict]" = OrderedDict()
+_desktop_task_events: Dict[str, threading.Event] = {}
+_desktop_executor = concurrent.futures.ThreadPoolExecutor(max_workers=3, thread_name_prefix="snapclone-dl")
+_ANSI_ESCAPE_RE = re.compile(r"\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])")
+
+
+class _DesktopDownloadCancelled(Exception):
+    """Raised inside progress hooks or stream loops when a task is cancelled."""
+
+
+def _default_save_dir() -> str:
+    return os.path.abspath(os.path.expanduser("~/Downloads"))
+
+
+def _default_desktop_settings() -> dict:
+    return {
+        "save_dir": _default_save_dir(),
+        "auto_download": "all",
+        "theme": "light",
+        "lang": "zh",
+    }
+
+
+def _desktop_settings_path() -> str:
+    return os.path.join(DATA_DIR, "desktop_settings.json")
+
+
+def _load_desktop_settings() -> dict:
+    defaults = _default_desktop_settings()
+    path = _desktop_settings_path()
+    with _desktop_settings_lock:
+        if not os.path.isfile(path):
+            return dict(defaults)
+        try:
+            with open(path, "r", encoding="utf-8") as fh:
+                raw = json.load(fh)
+            if not isinstance(raw, dict):
+                return dict(defaults)
+        except Exception:
+            return dict(defaults)
+
+    merged = dict(defaults)
+    save_dir = raw.get("save_dir")
+    if isinstance(save_dir, str) and save_dir.strip():
+        merged["save_dir"] = os.path.abspath(os.path.expanduser(save_dir.strip()))
+    if raw.get("auto_download") in _VALID_AUTO_DOWNLOAD:
+        merged["auto_download"] = raw["auto_download"]
+    if raw.get("theme") in _VALID_THEMES:
+        merged["theme"] = raw["theme"]
+    if raw.get("lang") in _VALID_LANGS:
+        merged["lang"] = raw["lang"]
+    return merged
+
+
+def _save_desktop_settings(updates: dict) -> dict:
+    with _desktop_settings_lock:
+        path = _desktop_settings_path()
+        current = _default_desktop_settings()
+        if os.path.isfile(path):
+            try:
+                with open(path, "r", encoding="utf-8") as fh:
+                    raw = json.load(fh)
+                if isinstance(raw, dict):
+                    for key in ("save_dir", "auto_download", "theme", "lang"):
+                        if key in raw:
+                            current[key] = raw[key]
+            except Exception:
+                pass
+
+        if "save_dir" in updates and updates["save_dir"] is not None:
+            raw_dir = str(updates["save_dir"]).strip()
+            if not raw_dir:
+                raise HTTPException(status_code=400, detail="save_dir cannot be empty")
+            expanded = os.path.abspath(os.path.expanduser(raw_dir))
+            try:
+                os.makedirs(expanded, exist_ok=True)
+            except OSError as exc:
+                raise HTTPException(status_code=400, detail=f"Invalid save_dir: {exc}")
+            if not os.path.isdir(expanded):
+                raise HTTPException(status_code=400, detail="save_dir is not a directory")
+            current["save_dir"] = expanded
+
+        if "auto_download" in updates and updates["auto_download"] is not None:
+            val = str(updates["auto_download"]).strip().lower()
+            if val not in _VALID_AUTO_DOWNLOAD:
+                raise HTTPException(status_code=400, detail=f"Invalid auto_download: {val}")
+            current["auto_download"] = val
+
+        if "theme" in updates and updates["theme"] is not None:
+            val = str(updates["theme"]).strip().lower()
+            if val not in _VALID_THEMES:
+                raise HTTPException(status_code=400, detail=f"Invalid theme: {val}")
+            current["theme"] = val
+
+        if "lang" in updates and updates["lang"] is not None:
+            val = str(updates["lang"]).strip().lower()
+            if val not in _VALID_LANGS:
+                raise HTTPException(status_code=400, detail=f"Invalid lang: {val}")
+            current["lang"] = val
+
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp_path = f"{path}.{uuid.uuid4().hex}.tmp"
+        with open(tmp_path, "w", encoding="utf-8") as fh:
+            json.dump(current, fh, ensure_ascii=False, indent=2)
+        os.replace(tmp_path, path)
+        return dict(current)
+
+
+def _settings_response_payload(settings: dict) -> dict:
+    ffmpeg_ready = bool(FFMPEG_BIN or shutil.which("ffmpeg"))
+    return {
+        "success": True,
+        **settings,
+        "ffmpeg_ready": ffmpeg_ready,
+    }
+
+
+class DesktopSettingsUpdate(BaseModel):
+    save_dir: Optional[str] = None
+    auto_download: Optional[str] = None
+    theme: Optional[str] = None
+    lang: Optional[str] = None
+
+
+@app.get("/api/desktop/settings")
+def get_desktop_settings():
+    return _settings_response_payload(_load_desktop_settings())
+
+
+@app.post("/api/desktop/settings")
+def update_desktop_settings(payload: DesktopSettingsUpdate):
+    updated = _save_desktop_settings(payload.model_dump(exclude_none=True))
+    return _settings_response_payload(updated)
+
+
+def _pick_native_folder(initial_dir: str) -> tuple[Optional[str], bool, Optional[str]]:
+    """Open OS native folder chooser. Returns (chosen_path, cancelled, error)."""
+    init_dir = os.path.abspath(os.path.expanduser(initial_dir)) if initial_dir else _default_save_dir()
+
+    if sys.platform == "darwin" and shutil.which("osascript"):
+        escaped = init_dir.replace("\\", "\\\\").replace('"', '\\"')
+        if os.path.isdir(init_dir):
+            script = f'POSIX path of (choose folder with prompt "Select SnapClone Download Folder" default location POSIX file "{escaped}")'
+        else:
+            script = 'POSIX path of (choose folder with prompt "Select SnapClone Download Folder")'
+        try:
+            proc = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=180)
+            if proc.returncode == 0:
+                chosen = proc.stdout.strip().rstrip("/") or "/"
+                return chosen, False, None
+            err_text = (proc.stderr or "").strip()
+            if "-128" in err_text or "User canceled" in err_text or "cancelled" in err_text.lower():
+                return None, True, None
+        except subprocess.TimeoutExpired:
+            return None, True, None
+        except Exception:
+            pass
+
+    if os.name == "nt":
+        ps_exe = shutil.which("powershell") or shutil.which("pwsh")
+        if ps_exe:
+            ps_init = init_dir.replace("'", "''")
+            ps_script = (
+                "Add-Type -AssemblyName System.Windows.Forms; "
+                "[System.Windows.Forms.Application]::EnableVisualStyles(); "
+                "$dlg = New-Object System.Windows.Forms.FolderBrowserDialog; "
+                "$dlg.Description = 'Select SnapClone Download Folder'; "
+                f"if (Test-Path '{ps_init}') {{ $dlg.SelectedPath = '{ps_init}'; }} "
+                "$res = $dlg.ShowDialog(); "
+                "if ($res -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $dlg.SelectedPath }"
+            )
+            try:
+                proc = subprocess.run(
+                    [ps_exe, "-NoProfile", "-STA", "-Command", ps_script],
+                    capture_output=True,
+                    text=True,
+                    timeout=180,
+                )
+                chosen = proc.stdout.strip()
+                if chosen:
+                    return chosen, False, None
+                if proc.returncode == 0:
+                    return None, True, None
+            except subprocess.TimeoutExpired:
+                return None, True, None
+            except Exception:
+                pass
+
+    if sys.platform.startswith("linux"):
+        for cmd in (
+            ["zenity", "--file-selection", "--directory", "--title=Select SnapClone Download Folder"],
+            ["kdialog", "--getexistingdirectory", init_dir if os.path.isdir(init_dir) else os.path.expanduser("~")],
+        ):
+            if shutil.which(cmd[0]):
+                try:
+                    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+                    if proc.returncode == 0 and proc.stdout.strip():
+                        return proc.stdout.strip(), False, None
+                    return None, True, None
+                except Exception:
+                    pass
+
+    try:
+        import tkinter as tk
+        from tkinter import filedialog
+
+        root = tk.Tk()
+        root.withdraw()
+        root.attributes("-topmost", True)
+        chosen = filedialog.askdirectory(
+            initialdir=init_dir if os.path.isdir(init_dir) else os.path.expanduser("~"),
+            title="Select SnapClone Download Folder",
+        )
+        root.destroy()
+        if chosen:
+            return chosen, False, None
+        return None, True, None
+    except Exception as exc:
+        return None, False, f"Native folder picker unavailable: {exc}"
+
+
+@app.post("/api/desktop/choose-folder")
+async def desktop_choose_folder(request: Request):
+    current = _load_desktop_settings()
+    supplied_path: Optional[str] = None
+    try:
+        body = await request.body()
+        if body.strip():
+            data = json.loads(body.decode("utf-8"))
+            if isinstance(data, dict):
+                raw_val = data.get("save_dir") or data.get("path")
+                if raw_val is not None and str(raw_val).strip():
+                    supplied_path = str(raw_val).strip()
+    except json.JSONDecodeError:
+        raise HTTPException(status_code=400, detail="Invalid JSON payload")
+
+    if supplied_path is not None:
+        updated = _save_desktop_settings({"save_dir": supplied_path})
+        return {"success": True, "save_dir": updated["save_dir"]}
+
+    chosen, cancelled, err_msg = _pick_native_folder(current["save_dir"])
+    if cancelled:
+        return {"success": False, "cancelled": True, "save_dir": current["save_dir"]}
+    if err_msg or not chosen:
+        raise HTTPException(status_code=500, detail=err_msg or "Failed to select folder")
+
+    updated = _save_desktop_settings({"save_dir": chosen})
+    return {"success": True, "save_dir": updated["save_dir"]}
+
+
+@app.post("/api/desktop/open-folder")
+async def desktop_open_folder(request: Request):
+    settings = _load_desktop_settings()
+    raw_target: Optional[str] = None
+    try:
+        body = await request.body()
+        if body.strip():
+            data = json.loads(body.decode("utf-8"))
+            if isinstance(data, dict) and data.get("path"):
+                raw_target = str(data["path"]).strip()
+    except json.JSONDecodeError:
+        raise HTTPException(status_code=400, detail="Invalid JSON payload")
+
+    if not raw_target:
+        target = settings["save_dir"]
+        os.makedirs(target, exist_ok=True)
+    else:
+        target = os.path.abspath(os.path.expanduser(raw_target))
+        if not os.path.exists(target):
+            if target == settings["save_dir"]:
+                os.makedirs(target, exist_ok=True)
+            else:
+                raise HTTPException(status_code=404, detail="Target path not found")
+
+    try:
+        if sys.platform == "darwin":
+            cmd = ["open", "-R", target] if os.path.isfile(target) else ["open", target]
+            subprocess.Popen(cmd)
+        elif os.name == "nt":
+            if os.path.isfile(target):
+                subprocess.Popen(["explorer", f"/select,{os.path.normpath(target)}"])
+            else:
+                os.startfile(target)  # type: ignore[attr-defined]
+        else:
+            open_dir = os.path.dirname(target) if os.path.isfile(target) else target
+            subprocess.Popen(["xdg-open", open_dir])
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to open path: {exc}")
+
+    return {"success": True, "path": target}
+
+
+def _validate_http_url(url: str) -> str:
+    cleaned = (url or "").strip()
+    parsed = urlparse(cleaned)
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+        raise HTTPException(status_code=400, detail=f"Unsupported URL: {url}")
+    return cleaned
+
+
+def _normalize_url_list(urls: list[str], single_url: Optional[str] = None) -> list[str]:
+    raw_items: list[str] = []
+    if single_url:
+        raw_items.append(single_url)
+    raw_items.extend(urls or [])
+    seen = set()
+    normalized = []
+    for entry in raw_items:
+        for line in str(entry or "").splitlines():
+            candidate = line.strip()
+            if not candidate or candidate in seen:
+                continue
+            seen.add(candidate)
+            normalized.append(candidate)
+    return normalized
+
+
+def _is_collection_url(url: str) -> bool:
+    parsed = urlparse(url)
+    lower_path = (parsed.path or "").lower()
+    lower_query = (parsed.query or "").lower()
+    lower_host = (parsed.netloc or "").lower()
+    if "space.bilibili.com" in lower_host:
+        return True
+    if any(seg in lower_path for seg in ("/playlist", "/channel/", "/c/", "/user/", "/videos", "/streams", "/shorts")):
+        return True
+    if re.search(r"/@[^/]+", lower_path):
+        return True
+    if "list=" in lower_query and "v=" not in lower_query:
+        return True
+    return False
+
+
+def _sanitize_filename(name: str, fallback: str = "download") -> str:
+    cleaned = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', "_", (name or "").strip())
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" .")
+    if not cleaned:
+        return fallback
+    return cleaned[:120]
+
+
+def _unique_target_path(directory: str, stem: str, ext: str) -> str:
+    os.makedirs(directory, exist_ok=True)
+    safe_stem = _sanitize_filename(stem)
+    norm_ext = ext if ext.startswith(".") else (f".{ext}" if ext else "")
+    candidate = os.path.join(directory, f"{safe_stem}{norm_ext}")
+    if not os.path.exists(candidate):
+        return candidate
+    idx = 1
+    while True:
+        alt = os.path.join(directory, f"{safe_stem} ({idx}){norm_ext}")
+        if not os.path.exists(alt):
+            return alt
+        idx += 1
+
+
+def _filename_from_url(url: str, fallback: str = "download") -> tuple[str, str]:
+    parsed = urlparse(url)
+    base = os.path.basename(parsed.path.rstrip("/"))
+    if not base:
+        return fallback, ""
+    stem, ext = os.path.splitext(base)
+    return _sanitize_filename(stem, fallback), ext.lower()
+
+
+def _source_type_from_ext(ext: str) -> Optional[str]:
+    low = (ext or "").lower()
+    if not low.startswith(".") and low:
+        low = f".{low}"
+    if low in _IMAGE_EXTS:
+        return "image"
+    if low in _AUDIO_EXTS:
+        return "audio"
+    if low in _VIDEO_EXTS:
+        return "video"
+    if low in _SUBTITLE_EXTS:
+        return "subtitle"
+    if low in _FILE_EXTS:
+        return "file"
+    return None
+
+
+def _source_type_from_content_type(content_type: str) -> Optional[str]:
+    ct = (content_type or "").split(";")[0].strip().lower()
+    if ct.startswith("image/"):
+        return "image"
+    if ct.startswith("audio/"):
+        return "audio"
+    if ct.startswith("video/"):
+        return "video"
+    if ct in ("text/vtt", "application/x-subrip"):
+        return "subtitle"
+    if ct and ct not in ("text/html", "application/xhtml+xml"):
+        return "file"
+    return None
+
+
+def _formats_for_source_type(source_type: str, info: Optional[dict] = None, subtitle_tracks: Optional[list] = None) -> tuple[list[dict], str]:
+    if source_type == "image":
+        return [{"id": "image:original", "label": "Original Image"}], "image:original"
+    if source_type == "subtitle":
+        return [
+            {"id": "subtitle:srt", "label": "SRT Subtitle"},
+            {"id": "subtitle:vtt", "label": "VTT Subtitle"},
+            {"id": "subtitle:txt", "label": "TXT Transcript"},
+        ], "subtitle:srt"
+    if source_type == "file":
+        return [{"id": "file:original", "label": "Original File"}], "file:original"
+    if source_type == "audio":
+        return [
+            {"id": "audio:mp3", "label": "Audio MP3"},
+            {"id": "audio:m4a", "label": "Audio M4A"},
+            {"id": "audio:best", "label": "Original Audio"},
+        ], "audio:mp3"
+    if source_type == "live":
+        return [
+            {"id": "best", "label": "Live Stream (MP4)"},
+            {"id": "audio:mp3", "label": "Live Audio (MP3)"},
+        ], "best"
+
+    formats_out: list[dict] = [{"id": "best", "label": "Best Quality (MP4)"}]
+    raw_formats = (info or {}).get("formats") or []
+    res_map: dict[int, set[str]] = {}
+    for fmt in raw_formats:
+        if fmt.get("vcodec") == "none":
+            continue
+        height = fmt.get("height") or 0
+        if height < 240:
+            continue
+        ext = (fmt.get("ext") or "mp4").lower()
+        res_map.setdefault(int(height), set()).add(ext)
+
+    if res_map:
+        standard_buckets = [
+            (4320, "8K"),
+            (2160, "4K"),
+            (1440, "2K"),
+            (1080, "1080P"),
+            (720, "720P"),
+            (480, "480P"),
+            (360, "360P"),
+        ]
+        added_buckets = set()
+        for height in sorted(res_map.keys(), reverse=True):
+            exts = res_map[height]
+            matched_label = None
+            matched_h = height
+            for threshold, label in standard_buckets:
+                if height >= threshold:
+                    matched_h = threshold if threshold in res_map or abs(height - threshold) <= 80 else height
+                    matched_label = label if matched_h == threshold else f"{height}P"
+                    break
+            if not matched_label:
+                matched_label = f"{height}P"
+            if matched_h in added_buckets:
+                continue
+            added_buckets.add(matched_h)
+            if "webm" in exts and "mp4" not in exts:
+                formats_out.append({"id": f"height:{matched_h}:webm", "label": f"{matched_label}-WEBM"})
+            else:
+                formats_out.append({"id": f"height:{matched_h}", "label": f"{matched_label} MP4"})
+                if matched_h >= 2160 and "webm" in exts:
+                    formats_out.append({"id": f"height:{matched_h}:webm", "label": f"{matched_label}-WEBM"})
+    else:
+        formats_out.extend([
+            {"id": "height:1080", "label": "1080P MP4"},
+            {"id": "height:720", "label": "720P MP4"},
+        ])
+
+    formats_out.append({"id": "audio:mp3", "label": "Audio MP3"})
+    for tr in (subtitle_tracks or [])[:3]:
+        formats_out.append({
+            "id": f"subtitle:track:{tr['lang']}:{tr.get('ext', 'vtt')}",
+            "label": f"Subtitle · {tr.get('label') or tr['lang']}",
+        })
+    return formats_out, "best"
+
+
+def _detect_source_type(info: dict) -> str:
+    if info.get("is_live") or info.get("live_status") in ("is_live", "is_upcoming"):
+        return "live"
+    ext = (info.get("ext") or "").lower()
+    if ext in ("jpg", "jpeg", "png", "webp", "gif", "bmp", "avif", "svg"):
+        return "image"
+    if ext in ("srt", "vtt", "ass", "ssa", "lrc"):
+        return "subtitle"
+
+    raw_formats = info.get("formats") or []
+    has_video = any(f.get("vcodec") not in (None, "none") for f in raw_formats)
+    has_audio = any(f.get("acodec") not in (None, "none") for f in raw_formats)
+    if raw_formats and not has_video and has_audio:
+        return "audio"
+    if not raw_formats and info.get("vcodec") == "none" and info.get("acodec") not in (None, "none"):
+        return "audio"
+    if ext in ("mp3", "m4a", "wav", "flac", "aac", "ogg", "opus"):
+        return "audio"
+    if not raw_formats and not has_video and not has_audio and info.get("thumbnail") and not info.get("duration"):
+        # Flat playlist entries lack `formats`; keep them as video unless clearly audio/live
+        if info.get("_type") != "url" and not info.get("ie_key"):
+            return "image"
+    return "video"
+
+
+def _resolve_entry_url(entry: dict, parent_url: str) -> str:
+    raw_url = entry.get("webpage_url") or entry.get("url") or ""
+    if raw_url.startswith("http://") or raw_url.startswith("https://"):
+        return raw_url
+    vid = entry.get("id") or raw_url
+    ie_key = (entry.get("ie_key") or "").lower()
+    if "youtube" in ie_key or "youtube.com" in parent_url or "youtu.be" in parent_url:
+        if vid:
+            return f"https://www.youtube.com/watch?v={vid}"
+    if "bilibili" in ie_key or "bilibili.com" in parent_url:
+        if vid:
+            return f"https://www.bilibili.com/video/{vid}"
+    return raw_url or parent_url
+
+
+def _build_parsed_item(info: dict, original_url: str, *, is_flat: bool = False) -> dict:
+    item_url = info.get("webpage_url") or original_url
+    source_type = _detect_source_type(info)
+    subtitle_tracks = [] if is_flat else _extract_subtitle_tracks(info)
+    formats, default_format = _formats_for_source_type(source_type, info=info, subtitle_tracks=subtitle_tracks)
+    thumbnail = pick_best_thumbnail_url(info, item_url)
+    title = info.get("title") or info.get("id") or _filename_from_url(item_url)[0]
+    return {
+        "id": str(uuid.uuid4()),
+        "media_id": str(info.get("id") or ""),
+        "title": str(title),
+        "url": item_url,
+        "original_url": original_url,
+        "source_type": source_type,
+        "thumbnail": thumbnail,
+        "duration": info.get("duration") or 0,
+        "uploader": info.get("uploader") or info.get("channel") or "",
+        "formats": formats,
+        "subtitle_tracks": subtitle_tracks,
+        "default_format": default_format,
+    }
+
+
+def _try_direct_url_item(url: str, *, require_known_ext: bool = False) -> Optional[dict]:
+    stem, ext = _filename_from_url(url)
+    ext_type = _source_type_from_ext(ext)
+    if require_known_ext and ext_type not in ("image", "subtitle", "file"):
+        return None
+
+    content_type = ""
+    if not ext_type or not require_known_ext:
+        try:
+            head = requests.head(
+                url,
+                headers={"User-Agent": "Mozilla/5.0"},
+                cookies=get_requests_cookies(),
+                allow_redirects=True,
+                timeout=8,
+            )
+            content_type = head.headers.get("Content-Type", "")
+        except Exception:
+            content_type = ""
+
+    ct_type = _source_type_from_content_type(content_type)
+    source_type = ext_type or ct_type
+    if not source_type:
+        return None
+    if ct_type and not ext_type and ct_type in ("image", "audio", "video", "subtitle", "file"):
+        source_type = ct_type
+
+    formats, default_format = _formats_for_source_type(source_type)
+    thumbnail = url if source_type == "image" else ""
+    return {
+        "id": str(uuid.uuid4()),
+        "media_id": "",
+        "title": stem or "download",
+        "url": url,
+        "original_url": url,
+        "source_type": source_type,
+        "thumbnail": thumbnail,
+        "duration": 0,
+        "uploader": urlparse(url).netloc,
+        "formats": formats,
+        "subtitle_tracks": [],
+        "default_format": default_format,
+    }
+
+
+class DesktopParseRequest(BaseModel):
+    urls: list[str] = Field(default_factory=list)
+    url: Optional[str] = None
+    mode: str = "download"
+    max_items: int = 50
+
+
+@app.post("/api/desktop/parse")
+def desktop_parse_urls(payload: DesktopParseRequest):
+    urls = _normalize_url_list(payload.urls, payload.url)
+    if not urls:
+        raise HTTPException(status_code=400, detail="No URLs provided")
+
+    mode = (payload.mode or "download").strip().lower()
+    if mode not in ("download", "channel"):
+        raise HTTPException(status_code=400, detail="mode must be 'download' or 'channel'")
+
+    max_items = max(1, min(int(payload.max_items or 50), 200))
+    items: list[dict] = []
+    errors: list[dict] = []
+
+    for raw_url in urls:
+        try:
+            url = _validate_http_url(raw_url)
+        except HTTPException as exc:
+            errors.append({"url": raw_url, "error": str(exc.detail)})
+            continue
+
+        if mode == "download":
+            direct_item = _try_direct_url_item(url, require_known_ext=True)
+            if direct_item:
+                items.append(direct_item)
+                continue
+
+        is_collection = (mode == "channel") or _is_collection_url(url)
+        ydl_opts = build_video_ydl_opts(download=False)
+        ydl_opts["writesubtitles"] = True
+        ydl_opts["writeautomaticsub"] = True
+        if is_collection:
+            ydl_opts["noplaylist"] = False
+            ydl_opts["extract_flat"] = "in_playlist"
+            ydl_opts["playlistend"] = max_items
+        else:
+            ydl_opts["noplaylist"] = True
+
+        try:
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                info_dict = ydl.extract_info(url, download=False)
+            if not info_dict:
+                raise ValueError("No media metadata returned")
+
+            entries = info_dict.get("entries")
+            if entries is not None:
+                count = 0
+                for entry in entries:
+                    if not entry:
+                        continue
+                    entry_url = _resolve_entry_url(entry, url)
+                    entry_copy = dict(entry)
+                    entry_copy["webpage_url"] = entry_url
+                    items.append(_build_parsed_item(entry_copy, entry_url, is_flat=is_collection))
+                    count += 1
+                    if count >= max_items:
+                        break
+                if count == 0:
+                    errors.append({"url": url, "error": "No entries found in playlist/channel"})
+            else:
+                items.append(_build_parsed_item(info_dict, url, is_flat=False))
+        except Exception as exc:
+            fallback_item = _try_direct_url_item(url, require_known_ext=False)
+            if fallback_item:
+                items.append(fallback_item)
+            else:
+                errors.append({"url": url, "error": str(exc)})
+
+    summary = {
+        "total": len(items),
+        "video": sum(1 for i in items if i["source_type"] == "video"),
+        "audio": sum(1 for i in items if i["source_type"] == "audio"),
+        "image": sum(1 for i in items if i["source_type"] == "image"),
+        "live": sum(1 for i in items if i["source_type"] == "live"),
+        "subtitle": sum(1 for i in items if i["source_type"] == "subtitle"),
+        "file": sum(1 for i in items if i["source_type"] == "file"),
+    }
+    return {
+        "success": len(items) > 0 or len(errors) == 0,
+        "mode": mode,
+        "items": items,
+        "errors": errors,
+        "summary": summary,
+    }
+
+
+def _format_speed(speed_bytes: float) -> str:
+    if not speed_bytes or speed_bytes <= 0:
+        return ""
+    if speed_bytes >= 1024 * 1024:
+        return f"{speed_bytes / (1024 * 1024):.1f} MB/s"
+    if speed_bytes >= 1024:
+        return f"{speed_bytes / 1024:.0f} KB/s"
+    return f"{int(speed_bytes)} B/s"
+
+
+def _format_eta(seconds: Optional[float]) -> str:
+    if seconds is None or seconds < 0:
+        return ""
+    sec = int(seconds)
+    mins, rem = divmod(sec, 60)
+    hrs, mins = divmod(mins, 60)
+    if hrs:
+        return f"{hrs:02d}:{mins:02d}:{rem:02d}"
+    return f"{mins:02d}:{rem:02d}"
+
+
+def _clean_ansi(value: Optional[str]) -> str:
+    if not value:
+        return ""
+    return _ANSI_ESCAPE_RE.sub("", str(value)).strip()
+
+
+def _snapshot_task(task: dict) -> dict:
+    return dict(task)
+
+
+def _update_task(task_id: str, **fields) -> Optional[dict]:
+    with _desktop_tasks_lock:
+        task = _desktop_tasks.get(task_id)
+        if not task:
+            return None
+        task.update(fields)
+        task["updated_at"] = time.time()
+        return _snapshot_task(task)
+
+
+def _download_direct_http(url: str, dest_dir: str, title: str, cancel_event: threading.Event, task_id: Optional[str] = None) -> str:
+    resp = requests.get(
+        url,
+        headers={"User-Agent": "Mozilla/5.0"},
+        cookies=get_requests_cookies(),
+        stream=True,
+        timeout=30,
+        allow_redirects=True,
+    )
+    resp.raise_for_status()
+    total = int(resp.headers.get("Content-Length") or 0)
+    ct = (resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+    _, url_ext = _filename_from_url(url)
+    guessed_ext = url_ext or (mimetypes.guess_extension(ct) or "")
+    if guessed_ext == ".jpe":
+        guessed_ext = ".jpg"
+    tmp_path = os.path.join(dest_dir, f"{uuid.uuid4().hex}{guessed_ext or '.bin'}")
+
+    downloaded = 0
+    start_t = time.monotonic()
+    with open(tmp_path, "wb") as fh:
+        for chunk in resp.iter_content(chunk_size=64 * 1024):
+            if cancel_event.is_set():
+                raise _DesktopDownloadCancelled("Cancelled by user")
+            if not chunk:
+                continue
+            fh.write(chunk)
+            downloaded += len(chunk)
+            if task_id:
+                elapsed = max(time.monotonic() - start_t, 0.05)
+                speed_b = downloaded / elapsed
+                pct = round((downloaded / total) * 100.0, 1) if total > 0 else 0.0
+                _update_task(
+                    task_id,
+                    status="downloading",
+                    downloaded_bytes=downloaded,
+                    total_bytes=total,
+                    percent=min(pct, 99.0) if total > 0 else 0.0,
+                    speed_bytes=int(speed_b),
+                    speed=_format_speed(speed_b),
+                )
+    return tmp_path
+
+
+def _build_desktop_ydl_opts(
+    *,
+    format_id: str,
+    outtmpl: str,
+    progress_hooks: list,
+    force_ffmpeg: bool = False,
+    chunk_http: bool = False,
+) -> dict:
+    fmt = (format_id or "best").strip()
+    if fmt == "audio:mp3":
+        return build_audio_ydl_opts(
+            outtmpl=outtmpl,
+            force_ffmpeg=force_ffmpeg,
+            chunk_http=chunk_http,
+        ) | {"progress_hooks": progress_hooks, "nocolor": True}
+
+    if fmt == "audio:m4a":
+        opts = build_audio_ydl_opts(outtmpl=outtmpl, force_ffmpeg=force_ffmpeg, chunk_http=chunk_http)
+        opts["postprocessors"] = [{"key": "FFmpegExtractAudio", "preferredcodec": "m4a", "preferredquality": "192"}]
+        opts["progress_hooks"] = progress_hooks
+        opts["nocolor"] = True
+        return opts
+
+    if fmt == "audio:best":
+        opts = build_video_ydl_opts(
+            download=True,
+            outtmpl=outtmpl,
+            progress_hooks=progress_hooks,
+            force_ffmpeg=force_ffmpeg,
+            chunk_http=chunk_http,
+        )
+        opts["format"] = "bestaudio/best"
+        opts.pop("merge_output_format", None)
+        return opts
+
+    opts = build_video_ydl_opts(
+        download=True,
+        outtmpl=outtmpl,
+        progress_hooks=progress_hooks,
+        force_ffmpeg=force_ffmpeg,
+        chunk_http=chunk_http,
+    )
+    if fmt.startswith("height:"):
+        parts = fmt.split(":")
+        try:
+            height = int(parts[1])
+            opts["format"] = f"bestvideo[height<={height}]+bestaudio/best[height<={height}]/best"
+        except (IndexError, ValueError):
+            pass
+        if len(parts) >= 3 and parts[2] in ("mp4", "webm", "mkv"):
+            opts["merge_output_format"] = parts[2]
+    elif fmt not in ("best", "best_mp4"):
+        opts["format"] = fmt if "+" in fmt or "/" in fmt else f"{fmt}+bestaudio/{fmt}/best"
+    return opts
+
+
+def _run_desktop_download_task(task_id: str) -> None:
+    with _desktop_tasks_lock:
+        task = _desktop_tasks.get(task_id)
+        cancel_event = _desktop_task_events.get(task_id)
+        if not task or not cancel_event:
+            return
+        url = task["url"]
+        format_id = task["format_id"]
+        source_type = task["source_type"]
+        save_dir = task["save_dir"]
+        preset_title = task["title"]
+        subtitle_url = task.get("subtitle_url") or ""
+        subtitle_ext = task.get("subtitle_ext") or "vtt"
+
+    if cancel_event.is_set():
+        _update_task(task_id, status="cancelled", error="Cancelled")
+        return
+
+    _update_task(task_id, status="downloading", percent=0.0, error="")
+    staging_dir = tempfile.mkdtemp(prefix="snapclone_dl_")
+    file_id = str(uuid.uuid4())
+    outtmpl = os.path.join(staging_dir, f"{file_id}.%(ext)s")
+
+    def hook(d: dict) -> None:
+        if cancel_event.is_set():
+            raise _DesktopDownloadCancelled("Cancelled by user")
+        status = d.get("status")
+        if status == "downloading":
+            downloaded = int(d.get("downloaded_bytes") or 0)
+            total = int(d.get("total_bytes") or d.get("total_bytes_estimate") or 0)
+            speed_b = d.get("speed") or 0
+            pct = round((downloaded / total) * 100.0, 1) if total > 0 else 0.0
+            _update_task(
+                task_id,
+                status="downloading",
+                downloaded_bytes=downloaded,
+                total_bytes=total,
+                percent=min(pct, 99.0) if total > 0 else 0.0,
+                speed_bytes=int(speed_b) if speed_b else 0,
+                speed=_format_speed(speed_b) or _clean_ansi(d.get("_speed_str")),
+                eta=_format_eta(d.get("eta")) or _clean_ansi(d.get("_eta_str")),
+            )
+        elif status == "finished":
+            total = int(d.get("total_bytes") or d.get("downloaded_bytes") or 0)
+            _update_task(
+                task_id,
+                status="processing",
+                downloaded_bytes=total,
+                total_bytes=total,
+                percent=99.0,
+                speed="",
+                eta="00:00",
+            )
+
+    try:
+        os.makedirs(save_dir, exist_ok=True)
+        final_src: Optional[str] = None
+        resolved_title = preset_title or _filename_from_url(url)[0]
+
+        if format_id.startswith("subtitle:") or source_type == "subtitle":
+            parts = format_id.split(":")
+            out_fmt = parts[1] if len(parts) >= 2 and parts[1] in ("srt", "vtt", "txt") else "srt"
+            target_sub_url = subtitle_url or url
+            target_sub_ext = subtitle_ext
+            if len(parts) >= 3 and parts[1] == "track":
+                lang = parts[2]
+                info_opts = build_video_ydl_opts(download=False)
+                info_opts["writesubtitles"] = True
+                info_opts["writeautomaticsub"] = True
+                with yt_dlp.YoutubeDL(info_opts) as ydl:
+                    info = ydl.extract_info(url, download=False)
+                resolved_title = info.get("title") or resolved_title
+                tracks = _extract_subtitle_tracks(info)
+                match = next((t for t in tracks if t["lang"] == lang), tracks[0] if tracks else None)
+                if not match:
+                    raise ValueError(f"Subtitle track '{lang}' not found")
+                target_sub_url = match["url"]
+                target_sub_ext = match["ext"]
+                out_fmt = "srt"
+            parsed_sub = fetch_subtitle_text(target_sub_url, target_sub_ext)
+            text_key = {"srt": "srt_text", "vtt": "vtt_text", "txt": "plain_text"}[out_fmt]
+            sub_tmp = os.path.join(staging_dir, f"{file_id}.{out_fmt}")
+            with open(sub_tmp, "w", encoding="utf-8") as fh:
+                fh.write(parsed_sub[text_key])
+            final_src = sub_tmp
+
+        elif source_type in ("image", "file") or format_id in ("image:original", "file:original"):
+            try:
+                final_src = _download_direct_http(url, staging_dir, resolved_title, cancel_event, task_id=task_id)
+            except _DesktopDownloadCancelled:
+                raise
+            except Exception:
+                # Fallback to yt-dlp for platform image posts (e.g. Instagram/Pinterest/X)
+                opts = _build_desktop_ydl_opts(format_id="best", outtmpl=outtmpl, progress_hooks=[hook])
+                with yt_dlp.YoutubeDL(opts) as ydl:
+                    info = ydl.extract_info(url, download=True)
+                resolved_title = info.get("title") or resolved_title
+                final_src = find_downloaded_media_file(staging_dir, file_id, info)
+
+        else:
+            def run_ydl(force_ffmpeg: bool = False, chunk_http: bool = False) -> tuple[Optional[str], str]:
+                opts = _build_desktop_ydl_opts(
+                    format_id=format_id,
+                    outtmpl=outtmpl,
+                    progress_hooks=[hook],
+                    force_ffmpeg=force_ffmpeg,
+                    chunk_http=chunk_http,
+                )
+                with yt_dlp.YoutubeDL(opts) as ydl:
+                    info = ydl.extract_info(url, download=True)
+                title_out = info.get("title") or info.get("id") or resolved_title
+                found = find_downloaded_media_file(staging_dir, file_id, info)
+                return found, title_out
+
+            try:
+                final_src, resolved_title = run_ydl(chunk_http=is_bilibili_url(url))
+            except _DesktopDownloadCancelled:
+                raise
+            except BaseException as exc:
+                if cancel_event.is_set():
+                    raise _DesktopDownloadCancelled("Cancelled by user")
+                if should_fallback_to_ffmpeg(url, exc):
+                    cleanup_download_candidates(staging_dir, file_id)
+                    final_src, resolved_title = run_ydl(force_ffmpeg=True)
+                else:
+                    # Direct HTTP fallback for raw CDN media files when yt-dlp rejects
+                    _, url_ext = _filename_from_url(url)
+                    if url_ext in _VIDEO_EXTS or url_ext in _AUDIO_EXTS:
+                        final_src = _download_direct_http(url, staging_dir, resolved_title, cancel_event, task_id=task_id)
+                    else:
+                        raise
+
+        if cancel_event.is_set():
+            raise _DesktopDownloadCancelled("Cancelled by user")
+        if not final_src or not os.path.isfile(final_src):
+            raise FileNotFoundError("Downloaded media file not found")
+
+        final_ext = os.path.splitext(final_src)[1].lower() or ".mp4"
+        dest_path = _unique_target_path(save_dir, resolved_title, final_ext)
+        shutil.move(final_src, dest_path)
+        size_bytes = os.path.getsize(dest_path)
+        _update_task(
+            task_id,
+            title=resolved_title,
+            status="completed",
+            percent=100.0,
+            downloaded_bytes=size_bytes,
+            total_bytes=size_bytes,
+            speed="",
+            speed_bytes=0,
+            eta="00:00",
+            output_path=dest_path,
+            filename=os.path.basename(dest_path),
+            error="",
+        )
+    except _DesktopDownloadCancelled:
+        _update_task(task_id, status="cancelled", speed="", speed_bytes=0, error="Cancelled by user")
+    except BaseException as exc:
+        if cancel_event.is_set():
+            _update_task(task_id, status="cancelled", speed="", speed_bytes=0, error="Cancelled by user")
+        else:
+            _update_task(task_id, status="failed", speed="", speed_bytes=0, error=str(exc))
+    finally:
+        remove_dir(staging_dir)
+
+
+def _enqueue_desktop_task(
+    *,
+    url: str,
+    format_id: str,
+    title: Optional[str],
+    source_type: Optional[str],
+    thumbnail: Optional[str],
+    save_dir: Optional[str],
+    subtitle_url: Optional[str] = None,
+    subtitle_ext: Optional[str] = None,
+) -> dict:
+    clean_url = _validate_http_url(url)
+    settings = _load_desktop_settings()
+    target_dir = os.path.abspath(os.path.expanduser(save_dir.strip())) if save_dir and save_dir.strip() else settings["save_dir"]
+    task_id = str(uuid.uuid4())
+    now = time.time()
+    task_record = {
+        "task_id": task_id,
+        "id": task_id,
+        "url": clean_url,
+        "title": (title or "").strip() or _filename_from_url(clean_url)[0],
+        "source_type": (source_type or "video").strip().lower(),
+        "format_id": (format_id or "best").strip(),
+        "thumbnail": thumbnail or "",
+        "subtitle_url": subtitle_url or "",
+        "subtitle_ext": subtitle_ext or "vtt",
+        "status": "queued",
+        "percent": 0.0,
+        "speed": "",
+        "speed_bytes": 0,
+        "downloaded_bytes": 0,
+        "total_bytes": 0,
+        "eta": "",
+        "output_path": "",
+        "filename": "",
+        "save_dir": target_dir,
+        "error": "",
+        "created_at": now,
+        "updated_at": now,
+    }
+    cancel_event = threading.Event()
+    with _desktop_tasks_lock:
+        _desktop_tasks[task_id] = task_record
+        _desktop_task_events[task_id] = cancel_event
+        snapshot = _snapshot_task(task_record)
+
+    _desktop_executor.submit(_run_desktop_download_task, task_id)
+    return snapshot
+
+
+class DesktopDownloadStartRequest(BaseModel):
+    url: str
+    format_id: str = "best"
+    format: Optional[str] = None
+    title: Optional[str] = None
+    source_type: Optional[str] = None
+    thumbnail: Optional[str] = None
+    save_dir: Optional[str] = None
+    subtitle_url: Optional[str] = None
+    subtitle_ext: Optional[str] = None
+
+
+class DesktopDownloadBatchItem(BaseModel):
+    url: str
+    format_id: Optional[str] = None
+    format: Optional[str] = None
+    title: Optional[str] = None
+    source_type: Optional[str] = None
+    thumbnail: Optional[str] = None
+    subtitle_url: Optional[str] = None
+    subtitle_ext: Optional[str] = None
+
+
+class DesktopDownloadBatchRequest(BaseModel):
+    items: list[DesktopDownloadBatchItem]
+    format_id: str = "best"
+    save_dir: Optional[str] = None
+
+
+@app.post("/api/desktop/download/start")
+def desktop_download_start(payload: DesktopDownloadStartRequest):
+    chosen_fmt = payload.format if (payload.format and payload.format_id == "best") else payload.format_id
+    task = _enqueue_desktop_task(
+        url=payload.url,
+        format_id=chosen_fmt,
+        title=payload.title,
+        source_type=payload.source_type,
+        thumbnail=payload.thumbnail,
+        save_dir=payload.save_dir,
+        subtitle_url=payload.subtitle_url,
+        subtitle_ext=payload.subtitle_ext,
+    )
+    return {"success": True, "task": task}
+
+
+@app.post("/api/desktop/download/batch")
+def desktop_download_batch(payload: DesktopDownloadBatchRequest):
+    if not payload.items:
+        raise HTTPException(status_code=400, detail="No download items provided")
+    tasks = []
+    for item in payload.items:
+        chosen_fmt = item.format_id or item.format or payload.format_id or "best"
+        task = _enqueue_desktop_task(
+            url=item.url,
+            format_id=chosen_fmt,
+            title=item.title,
+            source_type=item.source_type,
+            thumbnail=item.thumbnail,
+            save_dir=payload.save_dir,
+            subtitle_url=item.subtitle_url,
+            subtitle_ext=item.subtitle_ext,
+        )
+        tasks.append(task)
+    return {"success": True, "tasks": tasks, "count": len(tasks)}
+
+
+@app.get("/api/desktop/tasks")
+def desktop_list_tasks():
+    with _desktop_tasks_lock:
+        tasks = [_snapshot_task(t) for t in reversed(_desktop_tasks.values())]
+    return {"success": True, "tasks": tasks}
+
+
+@app.post("/api/desktop/task/{task_id}/cancel")
+def desktop_cancel_task(task_id: str):
+    with _desktop_tasks_lock:
+        task = _desktop_tasks.get(task_id)
+        cancel_event = _desktop_task_events.get(task_id)
+        if not task:
+            raise HTTPException(status_code=404, detail="Task not found")
+        if cancel_event:
+            cancel_event.set()
+        if task["status"] in ("queued", "downloading", "processing"):
+            task["status"] = "cancelled"
+            task["speed"] = ""
+            task["speed_bytes"] = 0
+            task["error"] = "Cancelled by user"
+            task["updated_at"] = time.time()
+        snapshot = _snapshot_task(task)
+    return {"success": True, "task": snapshot}
+
+
+@app.delete("/api/desktop/task/{task_id}")
+def desktop_delete_task(task_id: str):
+    with _desktop_tasks_lock:
+        task = _desktop_tasks.get(task_id)
+        if not task:
+            raise HTTPException(status_code=404, detail="Task not found")
+        cancel_event = _desktop_task_events.pop(task_id, None)
+        if cancel_event:
+            cancel_event.set()
+        _desktop_tasks.pop(task_id, None)
+    return {"success": True, "task_id": task_id}
+
+
+def _fetch_merge_source(url: str, tmp_dir: str, kind: str) -> tuple[str, str]:
+    """Download a video or audio URL into tmp_dir for /api/desktop/merge."""
+    clean_url = _validate_http_url(url)
+    _, url_ext = _filename_from_url(clean_url)
+    if url_ext in _VIDEO_EXTS or url_ext in _AUDIO_EXTS:
+        try:
+            path = _download_direct_http(clean_url, tmp_dir, kind, threading.Event())
+            return path, _filename_from_url(clean_url, kind)[0]
+        except Exception:
+            pass
+
+    file_id = str(uuid.uuid4())
+    outtmpl = os.path.join(tmp_dir, f"{file_id}.%(ext)s")
+    opts = build_video_ydl_opts(download=True, outtmpl=outtmpl)
+    if kind == "audio":
+        opts["format"] = "bestaudio/best"
+        opts.pop("merge_output_format", None)
+    else:
+        opts["format"] = "bestvideo/best"
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        info = ydl.extract_info(clean_url, download=True)
+    path = find_downloaded_media_file(tmp_dir, file_id, info)
+    if not path or not os.path.isfile(path):
+        raise FileNotFoundError(f"Failed to download {kind} URL")
+    return path, str(info.get("title") or kind)
+
+
+@app.post("/api/desktop/merge")
+async def desktop_merge_media(request: Request):
+    ffmpeg_bin = FFMPEG_BIN or shutil.which("ffmpeg")
+    if not ffmpeg_bin:
+        raise HTTPException(status_code=500, detail="FFmpeg not available")
+
+    content_type = (request.headers.get("content-type") or "").lower()
+    video_upload = None
+    audio_upload = None
+    video_url = ""
+    audio_url = ""
+    output_name = ""
+    save_dir_override = ""
+    return_file = False
+
+    if "application/json" in content_type:
+        try:
+            data = await request.json()
+        except Exception:
+            raise HTTPException(status_code=400, detail="Invalid JSON payload")
+        if not isinstance(data, dict):
+            raise HTTPException(status_code=400, detail="JSON body must be an object")
+        video_url = str(data.get("video_url") or "").strip()
+        audio_url = str(data.get("audio_url") or "").strip()
+        output_name = str(data.get("output_name") or "").strip()
+        save_dir_override = str(data.get("save_dir") or "").strip()
+        return_file = bool(data.get("return_file", False))
+    else:
+        form = await request.form()
+        v_field = form.get("video_file") or form.get("video")
+        a_field = form.get("audio_file") or form.get("audio")
+        if hasattr(v_field, "read") and getattr(v_field, "filename", ""):
+            video_upload = v_field
+        if hasattr(a_field, "read") and getattr(a_field, "filename", ""):
+            audio_upload = a_field
+        video_url = str(form.get("video_url") or "").strip()
+        audio_url = str(form.get("audio_url") or "").strip()
+        output_name = str(form.get("output_name") or "").strip()
+        save_dir_override = str(form.get("save_dir") or "").strip()
+        raw_ret = str(form.get("return_file") or "").strip().lower()
+        return_file = raw_ret in ("1", "true", "yes", "on")
+
+    if not video_upload and not video_url:
+        raise HTTPException(status_code=400, detail="Video file or video_url is required")
+    if not audio_upload and not audio_url:
+        raise HTTPException(status_code=400, detail="Audio file or audio_url is required")
+
+    settings = _load_desktop_settings()
+    target_dir = os.path.abspath(os.path.expanduser(save_dir_override)) if save_dir_override else settings["save_dir"]
+    os.makedirs(target_dir, exist_ok=True)
+
+    tmp_dir = tempfile.mkdtemp(prefix="snapclone_merge_")
+    try:
+        video_stem = "merged"
+        if video_upload is not None:
+            orig_v = os.path.basename(video_upload.filename or "video.mp4")
+            v_stem, v_ext = os.path.splitext(orig_v)
+            video_stem = v_stem or "merged"
+            video_path = os.path.join(tmp_dir, f"in_video{v_ext if v_ext and len(v_ext) <= 10 else '.mp4'}")
+            with open(video_path, "wb") as fh:
+                while chunk := await video_upload.read(1024 * 1024):
+                    fh.write(chunk)
+        else:
+            video_path, video_stem = _fetch_merge_source(video_url, tmp_dir, "video")
+
+        if audio_upload is not None:
+            orig_a = os.path.basename(audio_upload.filename or "audio.m4a")
+            _, a_ext = os.path.splitext(orig_a)
+            audio_path = os.path.join(tmp_dir, f"in_audio{a_ext if a_ext and len(a_ext) <= 10 else '.m4a'}")
+            with open(audio_path, "wb") as fh:
+                while chunk := await audio_upload.read(1024 * 1024):
+                    fh.write(chunk)
+        else:
+            audio_path, _ = _fetch_merge_source(audio_url, tmp_dir, "audio")
+
+        out_tmp = os.path.join(tmp_dir, "merged.mp4")
+        merge_attempts = [
+            ("copy", [ffmpeg_bin, "-y", "-i", video_path, "-i", audio_path, "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "copy", "-movflags", "+faststart", "-shortest", out_tmp]),
+            ("copy-video-aac", [ffmpeg_bin, "-y", "-i", video_path, "-i", audio_path, "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-shortest", out_tmp]),
+            ("transcode", [ffmpeg_bin, "-y", "-i", video_path, "-i", audio_path, "-map", "0:v:0", "-map", "1:a:0", "-c:v", "libx264", "-preset", "veryfast", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-shortest", out_tmp]),
+        ]
+
+        codec_mode = ""
+        last_err = ""
+        for mode_label, cmd in merge_attempts:
+            if os.path.exists(out_tmp):
+                os.remove(out_tmp)
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+            if proc.returncode == 0 and os.path.exists(out_tmp) and os.path.getsize(out_tmp) > 0:
+                codec_mode = mode_label
+                break
+            lines = (proc.stderr or "").strip().splitlines()
+            last_err = lines[-1] if lines else "FFmpeg merge failed"
+
+        if not codec_mode:
+            raise HTTPException(status_code=400, detail=last_err or "FFmpeg merge failed")
+
+        desired_stem = output_name[:-4] if output_name.lower().endswith(".mp4") else output_name
+        if not desired_stem:
+            desired_stem = f"{video_stem}_merged"
+        final_path = _unique_target_path(target_dir, desired_stem, ".mp4")
+        shutil.move(out_tmp, final_path)
+
+        if return_file:
+            download_name = os.path.basename(final_path)
+            encoded_name = quote(download_name.encode("utf-8"))
+            return FileResponse(
+                path=final_path,
+                media_type="video/mp4",
+                headers={"Content-Disposition": f"attachment; filename*=UTF-8''{encoded_name}"},
+            )
+
+        return {
+            "success": True,
+            "output_path": final_path,
+            "filename": os.path.basename(final_path),
+            "filesize": os.path.getsize(final_path),
+            "codec_mode": codec_mode,
+            "save_dir": target_dir,
+        }
+    finally:
+        remove_dir(tmp_dir)

@@ -1,8 +1,11 @@
 """Desktop launcher for packaged SnapClone (.app / .exe)."""
 
 import argparse
+import ctypes
+import json
 import multiprocessing
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -10,10 +13,21 @@ import threading
 import time
 import urllib.request
 import webbrowser
+from typing import Optional
 
 import uvicorn
 
 from main import DATA_DIR, FFMPEG_BIN, app
+
+
+def set_windows_app_id() -> None:
+    """Register an explicit AppUserModelID on Windows 10/11 for clean taskbar grouping."""
+    if os.name != "nt":
+        return
+    try:
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("com.snapclone.app")  # type: ignore[attr-defined]
+    except Exception:
+        pass
 
 
 def is_port_free(host: str, port: int) -> bool:
@@ -23,7 +37,7 @@ def is_port_free(host: str, port: int) -> bool:
 
 
 def choose_port(host: str = "127.0.0.1", preferred: int = 8000) -> int:
-    if is_port_free(host, preferred):
+    if preferred > 0 and is_port_free(host, preferred):
         return preferred
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.bind((host, 0))
@@ -52,7 +66,107 @@ def open_folder(path: str) -> None:
         subprocess.Popen(["xdg-open", path])
 
 
-def run_gui(url: str, server: uvicorn.Server) -> None:
+def find_app_browser() -> Optional[str]:
+    """Find Chrome/Edge/Chromium executable capable of running `--app=<url>`."""
+    if sys.platform == "darwin":
+        candidates = [
+            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+            os.path.expanduser("~/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
+            "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+            os.path.expanduser("~/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"),
+            "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+            "/Applications/Chromium.app/Contents/MacOS/Chromium",
+        ]
+    elif os.name == "nt":
+        candidates = [
+            shutil.which("msedge"),
+            shutil.which("chrome"),
+            os.path.expandvars(r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"),
+            os.path.expandvars(r"%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"),
+            os.path.expandvars(r"%ProgramFiles%\Google\Chrome\Application\chrome.exe"),
+            os.path.expandvars(r"%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"),
+            os.path.expandvars(r"%LocalAppData%\Google\Chrome\Application\chrome.exe"),
+        ]
+    else:
+        candidates = [
+            shutil.which("google-chrome"),
+            shutil.which("microsoft-edge"),
+            shutil.which("chromium"),
+            shutil.which("chromium-browser"),
+        ]
+
+    for path in candidates:
+        if path and os.path.isfile(path):
+            return path
+    return None
+
+
+def run_pywebview(desktop_url: str, server: uvicorn.Server) -> bool:
+    """Open /desktop inside a native pywebview window. Returns False if unavailable."""
+    try:
+        import webview  # type: ignore[import-not-found]
+    except Exception:
+        return False
+
+    try:
+        if hasattr(webview, "settings"):
+            webview.settings["ALLOW_DOWNLOADS"] = True  # type: ignore[index]
+
+        window = webview.create_window(
+            "SnapClone",
+            desktop_url,
+            width=1280,
+            height=840,
+            min_size=(960, 640),
+        )
+
+        def on_closed() -> None:
+            server.should_exit = True
+
+        if window is not None and hasattr(window, "events") and hasattr(window.events, "closed"):
+            window.events.closed += on_closed
+
+        webview.start()
+        return True
+    except Exception as exc:
+        print(f"pywebview fallback triggered: {exc}", file=sys.stderr)
+        return False
+    finally:
+        server.should_exit = True
+
+
+def run_browser_app_mode(desktop_url: str, server: uvicorn.Server) -> bool:
+    """Open /desktop in Chrome/Edge standalone `--app` window and wait until it closes."""
+    browser = find_app_browser()
+    if not browser:
+        return False
+
+    profile_dir = os.path.join(DATA_DIR, "app_browser_profile")
+    os.makedirs(profile_dir, exist_ok=True)
+    cmd = [
+        browser,
+        f"--app={desktop_url}",
+        f"--user-data-dir={profile_dir}",
+        "--window-size=1280,840",
+        "--no-first-run",
+        "--no-default-browser-check",
+    ]
+    try:
+        started = time.monotonic()
+        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        rc = proc.wait()
+        elapsed = time.monotonic() - started
+        # If Chrome handed off to an already-running instance and exited immediately,
+        # keep the backend alive via the tkinter control window fallback.
+        if elapsed < 1.5 and rc == 0:
+            return False
+        return True
+    except Exception:
+        return False
+
+
+def run_gui(desktop_url: str, server: uvicorn.Server) -> None:
+    """Small tkinter fallback launcher window when neither pywebview nor Chrome --app is used."""
     import tkinter as tk
 
     root = tk.Tk()
@@ -61,7 +175,6 @@ def run_gui(url: str, server: uvicorn.Server) -> None:
     root.resizable(False, False)
     root.configure(bg="#09090b")
 
-    # Center window
     root.update_idletasks()
     x = (root.winfo_screenwidth() - 420) // 2
     y = (root.winfo_screenheight() - 250) // 2
@@ -73,7 +186,7 @@ def run_gui(url: str, server: uvicorn.Server) -> None:
     title = tk.Label(frame, text="SnapClone 本地引擎运行中", font=("Helvetica", 15, "bold"), fg="#facc15", bg="#18181b")
     title.pack(anchor="w")
 
-    url_label = tk.Label(frame, text=f"访问地址：{url}", font=("Menlo", 11), fg="#fafafa", bg="#18181b")
+    url_label = tk.Label(frame, text=f"访问地址：{desktop_url}", font=("Menlo", 10), fg="#fafafa", bg="#18181b")
     url_label.pack(anchor="w", pady=(8, 2))
 
     ffmpeg_state = "内置 FFmpeg 已就绪" if FFMPEG_BIN else "未检测到 FFmpeg（将仅支持直链）"
@@ -85,8 +198,8 @@ def run_gui(url: str, server: uvicorn.Server) -> None:
 
     open_btn = tk.Button(
         btn_row,
-        text="打开网页界面",
-        command=lambda: webbrowser.open(url),
+        text="打开桌面界面",
+        command=lambda: webbrowser.open(desktop_url),
         bg="#f59e0b",
         fg="#18181b",
         activebackground="#fde047",
@@ -136,18 +249,55 @@ def run_gui(url: str, server: uvicorn.Server) -> None:
     root.mainloop()
 
 
+def run_smoke_test(base_url: str) -> int:
+    """Verify /health, /desktop, and /api/desktop/settings respond cleanly."""
+    if not wait_for_health(base_url, timeout=15.0):
+        print(json.dumps({"ok": False, "error": "health check timed out"}), file=sys.stderr)
+        return 1
+
+    checks: dict[str, int] = {}
+    try:
+        with urllib.request.urlopen(f"{base_url}/health", timeout=5.0) as resp:
+            checks["health"] = resp.status
+            health_body = json.loads(resp.read().decode("utf-8"))
+            if health_body.get("status") != "ok":
+                raise RuntimeError(f"Unexpected /health body: {health_body}")
+
+        with urllib.request.urlopen(f"{base_url}/desktop", timeout=5.0) as resp:
+            checks["desktop"] = resp.status
+            ct = resp.headers.get("Content-Type", "")
+            if resp.status != 200 or "text/html" not in ct:
+                raise RuntimeError(f"Unexpected /desktop response: {resp.status} {ct}")
+
+        with urllib.request.urlopen(f"{base_url}/api/desktop/settings", timeout=5.0) as resp:
+            checks["settings"] = resp.status
+            settings_body = json.loads(resp.read().decode("utf-8"))
+            if not settings_body.get("success"):
+                raise RuntimeError(f"Unexpected /api/desktop/settings body: {settings_body}")
+
+        print(json.dumps({"ok": True, "url": base_url, "checks": checks}))
+        return 0
+    except Exception as exc:
+        print(json.dumps({"ok": False, "url": base_url, "checks": checks, "error": str(exc)}), file=sys.stderr)
+        return 1
+
+
 def main() -> None:
     multiprocessing.freeze_support()
+    set_windows_app_id()
 
     parser = argparse.ArgumentParser(description="SnapClone Desktop Launcher")
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("--no-gui", action="store_true")
+    parser.add_argument("--smoke-test", action="store_true")
+    parser.add_argument("--browser-app", action="store_true")
     args, _ = parser.parse_known_args()
 
     host = "127.0.0.1"
     port = choose_port(host, args.port)
-    url = f"http://{host}:{port}"
+    base_url = f"http://{host}:{port}"
+    desktop_url = f"{base_url}/desktop"
 
     config = uvicorn.Config(app, host=host, port=port, log_level="warning")
     server = uvicorn.Server(config)
@@ -155,11 +305,20 @@ def main() -> None:
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
 
-    ready = wait_for_health(url)
-    if ready and not args.no_browser:
-        webbrowser.open(url)
+    if args.smoke_test:
+        exit_code = 1
+        try:
+            exit_code = run_smoke_test(base_url)
+        finally:
+            server.should_exit = True
+            thread.join(timeout=5)
+        sys.exit(exit_code)
+
+    ready = wait_for_health(base_url)
 
     if args.no_gui:
+        if ready and not args.no_browser:
+            webbrowser.open(desktop_url)
         try:
             while thread.is_alive():
                 thread.join(timeout=0.5)
@@ -169,10 +328,23 @@ def main() -> None:
         return
 
     try:
-        run_gui(url, server)
-    except Exception:
-        while thread.is_alive():
-            thread.join(timeout=0.5)
+        opened = False
+        if ready and not args.no_browser:
+            if not args.browser_app:
+                opened = run_pywebview(desktop_url, server)
+            if not opened:
+                opened = run_browser_app_mode(desktop_url, server)
+
+        if not opened:
+            if ready and not args.no_browser:
+                webbrowser.open(desktop_url)
+            try:
+                run_gui(desktop_url, server)
+            except Exception:
+                while thread.is_alive():
+                    thread.join(timeout=0.5)
+    except KeyboardInterrupt:
+        pass
     finally:
         server.should_exit = True
         thread.join(timeout=3)
