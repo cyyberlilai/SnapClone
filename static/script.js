@@ -91,8 +91,10 @@ document.addEventListener('DOMContentLoaded', () => {
     let selectedVideoFile = null;
     let selectedMp3File = null;
     let deskMacArch = 'arm64';
+    const deskCtaRow = document.getElementById('deskCtaRow');
+    const deskWinDlBtn = document.getElementById('deskWinDlBtn');
     const deskMacDlBtn = document.getElementById('deskMacDlBtn');
-    const deskMacSub = document.getElementById('deskMacSub');
+    const deskSpecNote = document.getElementById('deskSpecNote');
     const deskMacArmBtn = document.getElementById('deskMacArmBtn');
     const deskMacIntelBtn = document.getElementById('deskMacIntelBtn');
 
@@ -1114,7 +1116,15 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    // --- DESKTOP APP MACOS ARCHITECTURE SWITCH ---
+    // --- DESKTOP APP MACOS ARCHITECTURE SWITCH & OS PRIORITY ---
+    if (deskCtaRow && deskWinDlBtn && deskMacDlBtn && /Windows|Win64|WOW64/i.test(navigator.userAgent)) {
+        deskWinDlBtn.classList.remove('btn-secondary');
+        deskWinDlBtn.classList.add('btn-primary');
+        deskMacDlBtn.classList.remove('btn-primary');
+        deskMacDlBtn.classList.add('btn-secondary');
+        deskCtaRow.insertBefore(deskWinDlBtn, deskMacDlBtn);
+    }
+
     function syncDesktopMacArch() {
         const isIntel = deskMacArch === 'intel';
         if (deskMacDlBtn) {
@@ -1122,8 +1132,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 ? 'https://github.com/cyyberlilai/SnapClone/releases/latest/download/SnapClone-macOS-Intel.dmg'
                 : 'https://github.com/cyyberlilai/SnapClone/releases/latest/download/SnapClone-macOS-AppleSilicon.dmg';
         }
-        if (deskMacSub) {
-            deskMacSub.textContent = window.t(isIntel ? 'deskMacSubIntel' : 'deskMacSubArm');
+        if (deskSpecNote) {
+            const specKey = isIntel ? 'deskSpecIntel' : 'deskSpecArm';
+            deskSpecNote.dataset.i18n = specKey;
+            deskSpecNote.textContent = window.t(specKey);
         }
         if (deskMacArmBtn) deskMacArmBtn.classList.toggle('is-active', !isIntel);
         if (deskMacIntelBtn) deskMacIntelBtn.classList.toggle('is-active', isIntel);
@@ -1794,6 +1806,16 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!file) {
                 if (mp3StatusMsg) mp3StatusMsg.classList.add('hidden');
                 showError(window.t('mp3SelectFileErr'), 'mp3Error');
+                return;
+            }
+            const maxUploadMb = authState && Number(authState.max_upload_mb);
+            if (Number.isFinite(maxUploadMb) && maxUploadMb > 0 && file.size > maxUploadMb * 1024 * 1024) {
+                if (mp3StatusMsg) mp3StatusMsg.classList.add('hidden');
+                const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
+                const msg = window.t('mp3FileTooLargeErr')
+                    .replace('{max}', String(maxUploadMb))
+                    .replace('{size}', sizeMb);
+                showError(msg, 'mp3Error');
                 return;
             }
             const fd = new FormData();

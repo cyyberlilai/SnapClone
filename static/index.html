@@ -8,14 +8,14 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Noto+Sans+SC:wght@400;500;700;900&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/style.css?v=46">
+    <link rel="stylesheet" href="/static/style.css?v=47">
     <script>
         (function() {
             const theme = localStorage.getItem('snapclone_theme') || 'light';
             if (theme === 'dark') document.documentElement.classList.add('dark-mode');
         })();
     </script>
-    <script src="/static/i18n.js?v=43"></script>
+    <script src="/static/i18n.js?v=45"></script>
 </head>
 <body>
     <!-- Background Ethereal Blobs -->
@@ -103,7 +103,7 @@
         <section class="hero">
             <button type="button" id="heroDesktopNudge" class="desktop-promo-nudge">
                 <span class="hero-badge-dot" aria-hidden="true"></span>
-                <span class="desktop-promo-text" data-i18n="heroDeskNudgeText">推荐桌面端：4K / 批量 / 转 MP3 本地运行不占云端 ·</span>
+                <span class="desktop-promo-text" data-i18n="heroDeskNudgeText">桌面客户端上线 · 满速下载 4K 原画与多任务批量队列 ·</span>
                 <span class="desktop-promo-cta" data-i18n="heroDeskNudgeCta">下载 Win / Mac ↓</span>
             </button>
             <h1 data-i18n="heroTitle">原画级万能媒体解析引擎</h1>
@@ -501,7 +501,7 @@
                             <span></span><span></span><span></span>
                         </div>
                         <span class="desk-win-title">SnapClone Desktop</span>
-                        <span class="desk-win-pill" data-i18n="deskMockLocalTag">本地运行 · 0 云端占用</span>
+                        <span class="desk-win-pill" data-i18n="deskMockLocalTag">原生引擎 · 满速直连</span>
                     </div>
                     <div class="desk-app-shell">
                         <aside class="desk-mock-sidebar">
@@ -551,8 +551,8 @@
                         </aside>
                         <div class="desk-mock-main">
                             <div class="desk-mock-head">
-                                <span class="desk-mock-head-title" data-i18n="deskMockHeaderTitle">视频 / 音频 / 字幕本地下载器</span>
-                                <span class="desk-mock-engine-pill" data-i18n="deskMockEnginePill">FFmpeg 本地引擎</span>
+                                <span class="desk-mock-head-title" data-i18n="deskMockHeaderTitle">视频 / 音频 / 字幕高速下载器</span>
+                                <span class="desk-mock-engine-pill" data-i18n="deskMockEnginePill">FFmpeg 原画引擎</span>
                             </div>
                             <div class="desk-mock-input-card">
                                 <div class="desk-mock-urls">
@@ -560,11 +560,11 @@
                                     <span>https://www.bilibili.com/video/BV1SzUaz1EgB/</span>
                                 </div>
                                 <div class="desk-mock-input-actions">
-                                    <span class="desk-mock-cta" data-i18n="deskMockCta">开始本地处理</span>
+                                    <span class="desk-mock-cta" data-i18n="deskMockCta">开始解析下载</span>
                                 </div>
                             </div>
                             <div class="desk-mock-table">
-                                <div class="desk-mock-table-meta" data-i18n="deskMockItemsMeta">3 个本地任务 (视频 · MP3 · 字幕)</div>
+                                <div class="desk-mock-table-meta" data-i18n="deskMockItemsMeta">3 个队列任务 (视频 · MP3 · 字幕)</div>
                                 <div class="desk-mock-row desk-mock-row-head">
                                     <span data-i18n="deskMockColTitle">任务名称</span>
                                     <span data-i18n="deskMockColType">输出</span>
@@ -607,46 +607,43 @@
             <div class="desktop-info">
                 <div class="ext-badge">
                     <span class="hero-badge-dot" aria-hidden="true"></span>
-                    <span data-i18n="deskBadge">主推本地安装 · 不占用云端服务器资源</span>
+                    <span data-i18n="deskBadge">桌面客户端 · Windows / macOS</span>
                 </div>
                 <h2 id="deskShowcaseTitle" data-i18n="deskTitle">SnapClone 桌面客户端</h2>
-                <p class="desk-desc" data-i18n="deskDesc">建议下载安装桌面端到自己电脑上运行：无论是 4K 原画下载、FFmpeg 无损合流、视频转 MP3 还是提取字幕逐字稿，全部调用你电脑本地算力与网络完成，零云端排队、不消耗 Railway 服务器资源与流量。</p>
+                <p class="desk-desc" data-i18n="deskDesc">专为高频下载与大文件处理打造：直接调用本地硬件与满速网络，轻松应对 4K/8K 原画合流、多任务批量队列、MP3 转码与智能字幕生成，文件直存本地目录，高速稳定不中断。</p>
 
                 <div class="desk-feature-pills">
-                    <span class="desk-feature-pill" data-i18n="deskPillLocal">100% 本地算力运行</span>
+                    <span class="desk-feature-pill" data-i18n="deskPillLocal">满速直连 · 原画合流</span>
                     <span class="desk-feature-pill" data-i18n="deskPillAll">视频 · MP3 · 字幕全能</span>
-                    <span class="desk-feature-pill" data-i18n="deskPillFree">内置 Python 与 FFmpeg</span>
+                    <span class="desk-feature-pill" data-i18n="deskPillFree">开箱即用 · 免配环境</span>
                 </div>
 
-                <div class="desk-cta-grid">
-                    <a id="deskWinDlBtn" href="https://github.com/cyyberlilai/SnapClone/releases/latest/download/SnapClone-Windows-x64-Setup.exe" target="_blank" rel="noopener noreferrer" class="desk-dl-card desk-dl-win">
-                        <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                            <path d="M3 5.5L10.5 4.4V11.5H3V5.5ZM11.5 4.2L21 2.8V11.5H11.5V4.2ZM3 12.5H10.5V19.6L3 18.5V12.5ZM11.5 12.5H21V21.2L11.5 19.8V12.5Z"/>
-                        </svg>
-                        <div class="desk-dl-meta">
-                            <span class="desk-dl-title" data-i18n="deskWinTitle">下载 Windows 版</span>
-                            <span class="desk-dl-sub" data-i18n="deskWinSub">支持 Win 10 / Win 11 (64 位 .exe)</span>
-                        </div>
-                    </a>
-
-                    <a id="deskMacDlBtn" href="https://github.com/cyyberlilai/SnapClone/releases/latest/download/SnapClone-macOS-AppleSilicon.dmg" target="_blank" rel="noopener noreferrer" class="desk-dl-card desk-dl-mac">
-                        <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <div id="deskCtaRow" class="desk-cta-row">
+                    <a id="deskMacDlBtn" href="https://github.com/cyyberlilai/SnapClone/releases/latest/download/SnapClone-macOS-AppleSilicon.dmg" target="_blank" rel="noopener noreferrer" class="dl-btn btn-primary">
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                             <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 6.33c.64-.78 1.08-1.86.96-2.94-.93.04-2.06.62-2.72 1.4-.58.68-1.1 1.78-.96 2.84 1.04.08 2.08-.52 2.72-1.3z"/>
                         </svg>
-                        <div class="desk-dl-meta">
-                            <span class="desk-dl-title" data-i18n="deskMacTitle">下载 macOS 版</span>
-                            <span id="deskMacSub" class="desk-dl-sub" data-i18n="deskMacSubArm">Apple Silicon M 芯片 (.dmg)</span>
-                        </div>
+                        <span data-i18n="deskMacTitle">下载 macOS 版</span>
+                    </a>
+
+                    <a id="deskWinDlBtn" href="https://github.com/cyyberlilai/SnapClone/releases/latest/download/SnapClone-Windows-x64-Setup.exe" target="_blank" rel="noopener noreferrer" class="dl-btn btn-secondary">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                            <path d="M3 5.5L10.5 4.4V11.5H3V5.5ZM11.5 4.2L21 2.8V11.5H11.5V4.2ZM3 12.5H10.5V19.6L3 18.5V12.5ZM11.5 12.5H21V21.2L11.5 19.8V12.5Z"/>
+                        </svg>
+                        <span data-i18n="deskWinTitle">下载 Windows 版</span>
                     </a>
                 </div>
 
                 <div class="desk-release-bar">
-                    <div class="desk-arch-switch" role="group" aria-label="macOS Architecture">
-                        <button type="button" id="deskMacArmBtn" class="desk-arch-btn is-active" data-arch="arm64" data-i18n="deskMacChipArm">M 芯片 (Apple Silicon)</button>
-                        <button type="button" id="deskMacIntelBtn" class="desk-arch-btn" data-arch="intel" data-i18n="deskMacChipIntel">Intel 芯片</button>
+                    <div class="desk-release-meta">
+                        <div class="desk-arch-switch" role="group" aria-label="macOS Architecture">
+                            <button type="button" id="deskMacArmBtn" class="desk-arch-btn is-active" data-arch="arm64" data-i18n="deskMacChipArm">macOS M 芯片</button>
+                            <button type="button" id="deskMacIntelBtn" class="desk-arch-btn" data-arch="intel" data-i18n="deskMacChipIntel">Intel 芯片</button>
+                        </div>
+                        <span id="deskSpecNote" class="desk-spec-note" data-i18n="deskSpecArm">支持 Win 10/11 (64 位 .exe) · macOS M 芯片 (.dmg)</span>
                     </div>
                     <div class="desk-releases-link-row">
-                        <span data-i18n="deskReleasesPrefix">所有版本与历史安装包下载地址：</span>
+                        <span data-i18n="deskReleasesPrefix">其他版本与更新日志：</span>
                         <a href="https://github.com/cyyberlilai/SnapClone/releases" target="_blank" rel="noopener noreferrer" class="desk-releases-anchor" data-i18n="deskReleasesLink">GitHub Releases 下载页</a>
                     </div>
                 </div>
@@ -841,6 +838,6 @@
         </div>
     </div>
 
-    <script src="/static/script.js?v=30"></script>
+    <script src="/static/script.js?v=32"></script>
 </body>
 </html>

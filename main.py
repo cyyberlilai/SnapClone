@@ -58,6 +58,47 @@ def is_public_readonly_cookies() -> bool:
     return os.environ.get("PUBLIC_READONLY_COOKIES", "").strip().lower() in ("1", "true", "yes", "on")
 
 
+DEFAULT_CLOUD_MAX_UPLOAD_MB = 200
+DEFAULT_CLOUD_MP3_CONCURRENCY = 2
+_mp3_concurrency_lock = threading.Lock()
+_mp3_active_jobs = 0
+
+
+def is_cloud_deployment() -> bool:
+    """Detect managed cloud deployment (e.g. Railway) vs unrestricted local runs."""
+    cloud_vars = (
+        "RAILWAY_ENVIRONMENT",
+        "RAILWAY_ENVIRONMENT_NAME",
+        "RAILWAY_PROJECT_ID",
+        "RAILWAY_SERVICE_ID",
+        "RAILWAY_PUBLIC_DOMAIN",
+    )
+    if any(os.environ.get(var, "").strip() for var in cloud_vars):
+        return True
+    if os.environ.get("SNAPCLONE_CLOUD_LIMITS", "").strip().lower() in ("1", "true", "yes", "on"):
+        return True
+    return is_public_readonly_cookies()
+
+
+def _parse_optional_positive_int_env(name: str, cloud_default: int) -> Optional[int]:
+    raw = os.environ.get(name, "").strip()
+    if raw:
+        try:
+            val = int(raw)
+        except ValueError:
+            val = cloud_default if is_cloud_deployment() else 0
+        return val if val > 0 else None
+    return cloud_default if is_cloud_deployment() else None
+
+
+def get_max_upload_mb() -> Optional[int]:
+    return _parse_optional_positive_int_env("MAX_UPLOAD_MB", DEFAULT_CLOUD_MAX_UPLOAD_MB)
+
+
+def get_max_mp3_concurrency() -> Optional[int]:
+    return _parse_optional_positive_int_env("MAX_MP3_CONCURRENCY", DEFAULT_CLOUD_MP3_CONCURRENCY)
+
+
 def _sign_access_token(password: str) -> str:
     key = hashlib.sha256(password.encode("utf-8")).digest()
     return hmac.new(key, b"snapclone-access-v1", hashlib.sha256).hexdigest()
@@ -88,20 +129,46 @@ def _request_is_authorized(request: Request, expected_password: str) -> bool:
     return False
 
 
+def _mp3_upload_preflight_response(request: Request) -> Optional[JSONResponse]:
+    """Reject oversized cloud MP3 uploads before FastAPI parses multipart bodies."""
+    if request.method != "POST" or request.url.path not in ("/api/convert-mp3", "/api/convert/mp3"):
+        return None
+    max_upload_mb = get_max_upload_mb()
+    if max_upload_mb is None:
+        return None
+    raw_len = (request.headers.get("content-length") or "").strip()
+    if not raw_len:
+        return None
+    try:
+        content_length = int(raw_len)
+    except ValueError:
+        return None
+    max_bytes = max_upload_mb * 1024 * 1024
+    if content_length > max_bytes + 64 * 1024:
+        return JSONResponse(
+            status_code=413,
+            content={"detail": f"云端版单文件上限为 {max_upload_mb} MB，当前文件过大，请使用桌面端本地转换"},
+        )
+    return None
+
+
 @app.middleware("http")
 async def access_password_middleware(request: Request, call_next):
     """Protect routes when ACCESS_PASSWORD is set; defaults to public preview + action lock."""
     expected_password = get_access_password()
     path = request.url.path
     if not expected_password or path == "/health" or path.startswith("/api/auth/"):
-        return await call_next(request)
+        blocked = _mp3_upload_preflight_response(request)
+        return blocked if blocked is not None else await call_next(request)
 
     mode = get_access_mode()
     if mode == "actions" and (path in PUBLIC_ACTION_MODE_PATHS or path.startswith("/static/")):
-        return await call_next(request)
+        blocked = _mp3_upload_preflight_response(request)
+        return blocked if blocked is not None else await call_next(request)
 
     if _request_is_authorized(request, expected_password):
-        return await call_next(request)
+        blocked = _mp3_upload_preflight_response(request)
+        return blocked if blocked is not None else await call_next(request)
 
     if mode == "full":
         return Response(
@@ -681,6 +748,8 @@ def get_auth_state(request: Request):
         "authenticated": _request_is_authorized(request, pwd) if pwd else True,
         "mode": get_access_mode(),
         "cookies_readonly": is_public_readonly_cookies(),
+        "max_upload_mb": get_max_upload_mb(),
+        "max_mp3_concurrency": get_max_mp3_concurrency(),
     }
 
 
@@ -1510,6 +1579,7 @@ def transcribe_url_via_asr(url: str, lang: str = "auto", groq_api_key: Optional[
 
 @app.get("/api/download-audio")
 def download_audio_mp3(url: str, background_tasks: BackgroundTasks):
+    url = _validate_http_url(url)
     dl_dir = DOWNLOADS_DIR
     os.makedirs(dl_dir, exist_ok=True)
     file_id = str(uuid.uuid4())
@@ -1557,10 +1627,43 @@ def download_audio_mp3(url: str, background_tasks: BackgroundTasks):
 
 
 @app.post("/api/convert-mp3")
-async def convert_video_to_mp3(background_tasks: BackgroundTasks, file: UploadFile = File(...)):
+async def convert_video_to_mp3(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    file: UploadFile = File(...),
+):
+    global _mp3_active_jobs
     ffmpeg_bin = FFMPEG_BIN or shutil.which("ffmpeg")
     if not ffmpeg_bin:
         raise HTTPException(status_code=500, detail="FFmpeg 未就绪，无法转换本地视频")
+
+    max_upload_mb = get_max_upload_mb()
+    max_bytes = max_upload_mb * 1024 * 1024 if max_upload_mb else None
+    max_concurrency = get_max_mp3_concurrency()
+
+    if max_bytes is not None:
+        raw_content_length = (request.headers.get("content-length") or "").strip()
+        if raw_content_length:
+            try:
+                content_length = int(raw_content_length)
+            except ValueError:
+                content_length = 0
+            # Allow 64 KB multipart header/boundary overhead above exact file size.
+            if content_length > max_bytes + 64 * 1024:
+                raise HTTPException(
+                    status_code=413,
+                    detail=f"云端版单文件上限为 {max_upload_mb} MB，当前文件过大，请使用桌面端本地转换",
+                )
+
+    acquired_slot = False
+    with _mp3_concurrency_lock:
+        if max_concurrency is not None and _mp3_active_jobs >= max_concurrency:
+            raise HTTPException(
+                status_code=429,
+                detail=f"当前云端转码队列已满（并发上限 {max_concurrency}），请稍后重试或使用桌面端本地转换",
+            )
+        _mp3_active_jobs += 1
+        acquired_slot = True
 
     dl_dir = DOWNLOADS_DIR
     os.makedirs(dl_dir, exist_ok=True)
@@ -1572,12 +1675,25 @@ async def convert_video_to_mp3(background_tasks: BackgroundTasks, file: UploadFi
     out_path = os.path.join(dl_dir, f"{file_id}.mp3")
 
     try:
+        total_bytes = 0
         with open(in_path, "wb") as out_fh:
             while chunk := await file.read(1024 * 1024):
+                total_bytes += len(chunk)
+                if max_bytes is not None and total_bytes > max_bytes:
+                    raise HTTPException(
+                        status_code=413,
+                        detail=f"云端版单文件上限为 {max_upload_mb} MB，当前文件过大，请使用桌面端本地转换",
+                    )
                 out_fh.write(chunk)
 
-        proc = subprocess.run(
-            [ffmpeg_bin, "-y", "-i", in_path, "-vn", "-acodec", "libmp3lame", "-q:a", "2", out_path],
+        ffmpeg_cmd = [ffmpeg_bin, "-y"]
+        if max_concurrency is not None:
+            ffmpeg_cmd.extend(["-threads", "2"])
+        ffmpeg_cmd.extend(["-i", in_path, "-vn", "-acodec", "libmp3lame", "-q:a", "2", out_path])
+
+        proc = await asyncio.to_thread(
+            subprocess.run,
+            ffmpeg_cmd,
             capture_output=True,
             text=True,
             timeout=600,
@@ -1595,6 +1711,9 @@ async def convert_video_to_mp3(background_tasks: BackgroundTasks, file: UploadFi
             headers={"Content-Disposition": f"attachment; filename*=UTF-8''{encoded_title}"},
         )
     finally:
+        if acquired_slot:
+            with _mp3_concurrency_lock:
+                _mp3_active_jobs = max(0, _mp3_active_jobs - 1)
         remove_file(in_path)
 
 
@@ -1769,6 +1888,7 @@ def remove_dir(path: str):
 
 @app.get("/api/download")
 def download_best_quality(url: str, background_tasks: BackgroundTasks):
+    url = _validate_http_url(url)
     dl_dir = DOWNLOADS_DIR
     os.makedirs(dl_dir, exist_ok=True)
     file_id = str(uuid.uuid4())
@@ -2125,9 +2245,13 @@ def run_batch_thumbnail_download(batch_id: str, urls: list):
 
 
 @app.post("/api/convert/mp3")
-async def convert_video_to_mp3_alias(background_tasks: BackgroundTasks, file: UploadFile = File(...)):
+async def convert_video_to_mp3_alias(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    file: UploadFile = File(...),
+):
     """Alias for /api/convert-mp3 used by desktop UI."""
-    return await convert_video_to_mp3(background_tasks=background_tasks, file=file)
+    return await convert_video_to_mp3(request=request, background_tasks=background_tasks, file=file)
 
 
 @app.get("/api/convert/mp3-url")
@@ -2447,10 +2571,14 @@ async def desktop_open_folder(request: Request):
 
 
 def _validate_http_url(url: str) -> str:
+    """Ensure incoming media URLs use http:// or https:// with a non-empty host."""
     cleaned = (url or "").strip()
-    parsed = urlparse(cleaned)
+    try:
+        parsed = urlparse(cleaned)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Only http:// and https:// URLs are supported")
     if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
-        raise HTTPException(status_code=400, detail=f"Unsupported URL: {url}")
+        raise HTTPException(status_code=400, detail="Only http:// and https:// URLs are supported")
     return cleaned
 
 
