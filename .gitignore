@@ -6,6 +6,7 @@ __pycache__/
 # 敏感数据与本地配置
 fb_info.json
 cookies.txt
+cookies_for_railway_b64.txt
 .DS_Store
 .env
 .env.*

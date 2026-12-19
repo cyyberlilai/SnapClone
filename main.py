@@ -20,9 +20,12 @@ import requests
 import zipfile
 import shutil
 import tempfile
+import time
 import mimetypes
 from typing import Any, Dict, Optional
 import re
+import threading
+from collections import OrderedDict
 
 app = FastAPI(title="SnapClone Professional API")
 
@@ -114,6 +117,42 @@ progress_data: Dict[str, dict] = {}
 BEST_VIDEO_FORMAT = "bestvideo+bestaudio/best"
 TEMP_DOWNLOAD_SUFFIXES = (".part", ".temp", ".tmp", ".ytdl")
 COOKIE_FILE = os.path.join(DATA_DIR, "cookies.txt")
+
+
+def restore_default_cookies_from_env() -> bool:
+    """Restore cookies.txt on startup from DEFAULT_COOKIES_B64 or DEFAULT_COOKIES when absent."""
+    if os.path.isfile(COOKIE_FILE) and os.path.getsize(COOKIE_FILE) > 0:
+        return False
+
+    b64_val = os.environ.get("DEFAULT_COOKIES_B64", "").strip()
+    raw_val = os.environ.get("DEFAULT_COOKIES", "").strip()
+    cookie_text = ""
+
+    if b64_val:
+        try:
+            compact = "".join(b64_val.split())
+            cookie_text = base64.b64decode(compact, validate=True).decode("utf-8")
+        except Exception as exc:
+            print(f"Failed to decode DEFAULT_COOKIES_B64: {exc}")
+            return False
+    elif raw_val:
+        cookie_text = raw_val.replace("\\n", "\n")
+
+    if not cookie_text.strip():
+        return False
+
+    try:
+        os.makedirs(os.path.dirname(COOKIE_FILE), exist_ok=True)
+        with open(COOKIE_FILE, "w", encoding="utf-8") as fh:
+            fh.write(cookie_text.rstrip() + "\n")
+        os.chmod(COOKIE_FILE, 0o600)
+        return True
+    except Exception as exc:
+        print(f"Failed to write restored cookies.txt: {exc}")
+        return False
+
+
+restore_default_cookies_from_env()
 
 
 def get_ytdlp_cookie_opts() -> dict:
@@ -211,6 +250,37 @@ def cookie_file_domains() -> list:
     except Exception:
         pass
     return sorted(domains)
+
+
+def has_bilibili_login_cookies() -> bool:
+    """Return True if COOKIE_FILE contains an active Bilibili login cookie (SESSDATA / DedeUserID)."""
+    if not os.path.isfile(COOKIE_FILE):
+        return False
+    now = time.time()
+    try:
+        with open(COOKIE_FILE, "r", encoding="utf-8", errors="ignore") as fh:
+            for raw in fh:
+                line = raw.strip()
+                if line.startswith("#HttpOnly_"):
+                    line = line[len("#HttpOnly_"):]
+                elif line.startswith("#") or not line:
+                    continue
+                parts = line.split("\t")
+                if len(parts) < 7:
+                    continue
+                domain, _, _, _, exp_raw, name, val = parts[:7]
+                if "bilibili.com" not in domain.lower():
+                    continue
+                if name in ("SESSDATA", "DedeUserID") and val:
+                    try:
+                        exp = int(exp_raw)
+                    except ValueError:
+                        exp = 0
+                    if exp == 0 or exp > now:
+                        return True
+    except Exception:
+        pass
+    return False
 
 
 def is_bilibili_url(url: str) -> bool:
@@ -726,6 +796,14 @@ def format_srt_timestamp(seconds: float) -> str:
     return f"{hrs:02d}:{mins:02d}:{secs:02d},{ms:03d}"
 
 
+def format_vtt_timestamp(seconds: float) -> str:
+    ms_total = max(0, int(round(seconds * 1000)))
+    hrs, rem = divmod(ms_total, 3600000)
+    mins, rem = divmod(rem, 60000)
+    secs, ms = divmod(rem, 1000)
+    return f"{hrs:02d}:{mins:02d}:{secs:02d}.{ms:03d}"
+
+
 def clean_caption_text(text: str) -> str:
     cleaned = re.sub(r"<[^>]+>", "", text or "")
     cleaned = html.unescape(cleaned)
@@ -748,15 +826,31 @@ def parse_timestamp_to_seconds(ts: str) -> float:
 
 def build_subtitle_outputs(cues: list[dict]) -> dict:
     srt_lines = []
+    vtt_lines = []
     plain_lines = []
+    output_cues = []
     prev_line = ""
-    for idx, cue in enumerate(cues, start=1):
-        text = cue["text"].strip()
+    cue_idx = 0
+    for cue in cues:
+        text = (cue.get("text") or "").strip()
         if not text:
             continue
-        start_str = format_srt_timestamp(cue["start"])
-        end_str = format_srt_timestamp(max(cue["end"], cue["start"] + 0.1))
-        srt_lines.append(f"{idx}\n{start_str} --> {end_str}\n{text}\n")
+        cue_idx += 1
+        start_val = float(cue.get("start", 0) or 0)
+        end_val = max(float(cue.get("end", start_val) or start_val), start_val + 0.1)
+        start_srt = format_srt_timestamp(start_val)
+        end_srt = format_srt_timestamp(end_val)
+        start_vtt = format_vtt_timestamp(start_val)
+        end_vtt = format_vtt_timestamp(end_val)
+
+        srt_lines.append(f"{cue_idx}\n{start_srt} --> {end_srt}\n{text}\n")
+        vtt_lines.append(f"{start_vtt} --> {end_vtt}\n{text}\n")
+        output_cues.append({
+            "start": start_srt,
+            "end": end_srt,
+            "start_sec": round(max(0.0, start_val), 3),
+            "text": text,
+        })
         for sub_line in text.splitlines():
             line = sub_line.strip()
             if line and line != prev_line:
@@ -764,17 +858,10 @@ def build_subtitle_outputs(cues: list[dict]) -> dict:
                 prev_line = line
 
     return {
-        "cues": [
-            {
-                "start": format_srt_timestamp(c["start"]),
-                "end": format_srt_timestamp(max(c["end"], c["start"] + 0.1)),
-                "text": c["text"],
-            }
-            for c in cues
-            if c.get("text")
-        ],
+        "cues": output_cues,
         "plain_text": "\n".join(plain_lines),
         "srt_text": "\n".join(srt_lines),
+        "vtt_text": ("WEBVTT\n\n" + "\n".join(vtt_lines)) if vtt_lines else "WEBVTT\n",
     }
 
 
@@ -843,7 +930,30 @@ def parse_subtitle_payload(raw_text: str, ext: str = "vtt") -> dict:
     return build_subtitle_outputs(cues)
 
 
+INLINE_SUBTITLE_LOCK = threading.Lock()
+INLINE_SUBTITLE_STORE: "OrderedDict[str, tuple[str, str]]" = OrderedDict()
+MAX_INLINE_SUBTITLES = 128
+
+
+def store_inline_subtitle(raw_text: str, ext: str) -> str:
+    token = str(uuid.uuid4())
+    with INLINE_SUBTITLE_LOCK:
+        INLINE_SUBTITLE_STORE[token] = (raw_text, ext)
+        while len(INLINE_SUBTITLE_STORE) > MAX_INLINE_SUBTITLES:
+            INLINE_SUBTITLE_STORE.popitem(last=False)
+    return f"inline://{token}"
+
+
 def fetch_subtitle_text(track_url: str, ext: str) -> dict:
+    if track_url.startswith("inline://"):
+        token = track_url[len("inline://"):]
+        with INLINE_SUBTITLE_LOCK:
+            entry = INLINE_SUBTITLE_STORE.get(token)
+        if not entry:
+            raise HTTPException(status_code=404, detail="Subtitle cache expired, please extract again")
+        raw_text, cached_ext = entry
+        return parse_subtitle_payload(raw_text, cached_ext or ext)
+
     if not is_safe_subtitle_url(track_url):
         raise HTTPException(status_code=400, detail="Invalid subtitle URL")
     headers = {
@@ -853,8 +963,16 @@ def fetch_subtitle_text(track_url: str, ext: str) -> dict:
         headers["Referer"] = "https://www.bilibili.com/"
     resp = requests.get(track_url, headers=headers, cookies=get_requests_cookies(), timeout=20)
     resp.raise_for_status()
-    resp.encoding = resp.encoding or "utf-8"
-    return parse_subtitle_payload(resp.text, ext)
+    # requests defaults text/* without explicit charset to ISO-8859-1, turning UTF-8 Chinese into mojibake
+    if not resp.encoding or resp.encoding.lower() in ("iso-8859-1", "latin-1", "latin1"):
+        try:
+            text_payload = resp.content.decode("utf-8")
+        except UnicodeDecodeError:
+            resp.encoding = resp.apparent_encoding or "utf-8"
+            text_payload = resp.text
+    else:
+        text_payload = resp.text
+    return parse_subtitle_payload(text_payload, ext)
 
 
 def pick_preferred_subtitle_format(entries: list[dict]) -> Optional[dict]:
@@ -863,16 +981,47 @@ def pick_preferred_subtitle_format(entries: list[dict]) -> Optional[dict]:
     priority = ("srt", "vtt", "json3", "bcc", "json", "ttml", "srv3", "srv2", "srv1")
     for fmt in priority:
         for item in entries:
-            if (item.get("ext") or "").lower() == fmt and item.get("url"):
+            if (item.get("ext") or "").lower() == fmt and (item.get("url") or item.get("data")):
                 return item
     for item in entries:
-        if item.get("url"):
+        if item.get("url") or item.get("data"):
             return item
     return None
 
 
+SUBTITLE_LANG_NAMES = {
+    "zh": "中文",
+    "zh-cn": "中文（简体）",
+    "zh-hans": "中文（简体）",
+    "zh-hant": "中文（繁體）",
+    "zh-tw": "中文（繁體）",
+    "zh-hk": "中文（香港）",
+    "en": "English",
+    "ja": "日本語",
+    "ko": "한국어",
+    "ar": "العربية",
+    "es": "Español",
+    "fr": "Français",
+    "de": "Deutsch",
+    "pt": "Português",
+    "ru": "Русский",
+    "id": "Bahasa Indonesia",
+    "th": "ภาษาไทย",
+}
+
+
+def format_subtitle_lang_label(lang: str, raw_name: Optional[str], is_ai_prefixed: bool) -> str:
+    if raw_name:
+        return raw_name
+    low = lang.lower()
+    base = low[3:] if is_ai_prefixed else low
+    friendly = SUBTITLE_LANG_NAMES.get(base, lang)
+    return f"{friendly} · AI" if is_ai_prefixed else friendly
+
+
 def subtitle_lang_sort_key(track: dict) -> tuple:
-    lang = (track.get("lang") or "").lower()
+    raw_lang = (track.get("lang") or "").lower()
+    lang = raw_lang[3:] if raw_lang.startswith("ai-") else raw_lang
     is_auto = 1 if track.get("kind") == "auto" else 0
     if lang in ("zh-hans", "zh-cn", "zh", "zh-sg"):
         pref = 0
@@ -884,7 +1033,7 @@ def subtitle_lang_sort_key(track: dict) -> tuple:
         pref = 3
     else:
         pref = 4
-    return (is_auto, pref, lang)
+    return (is_auto, pref, raw_lang)
 
 
 class SubtitleContentRequest(BaseModel):
@@ -982,13 +1131,36 @@ async def convert_video_to_mp3(background_tasks: BackgroundTasks, file: UploadFi
         remove_file(in_path)
 
 
+class _SubtitleWarnLogger:
+    def __init__(self):
+        self.login_required = False
+
+    def debug(self, msg):
+        pass
+
+    def info(self, msg):
+        pass
+
+    def warning(self, msg):
+        lower = str(msg).lower()
+        if "only available when logged in" in lower or "need_login_subtitle" in lower:
+            self.login_required = True
+
+    def error(self, msg):
+        pass
+
+
 @app.post("/api/subtitles")
 def list_subtitles(request: URLRequest):
     ydl_opts = build_video_ydl_opts(download=False)
     ydl_opts["writesubtitles"] = True
     ydl_opts["writeautomaticsub"] = True
+    warn_logger = _SubtitleWarnLogger()
+    ydl_opts["no_warnings"] = False
+    ydl_opts["logger"] = warn_logger
     is_bili = is_bilibili_url(request.url)
-    has_cookies = os.path.isfile(COOKIE_FILE) and os.path.getsize(COOKIE_FILE) > 0
+    has_bili_login = has_bilibili_login_cookies() if is_bili else False
+    has_cookies = has_bili_login if is_bili else (os.path.isfile(COOKIE_FILE) and os.path.getsize(COOKIE_FILE) > 0)
 
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
@@ -999,20 +1171,27 @@ def list_subtitles(request: URLRequest):
             for kind, source_key in (("manual", "subtitles"), ("auto", "automatic_captions")):
                 sub_map = info_dict.get(source_key) or {}
                 for lang, entries in sub_map.items():
-                    if not lang or lang.lower() == "live_chat" or not isinstance(entries, list):
+                    if not lang or lang.lower() in ("live_chat", "danmaku") or not isinstance(entries, list):
                         continue
                     chosen = pick_preferred_subtitle_format(entries)
                     if not chosen:
                         continue
-                    lang_name = chosen.get("name") or lang
-                    suffix = "CC" if kind == "manual" else "Auto"
+                    ext = (chosen.get("ext") or "vtt").lower()
+                    track_url = chosen.get("url")
+                    if not track_url and chosen.get("data"):
+                        track_url = store_inline_subtitle(chosen["data"], ext)
+                    if not track_url:
+                        continue
+                    is_ai_prefixed = lang.lower().startswith("ai-")
+                    effective_kind = "auto" if is_ai_prefixed else kind
+                    lang_name = format_subtitle_lang_label(lang, chosen.get("name"), is_ai_prefixed)
                     tracks.append({
-                        "id": f"{kind}:{lang}",
+                        "id": f"{effective_kind}:{lang}",
                         "lang": lang,
-                        "label": f"{lang_name} ({suffix})",
-                        "kind": kind,
-                        "ext": (chosen.get("ext") or "vtt").lower(),
-                        "url": chosen.get("url"),
+                        "label": lang_name,
+                        "kind": effective_kind,
+                        "ext": ext,
+                        "url": track_url,
                     })
 
             tracks.sort(key=subtitle_lang_sort_key)
@@ -1028,6 +1207,7 @@ def list_subtitles(request: URLRequest):
                 "title": title,
                 "is_bilibili": is_bili,
                 "has_cookies": has_cookies,
+                "login_required": warn_logger.login_required,
                 "tracks": tracks,
                 "default_track_id": tracks[0]["id"] if tracks else None,
                 "content": default_content,
@@ -1038,6 +1218,7 @@ def list_subtitles(request: URLRequest):
             "error": str(e),
             "is_bilibili": is_bili,
             "has_cookies": has_cookies,
+            "login_required": warn_logger.login_required,
         }
 
 
@@ -1055,14 +1236,24 @@ def get_subtitle_content(request: SubtitleContentRequest):
 @app.get("/api/subtitles/download")
 def download_subtitle_file(url: str, ext: str = "vtt", title: str = "subtitles", fmt: str = "srt"):
     parsed = fetch_subtitle_text(url, ext)
-    use_txt = fmt.lower() == "txt"
-    content = parsed["plain_text"] if use_txt else parsed["srt_text"]
-    file_ext = ".txt" if use_txt else ".srt"
+    fmt_clean = (fmt or "srt").lower().strip()
+    if fmt_clean == "txt":
+        content = parsed["plain_text"]
+        file_ext = ".txt"
+        media_type = "text/plain; charset=utf-8"
+    elif fmt_clean == "vtt":
+        content = parsed["vtt_text"]
+        file_ext = ".vtt"
+        media_type = "text/vtt; charset=utf-8"
+    else:
+        content = parsed["srt_text"]
+        file_ext = ".srt"
+        media_type = "text/plain; charset=utf-8"
     download_name = build_download_name(title, file_ext)
     encoded_title = quote(download_name.encode("utf-8"))
     return Response(
         content=content.encode("utf-8"),
-        media_type="text/plain; charset=utf-8",
+        media_type=media_type,
         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{encoded_title}"},
     )
 

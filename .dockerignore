@@ -6,6 +6,7 @@ __pycache__/
 
 # Secrets, cookies & local env
 cookies.txt
+cookies_for_railway_b64.txt
 fb_info.json
 .env
 .env.*

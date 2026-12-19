@@ -32,6 +32,24 @@ document.addEventListener('DOMContentLoaded', () => {
     let cookiesHelpOpen = false;
 
     const subTrackSelect = document.getElementById('subTrackSelect');
+    const subtitlePanel = document.getElementById('subtitlePanel');
+    const subPanelTitleFallback = document.getElementById('subPanelTitleFallback');
+    const subModeTranscriptBtn = document.getElementById('subModeTranscriptBtn');
+    const subModeTimestampedBtn = document.getElementById('subModeTimestampedBtn');
+    const subModeCuesBtn = document.getElementById('subModeCuesBtn');
+    const subCopyBtn = document.getElementById('subCopyBtn');
+    const subCopyBtnLabel = document.getElementById('subCopyBtnLabel');
+    const subDlSplit = document.getElementById('subDlSplit');
+    const subDlMainBtn = document.getElementById('subDlMainBtn');
+    const subDlMainLabel = document.getElementById('subDlMainLabel');
+    const subDlMenuToggle = document.getElementById('subDlMenuToggle');
+    const subDlMenu = document.getElementById('subDlMenu');
+    const subDlSrtOpt = document.getElementById('subDlSrtOpt');
+    const subDlVttOpt = document.getElementById('subDlVttOpt');
+    const subDlTxtOpt = document.getElementById('subDlTxtOpt');
+    const subHintBanner = document.getElementById('subHintBanner');
+    const subPreviewBox = document.getElementById('subPreviewBox');
+    const subStatsBar = document.getElementById('subStatsBar');
     const mp3Card = document.getElementById('mp3Card');
     const mp3ToggleBtn = document.getElementById('mp3ToggleBtn');
     const mp3Body = document.getElementById('mp3Body');
@@ -48,8 +66,9 @@ document.addEventListener('DOMContentLoaded', () => {
     let currentExtractedUrl = '';
     let currentMediaTitle = 'video';
     let subtitleTracks = [];
-    let subtitleContent = { cues: [], plain_text: '', srt_text: '' };
-    let subtitleMode = 'text';
+    let subtitleContent = { cues: [], plain_text: '', srt_text: '', vtt_text: '' };
+    let subtitleMode = 'transcript';
+    let subtitleDownloadFmt = 'srt';
     let pendingToolAction = '';
     let mp3Expanded = false;
     let selectedMp3File = null;
@@ -149,14 +168,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const dlThumbnailBtn = document.getElementById('dlThumbnailBtn');
     const dlAudioBtn = document.getElementById('dlAudioBtn');
     const extractSubBtn = document.getElementById('extractSubBtn');
-    const subtitlePanel = document.getElementById('subtitlePanel');
-    const subModeTextBtn = document.getElementById('subModeTextBtn');
-    const subModeTimelineBtn = document.getElementById('subModeTimelineBtn');
-    const subCopyBtn = document.getElementById('subCopyBtn');
-    const subDlTxtBtn = document.getElementById('subDlTxtBtn');
-    const subDlSrtBtn = document.getElementById('subDlSrtBtn');
-    const subHintBanner = document.getElementById('subHintBanner');
-    const subPreviewBox = document.getElementById('subPreviewBox');
 
     urlInput.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
@@ -613,8 +624,27 @@ document.addEventListener('DOMContentLoaded', () => {
             .replace(/'/g, '&#39;');
     }
 
-    function formatCueTimestamp(sec) {
-        const total = Math.max(0, Math.floor(Number(sec) || 0));
+    function parseTimestampSeconds(val) {
+        if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
+        if (typeof val === 'string') {
+            const cleaned = val.trim().replace(',', '.');
+            if (cleaned.includes(':')) {
+                const parts = cleaned.split(':');
+                if (parts.length === 3) {
+                    return (Number(parts[0]) || 0) * 3600 + (Number(parts[1]) || 0) * 60 + (parseFloat(parts[2]) || 0);
+                }
+                if (parts.length === 2) {
+                    return (Number(parts[0]) || 0) * 60 + (parseFloat(parts[1]) || 0);
+                }
+            }
+            return Number(cleaned) || 0;
+        }
+        return 0;
+    }
+
+    function formatCueTimestamp(val) {
+        const sec = parseTimestampSeconds(val);
+        const total = Math.max(0, Math.floor(sec));
         const h = Math.floor(total / 3600);
         const m = Math.floor((total % 3600) / 60);
         const s = total % 60;
@@ -623,59 +653,202 @@ document.addEventListener('DOMContentLoaded', () => {
         return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
     }
 
+    function appendSubtitleFragment(existingText, fragment) {
+        const cleanFrag = String(fragment || '').replace(/\s+/g, ' ').trim();
+        if (!existingText) return cleanFrag;
+        if (!cleanFrag) return existingText;
+        const lastChar = existingText.slice(-1);
+        const firstChar = cleanFrag.charAt(0);
+        const isCjkChar = (ch) => /[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af\uff00-\uffef]/.test(ch);
+        const isCjkEnd = isCjkChar(lastChar) || /[，。！？、；：）】》」』]/.test(lastChar);
+        const isCjkStart = isCjkChar(firstChar) || /[，。！？、；：（【《「『]/.test(firstChar);
+        return (isCjkEnd && isCjkStart) ? `${existingText}${cleanFrag}` : `${existingText} ${cleanFrag}`;
+    }
+
+    function getCleanSubtitleCues() {
+        const rawCues = Array.isArray(subtitleContent.cues) ? subtitleContent.cues : [];
+        const cleaned = [];
+        let prevLine = '';
+        for (const cue of rawCues) {
+            const lines = String(cue.text || '')
+                .split(/\r?\n/)
+                .map((ln) => ln.replace(/\s+/g, ' ').trim())
+                .filter(Boolean);
+            const uniqueLines = [];
+            for (const ln of lines) {
+                if (ln !== prevLine) {
+                    uniqueLines.push(ln);
+                    prevLine = ln;
+                }
+            }
+            if (!uniqueLines.length) continue;
+            const startSec = parseTimestampSeconds(cue.start_sec ?? cue.start);
+            const endSec = Math.max(startSec + 0.1, parseTimestampSeconds(cue.end ?? startSec));
+            cleaned.push({
+                startSec,
+                endSec,
+                text: uniqueLines.reduce((acc, ln) => appendSubtitleFragment(acc, ln), ''),
+            });
+        }
+        return cleaned;
+    }
+
+    function groupSubtitleParagraphs(cleanCues) {
+        if (!cleanCues.length) {
+            const plain = (subtitleContent.plain_text || '').trim();
+            if (!plain) return [];
+            return plain
+                .split(/\r?\n\s*\r?\n+/)
+                .map((block) => block.trim())
+                .filter(Boolean)
+                .map((text) => ({ startSec: 0, text }));
+        }
+
+        const paragraphs = [];
+        let current = null;
+        let prevEnd = 0;
+
+        for (const cue of cleanCues) {
+            const gap = current ? (cue.startSec - prevEnd) : 0;
+            const elapsed = current ? (cue.startSec - current.startSec) : 0;
+            const shouldBreak = current && (
+                gap >= 2.8 ||
+                (elapsed >= 90 && current.text.length >= 180) ||
+                current.text.length >= 420
+            );
+            if (shouldBreak) {
+                paragraphs.push(current);
+                current = null;
+            }
+            if (!current) {
+                current = { startSec: cue.startSec, text: cue.text };
+            } else {
+                current.text = appendSubtitleFragment(current.text, cue.text);
+            }
+            prevEnd = cue.endSec;
+        }
+        if (current && current.text) {
+            paragraphs.push(current);
+        }
+        return paragraphs;
+    }
+
+    function buildSubtitleDownloadUrl(fmt) {
+        if (!subTrackSelect) return '#';
+        const selectedOpt = subTrackSelect.options[subTrackSelect.selectedIndex];
+        const trackUrl = selectedOpt ? selectedOpt.value : '';
+        if (!trackUrl) return '#';
+        const trackExt = selectedOpt.dataset.ext || 'vtt';
+        return `/api/subtitles/download?url=${encodeURIComponent(trackUrl)}&ext=${encodeURIComponent(trackExt)}&title=${encodeURIComponent(currentMediaTitle)}&fmt=${encodeURIComponent(fmt)}`;
+    }
+
+    function closeSubtitleDlMenu() {
+        if (subDlMenu) subDlMenu.classList.add('hidden');
+        if (subDlMenuToggle) subDlMenuToggle.setAttribute('aria-expanded', 'false');
+    }
+
     function updateSubtitleDownloadLinks() {
         if (!subTrackSelect) return;
         const selectedOpt = subTrackSelect.options[subTrackSelect.selectedIndex];
         const trackUrl = selectedOpt ? selectedOpt.value : '';
-        const trackExt = selectedOpt ? (selectedOpt.dataset.ext || 'vtt') : 'vtt';
-        if (subDlTxtBtn) {
-            subDlTxtBtn.href = trackUrl
-                ? `/api/subtitles/download?url=${encodeURIComponent(trackUrl)}&ext=${encodeURIComponent(trackExt)}&title=${encodeURIComponent(currentMediaTitle)}&fmt=txt`
-                : '#';
-            subDlTxtBtn.classList.toggle('hidden', !trackUrl);
+        if (subDlSplit) subDlSplit.classList.toggle('hidden', !trackUrl);
+
+        const optMap = [
+            { el: subDlSrtOpt, fmt: 'srt' },
+            { el: subDlVttOpt, fmt: 'vtt' },
+            { el: subDlTxtOpt, fmt: 'txt' },
+        ];
+        optMap.forEach(({ el, fmt }) => {
+            if (!el) return;
+            el.href = buildSubtitleDownloadUrl(fmt);
+            el.classList.toggle('is-selected', fmt === subtitleDownloadFmt);
+        });
+
+        if (subDlMainBtn) {
+            subDlMainBtn.href = buildSubtitleDownloadUrl(subtitleDownloadFmt);
         }
-        if (subDlSrtBtn) {
-            subDlSrtBtn.href = trackUrl
-                ? `/api/subtitles/download?url=${encodeURIComponent(trackUrl)}&ext=${encodeURIComponent(trackExt)}&title=${encodeURIComponent(currentMediaTitle)}&fmt=srt`
-                : '#';
-            subDlSrtBtn.classList.toggle('hidden', !trackUrl);
+        if (subDlMainLabel) {
+            const prefix = window.t('subDlPrefix') || '下载 ';
+            subDlMainLabel.textContent = `${prefix}${subtitleDownloadFmt.toUpperCase()}`;
         }
+    }
+
+    function updateSubtitleModeButtons() {
+        [
+            { btn: subModeTranscriptBtn, mode: 'transcript' },
+            { btn: subModeTimestampedBtn, mode: 'timestamped' },
+            { btn: subModeCuesBtn, mode: 'cues' },
+        ].forEach(({ btn, mode }) => {
+            if (btn) btn.classList.toggle('is-active', subtitleMode === mode);
+        });
+    }
+
+    function updateSubtitleStats(paragraphs, cleanCues) {
+        if (!subStatsBar) return;
+        const fullText = paragraphs.length
+            ? paragraphs.map((p) => p.text).join('')
+            : (cleanCues.length ? cleanCues.map((c) => c.text).join('') : (subtitleContent.plain_text || ''));
+        const charCount = fullText.replace(/\s+/g, '').length;
+        if (!charCount) {
+            subStatsBar.classList.add('hidden');
+            subStatsBar.textContent = '';
+            return;
+        }
+        const mins = Math.max(1, Math.round(charCount / 400));
+        const tpl = window.t('subStatsTemplate') || '{count} 字 · 约 {mins} 分钟读完';
+        subStatsBar.textContent = tpl.replace('{count}', String(charCount)).replace('{mins}', String(mins));
+        subStatsBar.classList.remove('hidden');
     }
 
     function renderSubtitleContent() {
         if (!subPreviewBox) return;
-        const cues = Array.isArray(subtitleContent.cues) ? subtitleContent.cues : [];
-        const plain = subtitleContent.plain_text || '';
-        if (subtitleMode === 'timeline' && cues.length > 0) {
-            subPreviewBox.innerHTML = cues.map((cue) => (
+        updateSubtitleModeButtons();
+        const cleanCues = getCleanSubtitleCues();
+        const paragraphs = groupSubtitleParagraphs(cleanCues);
+
+        if (subtitleMode === 'cues' && cleanCues.length > 0) {
+            subPreviewBox.innerHTML = `<div class="subtitle-cues-list">${cleanCues.map((cue) => (
                 `<div class="subtitle-cue-row">` +
-                `<span class="subtitle-cue-time">${formatCueTimestamp(cue.start)}</span>` +
+                `<span class="subtitle-cue-time">[${formatCueTimestamp(cue.startSec)}]</span>` +
                 `<span class="subtitle-cue-text">${escapeHtml(cue.text)}</span>` +
                 `</div>`
-            )).join('');
-        } else if (plain) {
-            subPreviewBox.textContent = plain;
-        } else if (cues.length > 0) {
-            subPreviewBox.textContent = cues.map((c) => c.text).join('\n');
+            )).join('')}</div>`;
+        } else if (subtitleMode === 'timestamped' && paragraphs.length > 0) {
+            subPreviewBox.innerHTML = `<div class="subtitle-paragraphs">${paragraphs.map((p) => (
+                `<p class="subtitle-paragraph">` +
+                `<span class="subtitle-inline-time">[${formatCueTimestamp(p.startSec)}]</span>` +
+                `${escapeHtml(p.text)}` +
+                `</p>`
+            )).join('')}</div>`;
+        } else if (paragraphs.length > 0) {
+            subPreviewBox.innerHTML = `<div class="subtitle-paragraphs">${paragraphs.map((p) => (
+                `<p class="subtitle-paragraph">${escapeHtml(p.text)}</p>`
+            )).join('')}</div>`;
         } else {
             subPreviewBox.textContent = '';
         }
+
+        updateSubtitleStats(paragraphs, cleanCues);
     }
 
     function refreshSubtitleLanguageLabels() {
-        if (!subTrackSelect || !subtitleTracks.length) return;
-        const selectedVal = subTrackSelect.value;
-        subTrackSelect.innerHTML = '';
-        subtitleTracks.forEach((tr) => {
-            const opt = document.createElement('option');
-            opt.value = tr.url;
-            opt.dataset.ext = tr.ext || 'vtt';
-            opt.dataset.id = tr.id;
-            const kindTag = tr.kind === 'auto' ? window.t('subAutoTag') : window.t('subManualTag');
-            opt.textContent = `${tr.label} (${kindTag})`;
-            if (tr.url === selectedVal) opt.selected = true;
-            subTrackSelect.appendChild(opt);
-        });
+        if (subTrackSelect && subtitleTracks.length) {
+            const selectedVal = subTrackSelect.value;
+            subTrackSelect.innerHTML = '';
+            subtitleTracks.forEach((tr) => {
+                const opt = document.createElement('option');
+                opt.value = tr.url;
+                opt.dataset.ext = tr.ext || 'vtt';
+                opt.dataset.id = tr.id;
+                const kindTag = tr.kind === 'auto' ? window.t('subAutoTag') : window.t('subManualTag');
+                opt.textContent = `${tr.label} (${kindTag})`;
+                if (tr.url === selectedVal) opt.selected = true;
+                subTrackSelect.appendChild(opt);
+            });
+        }
+        updateSubtitleDownloadLinks();
+        const cleanCues = getCleanSubtitleCues();
+        updateSubtitleStats(groupSubtitleParagraphs(cleanCues), cleanCues);
     }
 
     async function fetchAndRenderSubtitles() {
@@ -704,7 +877,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             if (data.title) currentMediaTitle = data.title;
             subtitleTracks = Array.isArray(data.tracks) ? data.tracks : [];
-            subtitleContent = data.content || { cues: [], plain_text: '', srt_text: '' };
+            subtitleContent = data.content || { cues: [], plain_text: '', srt_text: '', vtt_text: '' };
 
             if (subTrackSelect) {
                 subTrackSelect.innerHTML = '';
@@ -720,9 +893,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 });
                 subTrackSelect.classList.toggle('hidden', subtitleTracks.length === 0);
             }
+            if (subPanelTitleFallback) {
+                subPanelTitleFallback.classList.toggle('hidden', subtitleTracks.length > 0);
+            }
 
             if (subtitleTracks.length === 0 && subHintBanner) {
-                subHintBanner.textContent = (data.is_bilibili && !data.has_cookies)
+                subHintBanner.textContent = (data.login_required || (data.is_bilibili && !data.has_cookies))
                     ? window.t('subBilibiliCookiesHint')
                     : window.t('subEmpty');
                 subHintBanner.classList.remove('hidden');
@@ -761,7 +937,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 subtitleContent = {
                     cues: data.cues || [],
                     plain_text: data.plain_text || '',
-                    srt_text: data.srt_text || ''
+                    srt_text: data.srt_text || '',
+                    vtt_text: data.vtt_text || ''
                 };
                 renderSubtitleContent();
             } catch (e) {
@@ -773,32 +950,59 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    if (subModeTextBtn && subModeTimelineBtn) {
-        subModeTextBtn.addEventListener('click', () => {
-            subtitleMode = 'text';
-            subModeTextBtn.classList.add('is-active');
-            subModeTimelineBtn.classList.remove('is-active');
+    [subModeTranscriptBtn, subModeTimestampedBtn, subModeCuesBtn].forEach((btn) => {
+        if (!btn) return;
+        btn.addEventListener('click', () => {
+            subtitleMode = btn.dataset.mode || 'transcript';
             renderSubtitleContent();
         });
-        subModeTimelineBtn.addEventListener('click', () => {
-            subtitleMode = 'timeline';
-            subModeTimelineBtn.classList.add('is-active');
-            subModeTextBtn.classList.remove('is-active');
-            renderSubtitleContent();
+    });
+
+    if (subDlMenuToggle && subDlMenu) {
+        subDlMenuToggle.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const willOpen = subDlMenu.classList.contains('hidden');
+            subDlMenu.classList.toggle('hidden', !willOpen);
+            subDlMenuToggle.setAttribute('aria-expanded', String(willOpen));
+        });
+
+        [subDlSrtOpt, subDlVttOpt, subDlTxtOpt].forEach((item) => {
+            if (!item) return;
+            item.addEventListener('click', () => {
+                subtitleDownloadFmt = item.dataset.fmt || 'srt';
+                updateSubtitleDownloadLinks();
+                closeSubtitleDlMenu();
+            });
+        });
+
+        document.addEventListener('click', (e) => {
+            if (subDlSplit && !subDlSplit.contains(e.target)) {
+                closeSubtitleDlMenu();
+            }
         });
     }
 
     if (subCopyBtn) {
         subCopyBtn.addEventListener('click', async () => {
-            const textToCopy = subtitleMode === 'timeline'
-                ? (subtitleContent.srt_text || subtitleContent.plain_text || '')
-                : (subtitleContent.plain_text || subtitleContent.srt_text || '');
+            const cleanCues = getCleanSubtitleCues();
+            const paragraphs = groupSubtitleParagraphs(cleanCues);
+            let textToCopy = '';
+            if (subtitleMode === 'cues' && cleanCues.length > 0) {
+                textToCopy = cleanCues.map((c) => `[${formatCueTimestamp(c.startSec)}] ${c.text}`).join('\n');
+            } else if (subtitleMode === 'timestamped' && paragraphs.length > 0) {
+                textToCopy = paragraphs.map((p) => `[${formatCueTimestamp(p.startSec)}] ${p.text}`).join('\n\n');
+            } else if (paragraphs.length > 0) {
+                textToCopy = paragraphs.map((p) => p.text).join('\n\n');
+            } else {
+                textToCopy = subtitleContent.plain_text || subtitleContent.srt_text || '';
+            }
             if (!textToCopy) return;
             try {
                 await navigator.clipboard.writeText(textToCopy);
-                subCopyBtn.textContent = window.t('subCopiedBtn');
+                const labelEl = subCopyBtnLabel || subCopyBtn;
+                labelEl.textContent = window.t('subCopiedBtn');
                 setTimeout(() => {
-                    subCopyBtn.textContent = window.t('subCopyBtn');
+                    labelEl.textContent = window.t('subCopyBtn');
                 }, 1500);
             } catch (_) {
                 /* fallback ignored in headless / restricted contexts */

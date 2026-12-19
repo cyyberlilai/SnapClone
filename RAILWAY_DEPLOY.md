@@ -53,6 +53,17 @@ Railway 原生支持通过项目根目录的 `Dockerfile` 自动安装 Python、
 
 > **使用效果**：设置后，任何人打开你的网站链接时，浏览器都会先弹出一个密码输入框。**用户名可以任意填写（或留空）**，只要密码与你设置的 `ACCESS_PASSWORD` 一致即可进入使用。本地开发时不设置该环境变量，则不会弹窗。
 
+#### 可选：永久保存服务器 `cookies.txt`（防重启/重新部署丢失）
+如果你需要让 B 站 AI/CC 字幕、YouTube 等登录态在 Railway 重新部署或休眠重启后自动保留，可在同一个 **Variables** 页面再新增一条变量：
+- 在本地 Mac 终端进入项目目录执行下面命令，会把 `cookies.txt` 编码后直接复制到剪贴板（不会把敏感内容打印到终端）：
+  ```bash
+  base64 -i cookies.txt | tr -d '\n' | pbcopy
+  ```
+- 回到 Railway 服务的 **Variables → New Variable**：
+  - **Variable Name**：`DEFAULT_COOKIES_B64`
+  - **Value**：直接粘贴（`Cmd + V`）刚才复制的一整串 Base64 文本，点击 **Add / Deploy**。
+- 容器每次启动时若未找到本地 `cookies.txt`，会自动从该环境变量还原并写入（权限 `600`）。
+
 ### 第 4 步：生成公网网页链接
 1. 依然在该服务的页面中，切换到 **Settings**（设置）标签页。
 2. 向下找到 **Networking（网络）** 区域，点击 **Generate Domain**。
@@ -74,7 +85,7 @@ Railway 原生支持通过项目根目录的 `Dockerfile` 自动安装 Python、
    - **硬性停服保护**：只要**不绑定银行卡**，额度用完后服务只会暂停到下个计费周期重置，**绝不会产生欠费或自动扣款**。
 
 2. **临时文件与 Cookies 重置**
-   - 云端容器磁盘是临时性的。每次推送新代码重新部署，或容器重启后，通过网页上传的 `cookies.txt` 和 `downloads/` 临时缓存都会清空，需要时重新上传一次 `cookies.txt` 即可。
+   - 云端容器磁盘是临时性的。每次推送新代码重新部署，或容器重启后，`downloads/` 临时缓存及仅通过网页上传的 `cookies.txt` 都会清空；如需重启后自动恢复，建议按上文第 3 步配置 `DEFAULT_COOKIES_B64` 环境变量。
 
 3. **视频平台机房 IP 提示**
    - 云服务器的机房 IP 比家用宽带更容易遇到 YouTube、Instagram 的风控校验；如果遇到解析提示需要登录，在网页底部展开「登录态设置 (Cookies)」上传导出的 `cookies.txt` 即可恢复。

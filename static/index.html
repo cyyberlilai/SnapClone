@@ -8,14 +8,14 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Noto+Sans+SC:wght@400;500;700;900&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/style.css?v=29">
+    <link rel="stylesheet" href="/static/style.css?v=30">
     <script>
         (function() {
             const theme = localStorage.getItem('snapclone_theme') || 'light';
             if (theme === 'dark') document.documentElement.classList.add('dark-mode');
         })();
     </script>
-    <script src="/static/i18n.js?v=30"></script>
+    <script src="/static/i18n.js?v=32"></script>
 </head>
 <body>
     <!-- Background Ethereal Blobs -->
@@ -182,21 +182,50 @@
                 <div id="subtitlePanel" class="subtitle-panel hidden">
                     <div class="subtitle-panel-header">
                         <div class="subtitle-panel-title-group">
-                            <span class="subtitle-panel-title" data-i18n="subPanelTitle">字幕 / 逐字稿</span>
+                            <span class="subtitle-lang-icon" aria-hidden="true">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg>
+                            </span>
                             <select id="subTrackSelect" class="subtitle-track-select" aria-label="Subtitle Language"></select>
+                            <span id="subPanelTitleFallback" class="subtitle-panel-title hidden" data-i18n="subPanelTitle">字幕 / 逐字稿</span>
                         </div>
-                        <div class="subtitle-panel-controls">
-                            <div class="subtitle-mode-tabs" role="tablist">
-                                <button type="button" id="subModeTextBtn" class="subtitle-mode-btn is-active" data-i18n="subModeText">纯文本</button>
-                                <button type="button" id="subModeTimelineBtn" class="subtitle-mode-btn" data-i18n="subModeTimeline">时间轴</button>
+                        <div class="subtitle-panel-actions">
+                            <button type="button" id="subCopyBtn" class="subtitle-action-btn">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+                                <span id="subCopyBtnLabel" data-i18n="subCopyBtn">复制全文</span>
+                            </button>
+                            <div id="subDlSplit" class="subtitle-split-dl">
+                                <a id="subDlMainBtn" href="#" class="subtitle-split-main" download>
+                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                                    <span id="subDlMainLabel">下载 SRT</span>
+                                </a>
+                                <button type="button" id="subDlMenuToggle" class="subtitle-split-caret" aria-haspopup="menu" aria-expanded="false" aria-label="Select subtitle format">
+                                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                                </button>
+                                <div id="subDlMenu" class="subtitle-dl-menu hidden" role="menu">
+                                    <a id="subDlSrtOpt" href="#" class="subtitle-dl-item is-selected" data-fmt="srt" download role="menuitem">
+                                        <span>SRT</span>
+                                        <span class="subtitle-dl-ext">.srt</span>
+                                    </a>
+                                    <a id="subDlVttOpt" href="#" class="subtitle-dl-item" data-fmt="vtt" download role="menuitem">
+                                        <span>VTT</span>
+                                        <span class="subtitle-dl-ext">.vtt</span>
+                                    </a>
+                                    <a id="subDlTxtOpt" href="#" class="subtitle-dl-item" data-fmt="txt" download role="menuitem">
+                                        <span>TXT</span>
+                                        <span class="subtitle-dl-ext">.txt</span>
+                                    </a>
+                                </div>
                             </div>
-                            <button type="button" id="subCopyBtn" class="subtitle-action-btn" data-i18n="subCopyBtn">复制全文</button>
-                            <a id="subDlTxtBtn" href="#" class="subtitle-action-btn" download data-i18n="subDlTxtBtn">下载 .txt</a>
-                            <a id="subDlSrtBtn" href="#" class="subtitle-action-btn" download data-i18n="subDlSrtBtn">下载 .srt</a>
+                        </div>
+                        <div class="subtitle-mode-tabs" role="tablist">
+                            <button type="button" id="subModeTranscriptBtn" class="subtitle-mode-btn is-active" data-mode="transcript" data-i18n="subModeTranscript">文字稿</button>
+                            <button type="button" id="subModeTimestampedBtn" class="subtitle-mode-btn" data-mode="timestamped" data-i18n="subModeTimestamped">带时间戳</button>
+                            <button type="button" id="subModeCuesBtn" class="subtitle-mode-btn" data-mode="cues" data-i18n="subModeCues">逐句字幕</button>
                         </div>
                     </div>
                     <div id="subHintBanner" class="subtitle-hint-banner hidden"></div>
                     <div id="subPreviewBox" class="subtitle-preview-box"></div>
+                    <div id="subStatsBar" class="subtitle-stats-bar hidden"></div>
                 </div>
             </div>
         </section>
@@ -593,6 +622,6 @@
             <span class="footer-privacy" data-i18n="footerPrivacy">Cookies 仅在本地处理 · 不上传第三方</span>
         </footer>
     </div>
-    <script src="/static/script.js?v=17"></script>
+    <script src="/static/script.js?v=21"></script>
 </body>
 </html>

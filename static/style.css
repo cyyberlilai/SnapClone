@@ -2022,9 +2022,9 @@ a:focus-visible,
 
 .subtitle-panel {
     margin-top: 2rem;
-    padding: 1.35rem 1.5rem;
+    padding: 1.25rem 1.4rem;
     border-radius: 1.15rem;
-    background: rgba(24, 24, 27, 0.03);
+    background: rgba(24, 24, 27, 0.025);
     border: 1px solid var(--border);
 }
 
@@ -2038,94 +2038,123 @@ a:focus-visible,
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
-    gap: 0.85rem;
-    margin-bottom: 1rem;
+    gap: 0.75rem;
+    margin-bottom: 0.95rem;
 }
 
 .subtitle-panel-title-group {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 0.75rem;
+    gap: 0.5rem;
+    min-width: 0;
+}
+
+.subtitle-lang-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: #d97706;
+    flex-shrink: 0;
+}
+
+:root.dark-mode .subtitle-lang-icon {
+    color: #facc15;
 }
 
 .subtitle-panel-title {
-    font-size: 0.98rem;
+    font-size: 0.95rem;
     font-weight: 700;
     color: var(--text-main);
 }
 
 .subtitle-track-select {
-    padding: 0.36rem 0.75rem;
-    border-radius: 0.6rem;
-    border: 1px solid rgba(24, 24, 27, 0.15);
-    background: #ffffff;
+    padding: 0.34rem 0.7rem;
+    border-radius: 0.58rem;
+    border: 1px solid rgba(24, 24, 27, 0.14);
+    background: rgba(255, 255, 255, 0.9);
     color: var(--text-main);
     font-family: inherit;
     font-size: 0.82rem;
     font-weight: 600;
     cursor: pointer;
-    max-width: 240px;
+    max-width: 230px;
 }
 
 :root.dark-mode .subtitle-track-select {
     background: #18181b;
-    border-color: rgba(255, 255, 255, 0.16);
+    border-color: rgba(255, 255, 255, 0.14);
     color: var(--text-main);
 }
 
-.subtitle-panel-controls {
+.subtitle-panel-actions {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 0.5rem;
+    gap: 0.55rem;
 }
 
 .subtitle-mode-tabs {
     display: inline-flex;
-    padding: 0.2rem;
-    border-radius: 0.65rem;
+    align-items: center;
+    padding: 0.22rem;
+    border-radius: 0.68rem;
     background: rgba(24, 24, 27, 0.06);
     border: 1px solid rgba(24, 24, 27, 0.08);
+    gap: 0.15rem;
 }
 
 :root.dark-mode .subtitle-mode-tabs {
-    background: rgba(255, 255, 255, 0.06);
-    border-color: rgba(255, 255, 255, 0.1);
+    background: rgba(255, 255, 255, 0.05);
+    border-color: rgba(255, 255, 255, 0.09);
 }
 
 .subtitle-mode-btn {
-    padding: 0.28rem 0.65rem;
+    padding: 0.34rem 0.78rem;
     border: none;
-    border-radius: 0.48rem;
+    border-radius: 0.5rem;
     background: transparent;
     color: var(--text-muted);
     font-family: inherit;
-    font-size: 0.78rem;
+    font-size: 0.8rem;
     font-weight: 600;
     cursor: pointer;
-    transition: background-color 0.18s, color 0.18s;
+    white-space: nowrap;
+    transition: background-color 0.18s, color 0.18s, box-shadow 0.18s;
+}
+
+.subtitle-mode-btn:hover {
+    color: var(--text-main);
 }
 
 .subtitle-mode-btn.is-active {
-    background: linear-gradient(135deg, #fde047, #f59e0b);
+    background: #ffffff;
     color: #18181b;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+:root.dark-mode .subtitle-mode-btn.is-active {
+    background: rgba(255, 255, 255, 0.14);
+    color: #fafafa;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
 }
 
 .subtitle-action-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    padding: 0.36rem 0.75rem;
+    gap: 0.38rem;
+    padding: 0.42rem 0.82rem;
     border-radius: 0.6rem;
     border: 1px solid rgba(24, 24, 27, 0.14);
-    background: rgba(255, 255, 255, 0.75);
+    background: rgba(255, 255, 255, 0.85);
     color: var(--text-main);
     font-family: inherit;
-    font-size: 0.78rem;
+    font-size: 0.8rem;
     font-weight: 600;
     text-decoration: none;
     cursor: pointer;
+    white-space: nowrap;
     transition: border-color 0.18s, background-color 0.18s;
 }
 
@@ -2142,6 +2171,113 @@ a:focus-visible,
 :root.dark-mode .subtitle-action-btn:hover {
     border-color: #facc15;
     background: rgba(245, 158, 11, 0.16);
+}
+
+.subtitle-split-dl {
+    position: relative;
+    display: inline-flex;
+    align-items: stretch;
+    border-radius: 0.6rem;
+    box-shadow: 0 2px 8px rgba(245, 158, 11, 0.22);
+}
+
+.subtitle-split-main {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.38rem;
+    padding: 0.42rem 0.82rem;
+    border-radius: 0.6rem 0 0 0.6rem;
+    background: linear-gradient(135deg, #fde047, #f59e0b);
+    color: #18181b;
+    font-family: inherit;
+    font-size: 0.8rem;
+    font-weight: 700;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: filter 0.18s;
+}
+
+.subtitle-split-main:hover {
+    filter: brightness(1.04);
+}
+
+.subtitle-split-caret {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 0.56rem;
+    border: none;
+    border-left: 1px solid rgba(24, 24, 27, 0.18);
+    border-radius: 0 0.6rem 0.6rem 0;
+    background: linear-gradient(135deg, #facc15, #d97706);
+    color: #18181b;
+    cursor: pointer;
+    transition: filter 0.18s;
+}
+
+.subtitle-split-caret:hover {
+    filter: brightness(1.05);
+}
+
+.subtitle-dl-menu {
+    position: absolute;
+    top: calc(100% + 0.4rem);
+    right: 0;
+    min-width: 148px;
+    padding: 0.35rem;
+    border-radius: 0.72rem;
+    background: #ffffff;
+    border: 1px solid rgba(24, 24, 27, 0.12);
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.14);
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+}
+
+:root.dark-mode .subtitle-dl-menu {
+    background: #1c1c20;
+    border-color: rgba(255, 255, 255, 0.14);
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.55);
+}
+
+.subtitle-dl-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.48rem 0.7rem;
+    border-radius: 0.5rem;
+    color: var(--text-main);
+    font-size: 0.84rem;
+    font-weight: 600;
+    text-decoration: none;
+    transition: background-color 0.15s, color 0.15s;
+}
+
+.subtitle-dl-item:hover {
+    background: rgba(245, 158, 11, 0.12);
+    color: #b45309;
+}
+
+:root.dark-mode .subtitle-dl-item:hover {
+    background: rgba(250, 204, 21, 0.14);
+    color: #fde047;
+}
+
+.subtitle-dl-item.is-selected {
+    background: rgba(245, 158, 11, 0.15);
+    color: #b45309;
+}
+
+:root.dark-mode .subtitle-dl-item.is-selected {
+    background: rgba(250, 204, 21, 0.16);
+    color: #facc15;
+}
+
+.subtitle-dl-ext {
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    color: var(--text-muted);
 }
 
 .subtitle-hint-banner {
@@ -2162,34 +2298,63 @@ a:focus-visible,
 }
 
 .subtitle-preview-box {
-    max-height: 290px;
+    max-height: 340px;
     overflow-y: auto;
-    padding: 0.95rem 1.05rem;
-    border-radius: 0.85rem;
-    background: rgba(255, 255, 255, 0.8);
+    padding: 1.15rem 1.25rem;
+    border-radius: 0.88rem;
+    background: rgba(255, 255, 255, 0.85);
     border: 1px solid rgba(24, 24, 27, 0.08);
     color: var(--text-main);
-    font-size: 0.9rem;
-    line-height: 1.7;
-    white-space: pre-wrap;
+    font-size: 0.92rem;
+    line-height: 1.78;
+    white-space: normal;
     word-break: break-word;
 }
 
 :root.dark-mode .subtitle-preview-box {
-    background: rgba(9, 9, 11, 0.65);
+    background: rgba(9, 9, 11, 0.72);
     border-color: rgba(255, 255, 255, 0.08);
+}
+
+.subtitle-paragraphs {
+    display: flex;
+    flex-direction: column;
+    gap: 1.1rem;
+}
+
+.subtitle-paragraph {
+    margin: 0;
+    color: var(--text-main);
+}
+
+.subtitle-inline-time {
+    font-family: var(--font-mono);
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: #d97706;
+    margin-right: 0.55rem;
+}
+
+:root.dark-mode .subtitle-inline-time {
+    color: #facc15;
+}
+
+.subtitle-cues-list {
+    display: flex;
+    flex-direction: column;
 }
 
 .subtitle-cue-row {
     display: grid;
-    grid-template-columns: 78px 1fr;
+    grid-template-columns: 76px 1fr;
     gap: 0.75rem;
-    padding: 0.32rem 0;
-    border-bottom: 1px dashed rgba(24, 24, 27, 0.07);
+    padding: 0.34rem 0;
+    align-items: baseline;
+    border-bottom: 1px dashed rgba(24, 24, 27, 0.06);
 }
 
 :root.dark-mode .subtitle-cue-row {
-    border-bottom-color: rgba(255, 255, 255, 0.07);
+    border-bottom-color: rgba(255, 255, 255, 0.06);
 }
 
 .subtitle-cue-row:last-child {
@@ -2198,10 +2363,9 @@ a:focus-visible,
 
 .subtitle-cue-time {
     font-family: var(--font-mono);
-    font-size: 0.78rem;
+    font-size: 0.8rem;
     color: #d97706;
     font-weight: 600;
-    padding-top: 0.15rem;
 }
 
 :root.dark-mode .subtitle-cue-time {
@@ -2210,6 +2374,14 @@ a:focus-visible,
 
 .subtitle-cue-text {
     color: var(--text-main);
+}
+
+.subtitle-stats-bar {
+    margin-top: 0.68rem;
+    padding-left: 0.2rem;
+    font-size: 0.78rem;
+    font-weight: 500;
+    color: var(--text-muted);
 }
 
 /* Video to MP3 Converter Card Additions */
@@ -2285,7 +2457,10 @@ a:focus-visible,
     .result-actions-row { gap: 0.65rem; }
     .result-actions-row .dl-btn { width: 100%; justify-content: center; }
     .subtitle-panel { padding: 1rem; }
-    .subtitle-cue-row { grid-template-columns: 64px 1fr; gap: 0.5rem; }
+    .subtitle-panel-header { gap: 0.65rem; }
+    .subtitle-mode-tabs { width: 100%; justify-content: space-between; }
+    .subtitle-mode-btn { flex: 1; text-align: center; padding: 0.34rem 0.45rem; }
+    .subtitle-cue-row { grid-template-columns: 66px 1fr; gap: 0.5rem; }
     .mp3-url-row { flex-direction: column; }
 
     .hero { margin-bottom: 2.25rem; }
