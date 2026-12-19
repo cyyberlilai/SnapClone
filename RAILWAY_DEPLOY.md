@@ -42,16 +42,18 @@ Railway 原生支持通过项目根目录的 `Dockerfile` 自动安装 Python、
 4. 在仓库列表中找到并选择 **`cyyberlilai/SnapClone`**（如果是首次连接，按页面提示授权 Railway 读取该仓库即可）。
 5. 选择后，Railway 会自动检测到根目录的 `Dockerfile` 并开始构建与部署。
 
-### 第 3 步：在服务器变量中设置访问密码（强烈推荐）
-因为免费额度有限，且服务器的 `cookies.txt` 是全局共享的，建议第一时间给网站加上密码保护：
+### 第 3 步：在服务器变量中设置访问授权码与安全选项（强烈推荐）
+因为免费额度有限，且服务器的 `cookies.txt` 是全局共享的，建议第一时间给网站加上访问授权保护：
 1. **先回到项目画布（Architecture）**，点击中间你的 **`SnapClone` 服务卡片**（⚠️ 注意：不要进项目右上角的 `Project Settings → Shared Variables`，那个是给多服务共用的项目级共享变量；我们需要点进 **`SnapClone` 服务卡片本身**）。
 2. 在弹出的 `SnapClone` 服务面板顶部，切换到 **Variables** 标签页（与 `Deployments`、`Metrics`、`Settings` 并排）。
-3. 点击 **New Variable**，填入：
-   - **Variable Name（变量名）**：`ACCESS_PASSWORD`
-   - **Value（变量值）**：填一个你自己的访问密码（例如 `MySnap2026!`）
-4. 点击 **Add / Deploy** 使变量生效。
+3. 点击 **New Variable**，建议添加以下变量：
+   - **`ACCESS_PASSWORD`**（必填）：设置你的访问授权码（例如 `MySnap2026!`）。
+     - **默认体验（`ACCESS_MODE=actions`）**：所有人打开网址都能**直接浏览完整展示页**（不再一上来被浏览器原生密码框拦截）；只有点击「解析链接」「下载原视频」「提取 MP3」「提取字幕」「批量下载」时，才弹出与网站同风格的**输入访问授权码**弹窗（验证一次后浏览器自动记住）。
+     - 如仍需老版“一打开首页就整站弹密码框”的效果，可额外增加变量 `ACCESS_MODE` = `full`。
+   - **`PUBLIC_READONLY_COOKIES`**（公网展示强烈推荐，值填 `1`）：
+     - 开启后，网页上的「上传 Cookies / 移除 Cookies」按钮与后台接口会被锁定并隐藏，防止访客删改或覆盖你挂在服务器上的登录 Cookie（同时隐藏账号覆盖域名明细）。
 
-> **使用效果**：设置后，任何人打开你的网站链接时，浏览器都会先弹出一个密码输入框。**用户名可以任意填写（或留空）**，只要密码与你设置的 `ACCESS_PASSWORD` 一致即可进入使用。本地开发时不设置该环境变量，则不会弹窗。
+> **小贴士**：Chrome / Edge 浏览器扩展在设置中填写同一个 `ACCESS_PASSWORD` 后仍可正常连接云端。本地运行且不配置 `ACCESS_PASSWORD` 时不会触发任何验证。
 
 #### 可选：永久保存服务器 `cookies.txt`（防重启/重新部署丢失）
 如果你需要让 B 站 AI/CC 字幕、YouTube 等登录态在 Railway 重新部署或休眠重启后自动保留，可在同一个 **Variables** 页面再新增一条变量：

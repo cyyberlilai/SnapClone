@@ -8,14 +8,14 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Noto+Sans+SC:wght@400;500;700;900&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/style.css?v=32">
+    <link rel="stylesheet" href="/static/style.css?v=46">
     <script>
         (function() {
             const theme = localStorage.getItem('snapclone_theme') || 'light';
             if (theme === 'dark') document.documentElement.classList.add('dark-mode');
         })();
     </script>
-    <script src="/static/i18n.js?v=34"></script>
+    <script src="/static/i18n.js?v=43"></script>
 </head>
 <body>
     <!-- Background Ethereal Blobs -->
@@ -101,12 +101,13 @@
     <div class="container">
         <!-- Hero Section -->
         <section class="hero">
-            <div class="hero-badge">
+            <button type="button" id="heroDesktopNudge" class="desktop-promo-nudge">
                 <span class="hero-badge-dot" aria-hidden="true"></span>
-                <span data-i18n="heroBadge">支持 1000+ 平台 · FFmpeg 无损合流</span>
-            </div>
+                <span class="desktop-promo-text" data-i18n="heroDeskNudgeText">推荐桌面端：4K / 批量 / 转 MP3 本地运行不占云端 ·</span>
+                <span class="desktop-promo-cta" data-i18n="heroDeskNudgeCta">下载 Win / Mac ↓</span>
+            </button>
             <h1 data-i18n="heroTitle">原画级万能媒体解析引擎</h1>
-            <p data-i18n="subtitle">粘贴链接即可一键提取最高画质原视频、无损音画合并与原始封面</p>
+            <p data-i18n="subtitle">支持 1000+ 平台，粘贴链接即可提取最高画质原视频、FFmpeg 无损合流与原始封面</p>
         </section>
 
         <!-- Main Extraction Tool -->
@@ -124,33 +125,6 @@
                 </div>
             </div>
 
-            <div class="platform-strip" aria-label="Supported platforms">
-                <span class="platform-chip">
-                    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31.3 31.3 0 0 0 0 12a31.3 31.3 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31.3 31.3 0 0 0 24 12a31.3 31.3 0 0 0-.5-5.8ZM9.6 15.6V8.4L15.8 12l-6.2 3.6Z"/></svg>
-                    YouTube
-                </span>
-                <span class="platform-chip">
-                    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64 2.93 2.93 0 0 1 .88.13V9.4a6.84 6.84 0 0 0-1-.05A6.33 6.33 0 0 0 5 20.1a6.34 6.34 0 0 0 10.86-4.43v-7a8.16 8.16 0 0 0 4.77 1.52v-3.4a4.85 4.85 0 0 1-1-.1Z"/></svg>
-                    TikTok
-                </span>
-                <span class="platform-chip">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="5" ry="5"></rect><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"></path><line x1="17.5" y1="6.5" x2="17.51" y2="6.5"></line></svg>
-                    Instagram
-                </span>
-                <span class="platform-chip">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="3"></rect><path d="M8 3l2.5 3M16 3l-2.5 3"></path><line x1="9" y1="12" x2="9" y2="14"></line><line x1="15" y1="12" x2="15" y2="14"></line></svg>
-                    Bilibili
-                </span>
-                <span class="platform-chip">
-                    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
-                    X
-                </span>
-                <span class="platform-chip">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="7"></circle><circle cx="9.5" cy="12.5" r="0.8" fill="currentColor"></circle><circle cx="14.5" cy="12.5" r="0.8" fill="currentColor"></circle><path d="M9.5 16c1.5 1 3.5 1 5 0"></path><path d="M12 6l2-3 3 1"></path><circle cx="17.5" cy="4" r="1" fill="currentColor"></circle></svg>
-                    Reddit
-                </span>
-            </div>
-
             <!-- Loading Spinner -->
             <div id="loading" class="hidden" style="text-align: center; margin-top: 3rem;">
                 <div class="loading-spinner" style="margin: 0 auto; width: 40px; height: 40px; border-width: 4px;"></div>
@@ -166,13 +140,18 @@
                 <div class="media-display">
                     <img id="thumbnail" class="thumb-preview" src="" alt="Thumbnail">
                     <div style="flex: 1; min-width: 0;">
-                        <h2 id="mediaTitle" style="font-size: 1.75rem; margin-bottom: 1.65rem; line-height: 1.3;"></h2>
+                        <h2 id="mediaTitle" style="font-size: 1.75rem; margin-bottom: 1.25rem; line-height: 1.3;"></h2>
+                        <div id="mediaPartBar" class="media-part-bar hidden">
+                            <span id="mediaPartBadge" class="media-part-badge"></span>
+                            <select id="mediaPartSelect" class="media-part-select" aria-label="Select Video Part"></select>
+                        </div>
                         <div class="result-actions-row">
-                            <a id="dlVideoBtn" href="#" target="_blank" class="dl-btn btn-primary" data-i18n="previewDownloadBtn">下载原视频</a>
+                            <a id="dlVideoBtn" href="#" class="dl-btn btn-primary" data-i18n="previewDownloadBtn">下载原视频</a>
                             <a id="dlThumbnailBtn" href="#" target="_blank" rel="noopener noreferrer" class="dl-btn btn-secondary" download data-i18n="dlThumbnailBtn">下载封面图片</a>
-                            <a id="dlAudioBtn" href="#" target="_blank" rel="noopener noreferrer" class="dl-btn btn-secondary" download data-i18n="dlAudioBtn">提取 MP3 音频</a>
+                            <a id="dlAudioBtn" href="#" class="dl-btn btn-secondary" data-i18n="dlAudioBtn">提取 MP3 音频</a>
                             <button type="button" id="extractSubBtn" class="dl-btn btn-secondary" data-i18n="extractSubBtn">提取字幕 / 逐字稿</button>
                         </div>
+                        <div id="resultDlStatus" class="result-dl-status hidden" aria-live="polite"></div>
                         <p data-i18n="downloadHint" style="font-size: 0.9rem; color: var(--text-muted); margin-top: 1.6rem; line-height: 1.8;"></p>
                     </div>
                 </div>
@@ -222,7 +201,17 @@
                             <button type="button" id="subModeCuesBtn" class="subtitle-mode-btn" data-mode="cues" data-i18n="subModeCues">逐句字幕</button>
                         </div>
                     </div>
-                    <div id="subHintBanner" class="subtitle-hint-banner hidden"></div>
+                    <div id="subHintBanner" class="subtitle-hint-banner hidden">
+                        <div id="subHintText" class="subtitle-hint-text"></div>
+                        <div id="subAiFallbackRow" class="subtitle-ai-row hidden">
+                            <button type="button" id="subAiTranscribeBtn" class="subtitle-ai-btn">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+                                <span id="subAiTranscribeLabel" data-i18n="subAiTranscribeBtn">AI 语音识别生成字幕</span>
+                            </button>
+                            <span id="subAiEngineBadge" class="subtitle-ai-badge hidden"></span>
+                            <input type="password" id="subGroqKeyInput" class="subtitle-groq-input hidden" data-i18n-placeholder="subAiGroqKeyPlaceholder" placeholder="可选：输入 Groq API Key（云端极速识别）">
+                        </div>
+                    </div>
                     <div id="subPreviewBox" class="subtitle-preview-box"></div>
                     <div id="subStatsBar" class="subtitle-stats-bar hidden"></div>
                 </div>
@@ -247,13 +236,27 @@
                 </h2>
                 <p data-i18n="batchThumbDesc" style="font-size: 0.95rem; color: var(--text-muted); margin-bottom: 2rem; line-height: 1.6;"></p>
                 <div class="tool-card-actions">
-                    <div class="custom-file-input">
-                        <label for="batchFileInput" class="file-label">
-                            <span data-i18n="chooseFile">选择文件</span>
-                        </label>
-                        <span id="fileNameThumb" class="file-name" data-i18n="noFileChosen">未选择文件</span>
+                    <label for="batchFileInput" id="batchThumbDropzone" class="cookies-dropzone batch-dropzone">
+                        <div class="cookies-drop-icon" aria-hidden="true">
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="url(#batchThumbDropGrad)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                <defs>
+                                    <linearGradient id="batchThumbDropGrad" gradientUnits="userSpaceOnUse" x1="3" y1="3" x2="21" y2="21">
+                                        <stop offset="0%" stop-color="#fde047" />
+                                        <stop offset="100%" stop-color="#f59e0b" />
+                                    </linearGradient>
+                                </defs>
+                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                                <polyline points="14 2 14 8 20 8"></polyline>
+                                <line x1="16" y1="13" x2="8" y2="13"></line>
+                                <line x1="16" y1="17" x2="8" y2="17"></line>
+                            </svg>
+                        </div>
+                        <div class="cookies-drop-meta">
+                            <span class="cookies-drop-text" data-i18n="batchTxtDropHint">拖拽 .txt 链接清单到此处，或点击选择文件</span>
+                            <span id="fileNameThumb" class="cookies-drop-file" data-i18n="noFileChosen">未选择文件</span>
+                        </div>
                         <input type="file" id="batchFileInput" accept=".txt" style="display: none;">
-                    </div>
+                    </label>
                     <button id="batchDownloadBtn" class="dl-btn btn-secondary" style="width: 100%; justify-content: center;">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="14" height="14" rx="2" ry="2"></rect><path d="M7 21h14a2 2 0 0 0 2-2V7"></path><polyline points="3 13 8 8 13 13"></polyline><circle cx="7" cy="7" r="1"></circle><path d="M17 12v5"></path><path d="m15 15 2 2 2-2"></path></svg>
                         <span data-i18n="batchThumbBtn">批量下载封面 ZIP</span>
@@ -265,13 +268,17 @@
                     <div class="progress-container">
                         <div class="progress-header">
                             <span id="thumbProgressStatusText" data-i18n="statusDownloading">Downloading...</span>
-                            <span id="thumbProgressPercentText">0%</span>
+                            <div class="progress-header-right">
+                                <span id="thumbProgressPercentText">0%</span>
+                                <button type="button" id="thumbCancelBtn" class="batch-cancel-btn hidden" data-i18n="batchCancelBtn">取消任务</button>
+                            </div>
                         </div>
                         <div class="progress-track">
                             <div id="thumbProgressFill" class="progress-fill"></div>
                         </div>
                     </div>
-                    <p id="thumbProgressDetailMsg" style="font-size: 0.8rem; color: var(--primary); font-weight: 700; margin-top: 1rem; text-align: center;"></p>
+                    <p id="thumbProgressDetailMsg" class="batch-detail-msg"></p>
+                    <div id="thumbBatchFailures" class="batch-failures-box hidden"></div>
                 </div>
 
                 <div id="batchError" class="hidden error-msg" style="margin-top: 1.5rem; font-size: 0.9rem;"></div>
@@ -293,13 +300,27 @@
                 </h2>
                 <p data-i18n="batchVideoDesc" style="font-size: 0.95rem; color: var(--text-muted); margin-bottom: 2rem; line-height: 1.6;"></p>
                 <div class="tool-card-actions">
-                    <div class="custom-file-input">
-                        <label for="batchVideoFileInput" class="file-label">
-                            <span data-i18n="chooseFile">选择文件</span>
-                        </label>
-                        <span id="fileNameVideo" class="file-name" data-i18n="noFileChosen">未选择文件</span>
+                    <label for="batchVideoFileInput" id="batchVideoDropzone" class="cookies-dropzone batch-dropzone">
+                        <div class="cookies-drop-icon" aria-hidden="true">
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="url(#batchVideoDropGrad)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                <defs>
+                                    <linearGradient id="batchVideoDropGrad" gradientUnits="userSpaceOnUse" x1="3" y1="3" x2="21" y2="21">
+                                        <stop offset="0%" stop-color="#fde047" />
+                                        <stop offset="100%" stop-color="#f59e0b" />
+                                    </linearGradient>
+                                </defs>
+                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                                <polyline points="14 2 14 8 20 8"></polyline>
+                                <line x1="16" y1="13" x2="8" y2="13"></line>
+                                <line x1="16" y1="17" x2="8" y2="17"></line>
+                            </svg>
+                        </div>
+                        <div class="cookies-drop-meta">
+                            <span class="cookies-drop-text" data-i18n="batchTxtDropHint">拖拽 .txt 链接清单到此处，或点击选择文件</span>
+                            <span id="fileNameVideo" class="cookies-drop-file" data-i18n="noFileChosen">未选择文件</span>
+                        </div>
                         <input type="file" id="batchVideoFileInput" accept=".txt" style="display: none;">
-                    </div>
+                    </label>
                     <button id="batchVideoDownloadBtn" class="dl-btn btn-secondary" style="width: 100%; justify-content: center;">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-7 5 7 5V7z"></path><rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect><path d="M1 9h15"></path><path d="M1 15h15"></path><path d="M8 13v-4"></path><path d="m6 11 2 2 2-2"></path></svg>
                         <span data-i18n="batchVideoBtn">批量下载视频 ZIP</span>
@@ -311,7 +332,10 @@
                     <div class="progress-container">
                         <div class="progress-header">
                             <span id="progressStatusText" data-i18n="statusDownloading">Downloading...</span>
-                            <span id="progressPercentText">0%</span>
+                            <div class="progress-header-right">
+                                <span id="progressPercentText">0%</span>
+                                <button type="button" id="videoCancelBtn" class="batch-cancel-btn hidden" data-i18n="batchCancelBtn">取消任务</button>
+                            </div>
                         </div>
                         <div class="progress-track">
                             <div id="progressFill" class="progress-fill"></div>
@@ -321,7 +345,8 @@
                             <span id="progressETAText" data-i18n="labelETA">ETA: --:--</span>
                         </div>
                     </div>
-                    <p id="progressDetailMsg" style="font-size: 0.8rem; color: var(--primary); font-weight: 700; margin-top: 1rem; text-align: center;"></p>
+                    <p id="progressDetailMsg" class="batch-detail-msg"></p>
+                    <div id="videoBatchFailures" class="batch-failures-box hidden"></div>
                 </div>
 
                 <div id="batchVideoError" class="hidden error-msg" style="margin-top: 1.5rem; font-size: 0.9rem;"></div>
@@ -437,7 +462,7 @@
                         </ol>
                     </div>
 
-                    <div class="cookies-workspace">
+                    <div id="cookiesWorkspaceRow" class="cookies-workspace">
                         <label for="cookiesFileInput" id="cookiesDropzone" class="cookies-dropzone">
                             <div class="cookies-drop-icon" aria-hidden="true">
                                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="url(#cookiesDropGrad)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -461,7 +486,169 @@
                             <button id="cookiesDeleteBtn" class="dl-btn btn-danger-ghost" data-i18n="cookiesDeleteBtn">移除 Cookies</button>
                         </div>
                     </div>
+                    <div id="cookiesReadonlyBanner" class="cookies-readonly-banner hidden" data-i18n="cookiesReadonlyNotice">已开启公网只读保护：服务器 Cookies 由管理员统一配置，访客无法修改或移除。</div>
                     <div id="cookiesError" class="hidden error-msg" style="margin-top: 0.75rem; font-size: 0.88rem;"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Desktop App Showcase (Primary Recommended Local Client, above Extension) -->
+        <section id="desktopAppSection" class="desktop-showcase glass-card" aria-labelledby="deskShowcaseTitle">
+            <div class="desktop-visual" aria-hidden="true">
+                <div class="desk-app-window">
+                    <div class="desk-win-bar">
+                        <div class="ext-dots">
+                            <span></span><span></span><span></span>
+                        </div>
+                        <span class="desk-win-title">SnapClone Desktop</span>
+                        <span class="desk-win-pill" data-i18n="deskMockLocalTag">本地运行 · 0 云端占用</span>
+                    </div>
+                    <div class="desk-app-shell">
+                        <aside class="desk-mock-sidebar">
+                            <div class="desk-mock-brand">
+                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="18" height="18">
+                                    <defs>
+                                        <linearGradient id="deskMockLogoGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                                            <stop offset="0%" stop-color="#fde047" />
+                                            <stop offset="100%" stop-color="#f59e0b" />
+                                        </linearGradient>
+                                    </defs>
+                                    <path d="M 20 35 L 35 35 L 40 20 L 60 20 L 65 35 L 80 35 A 5 5 0 0 1 85 40 L 85 75 A 5 5 0 0 1 80 80 L 20 80 A 5 5 0 0 1 15 75 L 15 40 A 5 5 0 0 1 20 35 Z" fill="url(#deskMockLogoGrad)" />
+                                    <path d="M 50 43 L 50 67 M 38 55 L 50 67 L 62 55" fill="none" stroke="#18181b" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
+                                </svg>
+                                <span>SnapClone</span>
+                            </div>
+                            <div class="desk-mock-nav">
+                                <span class="desk-mock-nav-item is-active">
+                                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                                    <span data-i18n="deskMockNavDl">下载</span>
+                                </span>
+                                <span class="desk-mock-nav-item">
+                                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><polyline points="17 2 12 7 7 2"/></svg>
+                                    <span data-i18n="deskMockNavChan">合集</span>
+                                </span>
+                                <span class="desk-mock-nav-item">
+                                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/></svg>
+                                    <span data-i18n="deskMockNavSub">字幕</span>
+                                </span>
+                                <span class="desk-mock-nav-item">
+                                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+                                    <span data-i18n="deskMockNavConv">转码</span>
+                                </span>
+                                <span class="desk-mock-nav-item">
+                                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></svg>
+                                    <span data-i18n="deskMockNavMerge">合并</span>
+                                </span>
+                                <span class="desk-mock-nav-item">
+                                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+                                    <span data-i18n="deskMockNavExt">扩展</span>
+                                </span>
+                            </div>
+                            <div class="desk-mock-sidebar-foot">
+                                <span class="desk-mock-dot"></span>
+                                <span>127.0.0.1</span>
+                            </div>
+                        </aside>
+                        <div class="desk-mock-main">
+                            <div class="desk-mock-head">
+                                <span class="desk-mock-head-title" data-i18n="deskMockHeaderTitle">视频 / 音频 / 字幕本地下载器</span>
+                                <span class="desk-mock-engine-pill" data-i18n="deskMockEnginePill">FFmpeg 本地引擎</span>
+                            </div>
+                            <div class="desk-mock-input-card">
+                                <div class="desk-mock-urls">
+                                    <span>https://www.youtube.com/watch?v=dQw4w9WgXcQ</span>
+                                    <span>https://www.bilibili.com/video/BV1SzUaz1EgB/</span>
+                                </div>
+                                <div class="desk-mock-input-actions">
+                                    <span class="desk-mock-cta" data-i18n="deskMockCta">开始本地处理</span>
+                                </div>
+                            </div>
+                            <div class="desk-mock-table">
+                                <div class="desk-mock-table-meta" data-i18n="deskMockItemsMeta">3 个本地任务 (视频 · MP3 · 字幕)</div>
+                                <div class="desk-mock-row desk-mock-row-head">
+                                    <span data-i18n="deskMockColTitle">任务名称</span>
+                                    <span data-i18n="deskMockColType">输出</span>
+                                    <span data-i18n="deskMockColAction">状态</span>
+                                </div>
+                                <div class="desk-mock-row">
+                                    <span class="desk-mock-row-name">
+                                        <i class="desk-row-ico">▶</i>
+                                        <span data-i18n="deskMockTask1">东京雨夜漫步 4K HDR</span>
+                                    </span>
+                                    <span class="desk-mock-type-chip">MP4 · 4K</span>
+                                    <span class="desk-mock-status is-done" data-i18n="deskMockTask1Status">已完成</span>
+                                </div>
+                                <div class="desk-mock-row">
+                                    <span class="desk-mock-row-name">
+                                        <i class="desk-row-ico">♪</i>
+                                        <span data-i18n="deskMockTask2">B站音频提取 · 192kbps</span>
+                                    </span>
+                                    <span class="desk-mock-type-chip">MP3</span>
+                                    <span class="desk-mock-status is-working" data-i18n="deskMockTask2Status">转码 76%</span>
+                                </div>
+                                <div class="desk-mock-row">
+                                    <span class="desk-mock-row-name">
+                                        <i class="desk-row-ico">¶</i>
+                                        <span data-i18n="deskMockTask3">YouTube 中英逐字稿</span>
+                                    </span>
+                                    <span class="desk-mock-type-chip">SRT · TXT</span>
+                                    <span class="desk-mock-status is-done" data-i18n="deskMockTask3Status">已导出</span>
+                                </div>
+                            </div>
+                            <div class="desk-mock-footer">
+                                <span class="desk-mock-savepath" data-i18n="deskMockSaveTo">保存至 ~/Downloads/SnapClone</span>
+                                <span class="desk-mock-folder-btn" data-i18n="deskMockChangeFolder">更改目录</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="desktop-info">
+                <div class="ext-badge">
+                    <span class="hero-badge-dot" aria-hidden="true"></span>
+                    <span data-i18n="deskBadge">主推本地安装 · 不占用云端服务器资源</span>
+                </div>
+                <h2 id="deskShowcaseTitle" data-i18n="deskTitle">SnapClone 桌面客户端</h2>
+                <p class="desk-desc" data-i18n="deskDesc">建议下载安装桌面端到自己电脑上运行：无论是 4K 原画下载、FFmpeg 无损合流、视频转 MP3 还是提取字幕逐字稿，全部调用你电脑本地算力与网络完成，零云端排队、不消耗 Railway 服务器资源与流量。</p>
+
+                <div class="desk-feature-pills">
+                    <span class="desk-feature-pill" data-i18n="deskPillLocal">100% 本地算力运行</span>
+                    <span class="desk-feature-pill" data-i18n="deskPillAll">视频 · MP3 · 字幕全能</span>
+                    <span class="desk-feature-pill" data-i18n="deskPillFree">内置 Python 与 FFmpeg</span>
+                </div>
+
+                <div class="desk-cta-grid">
+                    <a id="deskWinDlBtn" href="https://github.com/cyyberlilai/SnapClone/releases/latest/download/SnapClone-Windows-x64-Setup.exe" target="_blank" rel="noopener noreferrer" class="desk-dl-card desk-dl-win">
+                        <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                            <path d="M3 5.5L10.5 4.4V11.5H3V5.5ZM11.5 4.2L21 2.8V11.5H11.5V4.2ZM3 12.5H10.5V19.6L3 18.5V12.5ZM11.5 12.5H21V21.2L11.5 19.8V12.5Z"/>
+                        </svg>
+                        <div class="desk-dl-meta">
+                            <span class="desk-dl-title" data-i18n="deskWinTitle">下载 Windows 版</span>
+                            <span class="desk-dl-sub" data-i18n="deskWinSub">支持 Win 10 / Win 11 (64 位 .exe)</span>
+                        </div>
+                    </a>
+
+                    <a id="deskMacDlBtn" href="https://github.com/cyyberlilai/SnapClone/releases/latest/download/SnapClone-macOS-AppleSilicon.dmg" target="_blank" rel="noopener noreferrer" class="desk-dl-card desk-dl-mac">
+                        <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                            <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 6.33c.64-.78 1.08-1.86.96-2.94-.93.04-2.06.62-2.72 1.4-.58.68-1.1 1.78-.96 2.84 1.04.08 2.08-.52 2.72-1.3z"/>
+                        </svg>
+                        <div class="desk-dl-meta">
+                            <span class="desk-dl-title" data-i18n="deskMacTitle">下载 macOS 版</span>
+                            <span id="deskMacSub" class="desk-dl-sub" data-i18n="deskMacSubArm">Apple Silicon M 芯片 (.dmg)</span>
+                        </div>
+                    </a>
+                </div>
+
+                <div class="desk-release-bar">
+                    <div class="desk-arch-switch" role="group" aria-label="macOS Architecture">
+                        <button type="button" id="deskMacArmBtn" class="desk-arch-btn is-active" data-arch="arm64" data-i18n="deskMacChipArm">M 芯片 (Apple Silicon)</button>
+                        <button type="button" id="deskMacIntelBtn" class="desk-arch-btn" data-arch="intel" data-i18n="deskMacChipIntel">Intel 芯片</button>
+                    </div>
+                    <div class="desk-releases-link-row">
+                        <span data-i18n="deskReleasesPrefix">所有版本与历史安装包下载地址：</span>
+                        <a href="https://github.com/cyyberlilai/SnapClone/releases" target="_blank" rel="noopener noreferrer" class="desk-releases-anchor" data-i18n="deskReleasesLink">GitHub Releases 下载页</a>
+                    </div>
                 </div>
             </div>
         </section>
@@ -621,6 +808,39 @@
             <span class="footer-privacy" data-i18n="footerPrivacy">Cookies 仅在本地处理 · 不上传第三方</span>
         </footer>
     </div>
-    <script src="/static/script.js?v=22"></script>
+
+    <!-- On-Demand Access Code Modal -->
+    <div id="accessModal" class="access-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="accessModalTitle">
+        <div class="access-modal-card">
+            <div class="access-modal-head">
+                <div class="access-modal-icon" aria-hidden="true">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="url(#accessLockGrad)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <defs>
+                            <linearGradient id="accessLockGrad" gradientUnits="userSpaceOnUse" x1="3" y1="3" x2="21" y2="21">
+                                <stop offset="0%" stop-color="#fde047" />
+                                <stop offset="100%" stop-color="#f59e0b" />
+                            </linearGradient>
+                        </defs>
+                        <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                        <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+                    </svg>
+                </div>
+                <div>
+                    <h3 id="accessModalTitle" class="access-modal-title" data-i18n="accessModalTitle">输入访问授权码</h3>
+                    <p class="access-modal-desc" data-i18n="accessModalDesc">页面可自由浏览；执行解析、转码或下载前需先验证访问授权码（验证一次后当前浏览器长期有效）。</p>
+                </div>
+            </div>
+            <form id="accessModalForm" class="access-modal-form">
+                <input type="password" id="accessCodeInput" class="access-code-input" data-i18n-placeholder="accessCodePlaceholder" placeholder="请输入访问授权码..." autocomplete="current-password" required>
+                <div id="accessModalError" class="access-modal-error hidden"></div>
+                <div class="access-modal-actions">
+                    <button type="button" id="accessCancelBtn" class="dl-btn btn-secondary" data-i18n="accessCancelBtn">取消</button>
+                    <button type="submit" id="accessSubmitBtn" class="dl-btn btn-primary" data-i18n="accessSubmitBtn">验证并继续</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script src="/static/script.js?v=30"></script>
 </body>
 </html>

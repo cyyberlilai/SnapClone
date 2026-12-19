@@ -1,9 +1,11 @@
 from fastapi import FastAPI, HTTPException, BackgroundTasks, UploadFile, File, Request
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 import concurrent.futures
 import yt_dlp
+import hashlib
+import hmac
 import html
 import ipaddress
 import os
@@ -16,7 +18,7 @@ import json
 import asyncio
 import base64
 import secrets
-from urllib.parse import quote, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 import requests
 import zipfile
 import shutil
@@ -31,12 +33,47 @@ from collections import OrderedDict
 app = FastAPI(title="SnapClone Professional API")
 
 
-@app.middleware("http")
-async def access_password_middleware(request: Request, call_next):
-    """Enforce HTTP Basic Auth across routes when ACCESS_PASSWORD is configured."""
-    expected_password = os.environ.get("ACCESS_PASSWORD", "").strip()
-    if not expected_password or request.url.path == "/health":
-        return await call_next(request)
+ACCESS_COOKIE_NAME = "snapclone_access"
+PUBLIC_ACTION_MODE_PATHS = {
+    "/",
+    "/desktop",
+    "/health",
+    "/api/auth/state",
+    "/api/auth/verify",
+    "/api/auth/logout",
+    "/api/cookies/status",
+    "/api/extension/download",
+}
+
+
+def get_access_password() -> str:
+    return os.environ.get("ACCESS_PASSWORD", "").strip()
+
+
+def get_access_mode() -> str:
+    return "full" if os.environ.get("ACCESS_MODE", "").strip().lower() == "full" else "actions"
+
+
+def is_public_readonly_cookies() -> bool:
+    return os.environ.get("PUBLIC_READONLY_COOKIES", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _sign_access_token(password: str) -> str:
+    key = hashlib.sha256(password.encode("utf-8")).digest()
+    return hmac.new(key, b"snapclone-access-v1", hashlib.sha256).hexdigest()
+
+
+def _request_is_authorized(request: Request, expected_password: str) -> bool:
+    if not expected_password:
+        return True
+
+    session_cookie = (request.cookies.get(ACCESS_COOKIE_NAME) or "").strip()
+    if session_cookie and secrets.compare_digest(session_cookie, _sign_access_token(expected_password)):
+        return True
+
+    header_code = (request.headers.get("X-Access-Code") or "").strip()
+    if header_code and secrets.compare_digest(header_code, expected_password):
+        return True
 
     auth_header = request.headers.get("Authorization", "")
     scheme, _, token = auth_header.partition(" ")
@@ -45,14 +82,37 @@ async def access_password_middleware(request: Request, call_next):
             decoded = base64.b64decode(token.strip(), validate=True).decode("utf-8")
             _, _, password = decoded.partition(":")
             if secrets.compare_digest(password, expected_password):
-                return await call_next(request)
+                return True
         except Exception:
             pass
+    return False
 
-    return Response(
-        content="Unauthorized",
+
+@app.middleware("http")
+async def access_password_middleware(request: Request, call_next):
+    """Protect routes when ACCESS_PASSWORD is set; defaults to public preview + action lock."""
+    expected_password = get_access_password()
+    path = request.url.path
+    if not expected_password or path == "/health" or path.startswith("/api/auth/"):
+        return await call_next(request)
+
+    mode = get_access_mode()
+    if mode == "actions" and (path in PUBLIC_ACTION_MODE_PATHS or path.startswith("/static/")):
+        return await call_next(request)
+
+    if _request_is_authorized(request, expected_password):
+        return await call_next(request)
+
+    if mode == "full":
+        return Response(
+            content="Unauthorized",
+            status_code=401,
+            headers={"WWW-Authenticate": 'Basic realm="SnapClone"'},
+        )
+
+    return JSONResponse(
+        content={"success": False, "auth_required": True, "detail": "请输入访问授权码后继续使用"},
         status_code=401,
-        headers={"WWW-Authenticate": 'Basic realm="SnapClone"'},
     )
 
 
@@ -114,6 +174,19 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 # Progress storage for SSE
 # format: { batch_id: { status: "running", percent: 0, speed: "", eta: "", current_item: 0, total: 0, msg: "" } }
 progress_data: Dict[str, dict] = {}
+batch_cancel_events: Dict[str, threading.Event] = {}
+
+
+class BatchCancelledError(Exception):
+    """Raised inside yt-dlp hooks to abort an active batch task cleanly."""
+
+
+def _clean_batch_error(exc: object) -> str:
+    msg = re.compile(r"\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])").sub("", str(exc or ""))
+    msg = re.sub(r"^\s*ERROR:\s*", "", msg).strip()
+    if len(msg) > 220:
+        msg = msg[:217].rstrip() + "..."
+    return msg or "Download failed"
 # Get absolute best quality and merge into mp4 container
 BEST_VIDEO_FORMAT = "bestvideo+bestaudio/best"
 TEMP_DOWNLOAD_SUFFIXES = (".part", ".temp", ".tmp", ".ytdl")
@@ -199,54 +272,61 @@ def get_requests_cookies():
 
 
 COMMON_SUBDOMAIN_PREFIXES = ("www.", "m.", "mobile.", "old.", "new.")
-PUBLIC_NO_COOKIE_DOMAINS = {
+COOKIE_COLLAPSE_ROOT_DOMAINS = (
     "bilibili.com",
     "b23.tv",
     "youtube.com",
     "youtu.be",
+    "instagram.com",
     "facebook.com",
     "fb.watch",
+    "tiktok.com",
     "x.com",
     "twitter.com",
+    "reddit.com",
     "pinterest.com",
     "dailymotion.com",
     "threads.com",
     "threads.net",
-}
+)
 
 
 def normalize_cookie_domain(raw_domain: str) -> str:
-    """Normalize leading dots and common host prefixes for display."""
+    """Normalize leading dots, common host prefixes, and known platform subdomains for display."""
     domain = raw_domain.strip().lstrip('.').lower()
     for prefix in COMMON_SUBDOMAIN_PREFIXES:
         if domain.startswith(prefix):
             domain = domain[len(prefix):]
             break
+    for root in COOKIE_COLLAPSE_ROOT_DOMAINS:
+        if domain == root or domain.endswith("." + root):
+            return root
     return domain
-
-
-def is_public_no_cookie_domain(domain: str) -> bool:
-    return domain in PUBLIC_NO_COOKIE_DOMAINS or any(
-        domain.endswith("." + base) for base in PUBLIC_NO_COOKIE_DOMAINS
-    )
 
 
 def cookie_file_domains() -> list:
     domains = set()
     if not os.path.isfile(COOKIE_FILE):
         return []
+    now = time.time()
     try:
         with open(COOKIE_FILE, 'r', encoding='utf-8', errors='ignore') as fh:
             for raw in fh:
                 line = raw.strip()
                 if line.startswith('#HttpOnly_'):
                     line = line[len('#HttpOnly_'):]
-                elif line.startswith('#'):
+                elif line.startswith('#') or not line:
                     continue
                 parts = line.split('\t')
                 if len(parts) >= 7 and parts[0]:
+                    try:
+                        exp = int(parts[4])
+                    except ValueError:
+                        exp = 0
+                    if exp != 0 and exp <= now:
+                        continue
                     domain = normalize_cookie_domain(parts[0])
-                    if domain and not is_public_no_cookie_domain(domain):
+                    if domain:
                         domains.add(domain)
     except Exception:
         pass
@@ -588,19 +668,78 @@ async def proxy_image(url: str, download: bool = False):
         print(f"Proxy error: {e}")
         raise HTTPException(status_code=400, detail=str(e))
 
+class AuthVerifyRequest(BaseModel):
+    code: str = ""
+
+
+@app.get("/api/auth/state")
+def get_auth_state(request: Request):
+    pwd = get_access_password()
+    return {
+        "success": True,
+        "protected": bool(pwd),
+        "authenticated": _request_is_authorized(request, pwd) if pwd else True,
+        "mode": get_access_mode(),
+        "cookies_readonly": is_public_readonly_cookies(),
+    }
+
+
+@app.post("/api/auth/verify")
+def verify_auth_code(payload: AuthVerifyRequest):
+    pwd = get_access_password()
+    if not pwd:
+        return {"success": True, "protected": False, "authenticated": True}
+
+    submitted = (payload.code or "").strip()
+    if not submitted or not secrets.compare_digest(submitted, pwd):
+        raise HTTPException(status_code=401, detail="访问授权码错误，请核对后重试")
+
+    resp = JSONResponse({"success": True, "protected": True, "authenticated": True})
+    resp.set_cookie(
+        key=ACCESS_COOKIE_NAME,
+        value=_sign_access_token(pwd),
+        httponly=True,
+        samesite="lax",
+        path="/",
+        max_age=60 * 60 * 24 * 30,
+    )
+    return resp
+
+
+@app.post("/api/auth/logout")
+def logout_auth():
+    resp = JSONResponse({"success": True, "authenticated": False})
+    resp.delete_cookie(key=ACCESS_COOKIE_NAME, path="/")
+    return resp
+
+
 @app.get("/api/cookies/status")
 def cookies_status():
     configured = os.path.isfile(COOKIE_FILE) and os.path.getsize(COOKIE_FILE) > 0
+    readonly = is_public_readonly_cookies()
+    if readonly:
+        return {
+            "success": True,
+            "configured": configured,
+            "readonly": True,
+            "domains": [],
+            "bilibili_logged_in": False,
+            "size": 0,
+        }
     return {
         "success": True,
         "configured": configured,
+        "readonly": False,
         "domains": cookie_file_domains() if configured else [],
+        "bilibili_logged_in": has_bilibili_login_cookies() if configured else False,
         "size": os.path.getsize(COOKIE_FILE) if configured else 0,
     }
 
 
 @app.post("/api/cookies/upload")
 async def upload_cookies(file: UploadFile = File(...)):
+    if is_public_readonly_cookies():
+        raise HTTPException(status_code=403, detail="公网只读保护已开启，禁止修改或覆盖服务器 Cookies")
     content = await file.read()
     text = content.decode('utf-8', errors='ignore')
     looks_valid = (
@@ -615,11 +754,19 @@ async def upload_cookies(file: UploadFile = File(...)):
         raise HTTPException(status_code=400, detail="不是有效的 Netscape 格式 cookies.txt 文件")
     with open(COOKIE_FILE, 'wb') as fh:
         fh.write(content)
-    return {"success": True, "domains": cookie_file_domains(), "size": len(content)}
+    return {
+        "success": True,
+        "readonly": False,
+        "domains": cookie_file_domains(),
+        "bilibili_logged_in": has_bilibili_login_cookies(),
+        "size": len(content),
+    }
 
 
 @app.delete("/api/cookies")
 def delete_cookies():
+    if is_public_readonly_cookies():
+        raise HTTPException(status_code=403, detail="公网只读保护已开启，禁止移除服务器 Cookies")
     if os.path.isfile(COOKIE_FILE):
         os.remove(COOKIE_FILE)
     return {"success": True}
@@ -735,6 +882,91 @@ def extract_media_format_and_size(info_dict: dict) -> tuple[str, int]:
     return fmt, 0
 
 
+def extract_bilibili_bvid(url: str, info_dict: Optional[dict] = None) -> Optional[str]:
+    candidates = [url or ""]
+    if isinstance(info_dict, dict):
+        candidates.extend([
+            str(info_dict.get("webpage_url") or ""),
+            str(info_dict.get("id") or ""),
+        ])
+    for cand in candidates:
+        m = re.search(r"\b(BV[0-9A-Za-z]{10})\b", cand)
+        if m:
+            return m.group(1)
+    return None
+
+
+def extract_multi_part_info(url: str, info_dict: Optional[dict] = None) -> Optional[dict]:
+    """Detect multi-part / anthology episodes (especially Bilibili multi-P) for UI part awareness."""
+    if is_bilibili_url(url) or (isinstance(info_dict, dict) and "bilibili" in str(info_dict.get("webpage_url") or "").lower()):
+        bvid = extract_bilibili_bvid(url, info_dict)
+        if bvid:
+            parsed_url = urlparse(url or "")
+            p_raw = (parse_qs(parsed_url.query).get("p") or [None])[-1]
+            try:
+                current_p = max(1, int(p_raw)) if p_raw else 1
+            except (TypeError, ValueError):
+                current_p = 1
+
+            headers = {
+                "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36",
+                "Referer": "https://www.bilibili.com/",
+            }
+            try:
+                resp = requests.get(
+                    "https://api.bilibili.com/x/player/pagelist",
+                    params={"bvid": bvid, "jsonp": "jsonp"},
+                    headers=headers,
+                    cookies=get_requests_cookies() if os.path.isfile(COOKIE_FILE) else None,
+                    timeout=5,
+                )
+                if resp.status_code == 200:
+                    payload = resp.json()
+                    pages = payload.get("data") if isinstance(payload, dict) else None
+                    if isinstance(pages, list) and len(pages) > 1:
+                        items = []
+                        for idx, page_obj in enumerate(pages, start=1):
+                            p_num = int(page_obj.get("page") or idx)
+                            items.append({
+                                "index": p_num,
+                                "title": (page_obj.get("part") or f"P{p_num}").strip(),
+                                "duration": int(page_obj.get("duration") or 0),
+                                "url": f"https://www.bilibili.com/video/{bvid}?p={p_num}",
+                            })
+                        return {
+                            "current_index": min(current_p, len(items)),
+                            "total": len(items),
+                            "items": items,
+                        }
+            except Exception:
+                pass
+
+    if isinstance(info_dict, dict):
+        entries = info_dict.get("entries")
+        if isinstance(entries, list) and len(entries) > 1:
+            items = []
+            for idx, ent in enumerate(entries[:50], start=1):
+                if not isinstance(ent, dict):
+                    continue
+                ent_url = ent.get("webpage_url") or ent.get("url")
+                if not ent_url:
+                    continue
+                items.append({
+                    "index": idx,
+                    "title": (ent.get("title") or f"Part {idx}").strip(),
+                    "duration": int(ent.get("duration") or 0),
+                    "url": ent_url,
+                })
+            if len(items) > 1:
+                cur = int(info_dict.get("playlist_index") or 1)
+                return {
+                    "current_index": min(max(1, cur), len(items)),
+                    "total": len(items),
+                    "items": items,
+                }
+    return None
+
+
 @app.post("/api/extract")
 def extract_media_info(request: URLRequest):
     ydl_opts = build_video_ydl_opts(download=False)
@@ -748,6 +980,7 @@ def extract_media_info(request: URLRequest):
 
             direct_url = pick_best_stream_url(info_dict)
             media_format, media_filesize = extract_media_format_and_size(info_dict)
+            parts_info = extract_multi_part_info(request.url, info_dict)
             
             return {
                 "success": True,
@@ -756,7 +989,8 @@ def extract_media_info(request: URLRequest):
                 "url": direct_url,
                 "format": media_format,
                 "filesize": media_filesize,
-                "original_url": request.url
+                "original_url": request.url,
+                "parts": parts_info,
             }
     except Exception as e:
         return {"success": False, "error": str(e)}
@@ -1057,6 +1291,223 @@ class SubtitleContentRequest(BaseModel):
     ext: str = "vtt"
 
 
+class SubtitleTranscribeRequest(BaseModel):
+    url: str
+    lang: str = "auto"
+    groq_api_key: Optional[str] = None
+
+
+def _find_whisper_model() -> Optional[str]:
+    env_model = os.environ.get("SNAPCLONE_WHISPER_MODEL", "").strip()
+    if env_model and os.path.isfile(env_model):
+        return env_model
+    search_dirs = [
+        os.path.expanduser("~/.cache/hyperframes/whisper/models"),
+        os.path.expanduser("~/.unsloth/whisper.cpp/models"),
+        os.path.expanduser("~/.cache/whisper"),
+        "/opt/homebrew/share/whisper-cpp",
+        "/usr/local/share/whisper-cpp",
+    ]
+    preferred_names = [
+        "ggml-medium.bin",
+        "ggml-small.bin",
+        "ggml-base.bin",
+        "ggml-large-v3-turbo.bin",
+        "ggml-large-v3.bin",
+        "ggml-small.en.bin",
+        "ggml-base.en.bin",
+    ]
+    for name in preferred_names:
+        for d in search_dirs:
+            cand = os.path.join(d, name)
+            if os.path.isfile(cand):
+                return cand
+    for d in search_dirs:
+        if os.path.isdir(d):
+            for cand in sorted(glob.glob(os.path.join(d, "ggml-*.bin"))):
+                if os.path.isfile(cand):
+                    return cand
+    return None
+
+
+def detect_asr_backends() -> dict:
+    whisper_bin = shutil.which("whisper-cli") or next(
+        (p for p in ("/opt/homebrew/bin/whisper-cli", "/usr/local/bin/whisper-cli") if os.path.isfile(p)),
+        None,
+    )
+    whisper_model = _find_whisper_model() if whisper_bin else None
+    groq_key = os.environ.get("GROQ_API_KEY", "").strip()
+
+    if whisper_bin and whisper_model:
+        model_name = os.path.splitext(os.path.basename(whisper_model))[0]
+        return {
+            "available": True,
+            "engine": "whisper-cli",
+            "label": f"Whisper ({model_name})",
+            "whisper_bin": whisper_bin,
+            "whisper_model": whisper_model,
+            "has_groq_env": bool(groq_key),
+        }
+    if groq_key:
+        return {
+            "available": True,
+            "engine": "groq",
+            "label": "Groq Whisper",
+            "whisper_bin": None,
+            "whisper_model": None,
+            "has_groq_env": True,
+        }
+    return {
+        "available": False,
+        "engine": None,
+        "label": "",
+        "whisper_bin": whisper_bin,
+        "whisper_model": whisper_model,
+        "has_groq_env": False,
+    }
+
+
+def _download_audio_for_asr(url: str, work_dir: str, prefix: str) -> tuple[str, str]:
+    ffmpeg_bin = FFMPEG_BIN or shutil.which("ffmpeg")
+    if not ffmpeg_bin:
+        raise HTTPException(status_code=500, detail="FFmpeg 未就绪，无法提取音频用于语音识别")
+
+    outtmpl = os.path.join(work_dir, f"{prefix}_src.%(ext)s")
+    opts = build_video_ydl_opts(download=True, outtmpl=outtmpl, chunk_http=is_bilibili_url(url))
+    opts.pop("merge_output_format", None)
+    opts["format"] = "bestaudio/best"
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        info = ydl.extract_info(url, download=True)
+        title = info.get("title") or info.get("id") or "audio"
+        src_path = find_downloaded_media_file(work_dir, f"{prefix}_src", info)
+    if not src_path or not os.path.exists(src_path):
+        raise FileNotFoundError("未能下载到可用于识别的音频轨道")
+    return src_path, title
+
+
+def transcribe_url_via_asr(url: str, lang: str = "auto", groq_api_key: Optional[str] = None) -> dict:
+    backends = detect_asr_backends()
+    effective_groq_key = (groq_api_key or os.environ.get("GROQ_API_KEY", "")).strip()
+    use_groq = bool(groq_api_key) or (backends["engine"] == "groq" and bool(effective_groq_key))
+    if not use_groq and backends["engine"] != "whisper-cli":
+        raise HTTPException(
+            status_code=400,
+            detail="未检测到本地 Whisper 模型，请填写 Groq API Key 或在本机配置 whisper-cli 与 GGML 模型",
+        )
+
+    ffmpeg_bin = FFMPEG_BIN or shutil.which("ffmpeg")
+    os.makedirs(DOWNLOADS_DIR, exist_ok=True)
+    job_id = f"asr_{uuid.uuid4().hex[:10]}"
+    src_path = None
+    wav_path = os.path.join(DOWNLOADS_DIR, f"{job_id}.wav")
+    mp3_path = os.path.join(DOWNLOADS_DIR, f"{job_id}.mp3")
+    out_prefix = os.path.join(DOWNLOADS_DIR, f"{job_id}_out")
+    vtt_out = f"{out_prefix}.vtt"
+
+    try:
+        src_path, title = _download_audio_for_asr(url, DOWNLOADS_DIR, job_id)
+        if use_groq:
+            proc = subprocess.run(
+                [ffmpeg_bin, "-y", "-i", src_path, "-vn", "-ar", "16000", "-ac", "1", "-b:a", "64k", mp3_path],
+                capture_output=True,
+                text=True,
+                timeout=180,
+            )
+            if proc.returncode != 0 or not os.path.exists(mp3_path):
+                raise RuntimeError("FFmpeg 压缩音频失败，无法发送至云端识别")
+            data_fields = {
+                "model": "whisper-large-v3-turbo",
+                "response_format": "verbose_json",
+            }
+            if lang and lang != "auto":
+                data_fields["language"] = lang
+            with open(mp3_path, "rb") as audio_fh:
+                resp = requests.post(
+                    "https://api.groq.com/openai/v1/audio/transcriptions",
+                    headers={"Authorization": f"Bearer {effective_groq_key}"},
+                    files={"file": ("audio.mp3", audio_fh, "audio/mpeg")},
+                    data=data_fields,
+                    timeout=180,
+                )
+            if resp.status_code != 200:
+                raise RuntimeError(f"Groq ASR error ({resp.status_code}): {resp.text[:200]}")
+            payload = resp.json()
+            segments = payload.get("segments") or []
+            cues = [
+                {
+                    "start": float(seg.get("start") or 0),
+                    "end": float(seg.get("end") or (float(seg.get("start") or 0) + 1.0)),
+                    "text": clean_caption_text(seg.get("text") or ""),
+                }
+                for seg in segments
+                if clean_caption_text(seg.get("text") or "")
+            ]
+            if not cues and payload.get("text"):
+                cues = [{"start": 0.0, "end": 5.0, "text": clean_caption_text(payload["text"])}]
+            parsed = build_subtitle_outputs(cues)
+            vtt_text = parsed["vtt_text"]
+            engine_used = "groq"
+            engine_label = "Groq Whisper AI"
+        else:
+            proc = subprocess.run(
+                [ffmpeg_bin, "-y", "-i", src_path, "-vn", "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", wav_path],
+                capture_output=True,
+                text=True,
+                timeout=180,
+            )
+            if proc.returncode != 0 or not os.path.exists(wav_path):
+                raise RuntimeError("FFmpeg 转换 16kHz WAV 失败")
+            lang_arg = (lang or "auto").strip() or "auto"
+            w_proc = subprocess.run(
+                [
+                    backends["whisper_bin"],
+                    "-m",
+                    backends["whisper_model"],
+                    "-f",
+                    wav_path,
+                    "-l",
+                    lang_arg,
+                    "-ovtt",
+                    "-of",
+                    out_prefix,
+                    "-np",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=300,
+            )
+            if w_proc.returncode != 0 or not os.path.exists(vtt_out):
+                tail = (w_proc.stderr or "").strip().splitlines()[-1:] or ["whisper-cli failed"]
+                raise RuntimeError(tail[0])
+            with open(vtt_out, "r", encoding="utf-8", errors="replace") as fh:
+                vtt_text = fh.read()
+            parsed = parse_subtitle_payload(vtt_text, "vtt")
+            engine_used = "whisper-cli"
+            engine_label = backends["label"]
+
+        inline_url = store_inline_subtitle(parsed["vtt_text"] or vtt_text, "vtt")
+        return {
+            "success": True,
+            "title": title,
+            "engine": engine_used,
+            "engine_label": engine_label,
+            "track": {
+                "id": f"asr:{engine_used}",
+                "lang": lang or "auto",
+                "label": engine_label,
+                "kind": "auto",
+                "ext": "vtt",
+                "url": inline_url,
+            },
+            "content": parsed,
+        }
+    finally:
+        cleanup_download_candidates(DOWNLOADS_DIR, f"{job_id}_src")
+        for p in (src_path, wav_path, mp3_path, vtt_out):
+            if p:
+                remove_file(p)
+
+
 @app.get("/api/download-audio")
 def download_audio_mp3(url: str, background_tasks: BackgroundTasks):
     dl_dir = DOWNLOADS_DIR
@@ -1222,6 +1673,9 @@ def list_subtitles(request: URLRequest):
                 except Exception:
                     default_content = None
 
+            asr_info = detect_asr_backends()
+            parts_info = extract_multi_part_info(request.url, info_dict)
+
             return {
                 "success": True,
                 "title": title,
@@ -1231,14 +1685,22 @@ def list_subtitles(request: URLRequest):
                 "tracks": tracks,
                 "default_track_id": tracks[0]["id"] if tracks else None,
                 "content": default_content,
+                "parts": parts_info,
+                "asr_available": asr_info["available"],
+                "asr_engine": asr_info["engine"],
+                "asr_label": asr_info["label"],
             }
     except Exception as e:
+        asr_info = detect_asr_backends()
         return {
             "success": False,
             "error": str(e),
             "is_bilibili": is_bili,
             "has_cookies": has_cookies,
             "login_required": warn_logger.login_required,
+            "asr_available": asr_info["available"],
+            "asr_engine": asr_info["engine"],
+            "asr_label": asr_info["label"],
         }
 
 
@@ -1247,6 +1709,20 @@ def get_subtitle_content(request: SubtitleContentRequest):
     try:
         parsed = fetch_subtitle_text(request.url, request.ext)
         return {"success": True, **parsed}
+    except HTTPException:
+        raise
+    except Exception as e:
+        return {"success": False, "error": str(e)}
+
+
+@app.post("/api/subtitles/transcribe")
+def transcribe_subtitle_fallback(request: SubtitleTranscribeRequest):
+    try:
+        return transcribe_url_via_asr(
+            url=request.url,
+            lang=request.lang,
+            groq_api_key=request.groq_api_key,
+        )
     except HTTPException:
         raise
     except Exception as e:
@@ -1347,30 +1823,48 @@ async def get_progress(batch_id: str):
             
             yield f"data: {json.dumps(data)}\n\n"
             
-            if data['status'] in ['completed', 'error']:
+            if data['status'] in ['completed', 'error', 'cancelled']:
                 # Allow one last send then clean up
                 await asyncio.sleep(2)
-                if batch_id in progress_data:
-                    del progress_data[batch_id]
+                progress_data.pop(batch_id, None)
+                batch_cancel_events.pop(batch_id, None)
                 break
             await asyncio.sleep(0.5) # Update frequency
             
     return StreamingResponse(event_generator(), media_type="text/event-stream")
 
+
+@app.post("/api/batch-cancel/{batch_id}")
+def cancel_batch_job(batch_id: str):
+    cancel_ev = batch_cancel_events.get(batch_id)
+    entry = progress_data.get(batch_id)
+    if not cancel_ev or not entry:
+        return {"success": False, "error": "Batch task not found or already finished"}
+    cancel_ev.set()
+    entry["cancelled"] = True
+    if entry.get("status") in ("preparing", "downloading"):
+        entry["msg"] = "Cancelling batch task..."
+    return {"success": True, "batch_id": batch_id}
+
+
 @app.post("/api/batch-videos")
 async def start_batch_videos(background_tasks: BackgroundTasks, file: UploadFile = File(...)):
     content = await file.read()
-    urls = [line.strip() for line in content.decode('utf-8').splitlines() if line.strip()]
-    if not urls: return {"success": False, "error": "No URLs found"}
-    
+    urls = [line.strip() for line in content.decode('utf-8', errors='ignore').splitlines() if line.strip()]
+    if not urls:
+        return {"success": False, "error": "No URLs found"}
+
     batch_id = str(uuid.uuid4())
+    batch_cancel_events[batch_id] = threading.Event()
     progress_data[batch_id] = {
         "status": "preparing", "percent": 0, "speed": "0 KB/s", "eta": "--:--",
-        "current_item": 0, "total": len(urls), "msg": "Initializing...", "zip_url": None
+        "current_item": 0, "total": len(urls), "succeeded": 0, "failed": 0,
+        "failures": [], "cancelled": False, "msg": "Initializing...", "zip_url": None
     }
-    
+
     background_tasks.add_task(run_batch_video_download, batch_id, urls)
     return {"success": True, "batch_id": batch_id}
+
 
 def run_batch_video_download(batch_id: str, urls: list):
     dl_dir = DOWNLOADS_DIR
@@ -1378,22 +1872,25 @@ def run_batch_video_download(batch_id: str, urls: list):
     batch_dir = os.path.join(dl_dir, f"batch_{batch_id}")
     os.makedirs(batch_dir, exist_ok=True)
     zip_path = os.path.join(dl_dir, f"videos_{batch_id}.zip")
+    cancel_ev = batch_cancel_events.setdefault(batch_id, threading.Event())
+    failures: list[dict] = []
+    succeeded = 0
 
     def progress_hook(d):
+        if cancel_ev.is_set():
+            raise BatchCancelledError("Batch cancelled by user")
         if d['status'] == 'downloading':
-            # Current video percentage
             downloaded = d.get('downloaded_bytes', 0)
             total = d.get('total_bytes') or d.get('total_bytes_estimate')
             video_percent = (downloaded / total * 100) if total else 0
-            
-            # Overall batch percentage
-            current_idx = progress_data[batch_id]['current_item'] # 1-based
+
+            current_idx = progress_data[batch_id]['current_item']
             total_urls = len(urls)
             overall_percent = ((current_idx - 1) / total_urls * 100) + (video_percent / total_urls)
-            
-            # Helper to strip ANSI escape codes (those "mysterious numbers")
+
             def clean_str(s):
-                if not s: return ""
+                if not s:
+                    return ""
                 return re.compile(r'\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])').sub('', s).strip()
 
             progress_data[batch_id].update({
@@ -1413,12 +1910,19 @@ def run_batch_video_download(batch_id: str, urls: list):
 
     try:
         for index, url in enumerate(urls):
+            if cancel_ev.is_set():
+                break
             progress_data[batch_id]['current_item'] = index + 1
             progress_data[batch_id]['msg'] = f"Processing {index+1}/{len(urls)}..."
             try:
                 with yt_dlp.YoutubeDL(base_opts) as ydl:
                     ydl.download([url])
+                succeeded += 1
+            except BatchCancelledError:
+                break
             except BaseException as e:
+                if cancel_ev.is_set():
+                    break
                 if should_fallback_to_ffmpeg(url, e):
                     progress_data[batch_id]['msg'] = (
                         f"Downloading video {index+1}/{len(urls)} (compatibility mode)"
@@ -1433,70 +1937,118 @@ def run_batch_video_download(batch_id: str, urls: list):
                         )
                         with yt_dlp.YoutubeDL(fallback_opts) as ydl:
                             ydl.download([url])
-                    except BaseException:
-                        continue
+                        succeeded += 1
+                    except BatchCancelledError:
+                        break
+                    except BaseException as fb_err:
+                        failures.append({"index": index + 1, "url": url, "error": _clean_batch_error(fb_err)})
                 else:
-                    continue
-        
-        progress_data[batch_id]['status'] = 'zipping'
-        progress_data[batch_id]['msg'] = 'Packing files into ZIP...'
-        
-        with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED, compresslevel=1) as zipf:
-            for root, _, files in os.walk(batch_dir):
-                for f in files:
-                    if is_temp_download_file(f):
-                        continue
-                    zipf.write(os.path.join(root, f), f)
-        
+                    failures.append({"index": index + 1, "url": url, "error": _clean_batch_error(e)})
+
+            progress_data[batch_id].update({
+                "succeeded": succeeded,
+                "failed": len(failures),
+                "failures": failures,
+            })
+
+        if cancel_ev.is_set():
+            remove_dir(batch_dir)
+            remove_file(zip_path)
+            progress_data[batch_id].update({
+                "status": "cancelled",
+                "succeeded": succeeded,
+                "failed": len(failures),
+                "failures": failures,
+                "zip_url": None,
+                "msg": "Batch cancelled by user",
+            })
+            return
+
+        files_to_zip = []
+        for root, _, files in os.walk(batch_dir):
+            for f in files:
+                if not is_temp_download_file(f):
+                    files_to_zip.append((os.path.join(root, f), f))
+
+        if files_to_zip:
+            progress_data[batch_id]['status'] = 'zipping'
+            progress_data[batch_id]['msg'] = 'Packing files into ZIP...'
+            with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED, compresslevel=1) as zipf:
+                for full_p, arc_name in files_to_zip:
+                    zipf.write(full_p, arc_name)
+            zip_url = f"/api/batch-result/{batch_id}"
+        else:
+            zip_url = None
+
+        remove_dir(batch_dir)
         progress_data[batch_id].update({
             "status": "completed",
             "percent": 100,
-            "msg": "All tasks finished!",
-            "zip_url": f"/api/batch-result/{batch_id}"
+            "succeeded": succeeded,
+            "failed": len(failures),
+            "failures": failures,
+            "msg": "All tasks finished!" if not failures else f"Completed with {len(failures)} failed",
+            "zip_url": zip_url,
+        })
+    except Exception as e:
+        progress_data[batch_id].update({
+            "status": "error",
+            "succeeded": succeeded,
+            "failed": len(failures),
+            "failures": failures,
+            "msg": str(e),
         })
         remove_dir(batch_dir)
-    except Exception as e:
-        progress_data[batch_id].update({"status": "error", "msg": str(e)})
-        remove_dir(batch_dir)
+
 
 @app.get("/api/batch-result/{batch_id}")
 def get_batch_result(batch_id: str, background_tasks: BackgroundTasks):
     zip_path_v = os.path.join(DOWNLOADS_DIR, f"videos_{batch_id}.zip")
     zip_path_t = os.path.join(DOWNLOADS_DIR, f"thumbnails_{batch_id}.zip")
     zip_path = zip_path_v if os.path.exists(zip_path_v) else zip_path_t
-    
+
     if os.path.exists(zip_path):
         background_tasks.add_task(remove_file, zip_path)
         return FileResponse(zip_path, media_type="application/zip", filename="batch_download.zip")
     raise HTTPException(status_code=404, detail="File not found")
 
+
 @app.post("/api/batch-thumbnails")
 async def start_batch_thumbnails(background_tasks: BackgroundTasks, file: UploadFile = File(...)):
     content = await file.read()
-    urls = [line.strip() for line in content.decode('utf-8').splitlines() if line.strip()]
-    if not urls: return {"success": False, "error": "No URLs found"}
-    
+    urls = [line.strip() for line in content.decode('utf-8', errors='ignore').splitlines() if line.strip()]
+    if not urls:
+        return {"success": False, "error": "No URLs found"}
+
     batch_id = str(uuid.uuid4())
+    batch_cancel_events[batch_id] = threading.Event()
     progress_data[batch_id] = {
         "status": "preparing", "percent": 0, "speed": "N/A", "eta": "--:--",
-        "current_item": 0, "total": len(urls), "msg": "Initializing...", "zip_url": None
+        "current_item": 0, "total": len(urls), "succeeded": 0, "failed": 0,
+        "failures": [], "cancelled": False, "msg": "Initializing...", "zip_url": None
     }
-    
+
     background_tasks.add_task(run_batch_thumbnail_download, batch_id, urls)
     return {"success": True, "batch_id": batch_id}
+
 
 def run_batch_thumbnail_download(batch_id: str, urls: list):
     dl_dir = DOWNLOADS_DIR
     os.makedirs(dl_dir, exist_ok=True)
     zip_path = os.path.join(dl_dir, f"thumbnails_{batch_id}.zip")
+    cancel_ev = batch_cancel_events.setdefault(batch_id, threading.Event())
     total_urls = len(urls)
-    
+    failures: list[dict] = []
+    succeeded = 0
+
     try:
         ydl_opts = {'quiet': True, 'extract_flat': False}
         ydl_opts.update(get_ytdlp_cookie_opts())
         with zipfile.ZipFile(zip_path, 'w') as zipf:
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                 for index, url in enumerate(urls):
+                    if cancel_ev.is_set():
+                        break
                     current_idx = index + 1
                     progress_data[batch_id].update({
                         "status": "downloading",
@@ -1507,23 +2059,64 @@ def run_batch_thumbnail_download(batch_id: str, urls: list):
                     try:
                         info = ydl.extract_info(url, download=False)
                         thumb_url = pick_best_thumbnail_url(info, url)
-                        if thumb_url:
+                        if not thumb_url:
+                            failures.append({"index": current_idx, "url": url, "error": "No thumbnail URL found"})
+                        else:
                             resp = requests.get(thumb_url, timeout=10)
-                            if resp.status_code == 200:
+                            if resp.status_code == 200 and resp.content:
                                 ext = thumb_url.split('.')[-1]
-                                if len(ext) > 4 or '?' in ext: ext = 'jpg'
-                                safe_title = "".join(x for x in info.get('title', 'thumb') if x.isalnum() or x in " -_")
+                                if len(ext) > 4 or '?' in ext:
+                                    ext = 'jpg'
+                                safe_title = "".join(x for x in (info.get('title') or 'thumb') if x.isalnum() or x in " -_") or 'thumb'
                                 zipf.writestr(f"{safe_title}_{index}.{ext}", resp.content)
-                    except: continue
-        
+                                succeeded += 1
+                            else:
+                                failures.append({"index": current_idx, "url": url, "error": f"HTTP {resp.status_code}"})
+                    except Exception as e:
+                        failures.append({"index": current_idx, "url": url, "error": _clean_batch_error(e)})
+
+                    progress_data[batch_id].update({
+                        "succeeded": succeeded,
+                        "failed": len(failures),
+                        "failures": failures,
+                    })
+
+        if cancel_ev.is_set():
+            remove_file(zip_path)
+            progress_data[batch_id].update({
+                "status": "cancelled",
+                "succeeded": succeeded,
+                "failed": len(failures),
+                "failures": failures,
+                "zip_url": None,
+                "msg": "Batch cancelled by user",
+            })
+            return
+
+        if succeeded == 0:
+            remove_file(zip_path)
+            zip_url = None
+        else:
+            zip_url = f"/api/batch-result/{batch_id}"
+
         progress_data[batch_id].update({
             "status": "completed",
             "percent": 100,
-            "msg": "All thumbnails finished!",
-            "zip_url": f"/api/batch-result/{batch_id}"
+            "succeeded": succeeded,
+            "failed": len(failures),
+            "failures": failures,
+            "msg": "All thumbnails finished!" if not failures else f"Completed with {len(failures)} failed",
+            "zip_url": zip_url,
         })
     except Exception as e:
-        progress_data[batch_id].update({"status": "error", "msg": str(e)})
+        remove_file(zip_path)
+        progress_data[batch_id].update({
+            "status": "error",
+            "succeeded": succeeded,
+            "failed": len(failures),
+            "failures": failures,
+            "msg": str(e),
+        })
 
 
 # ==============================================================================

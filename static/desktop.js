@@ -1396,9 +1396,22 @@
 
         const statusText = $('cookiesStatusText');
         if (statusText) {
-            statusText.textContent = configured
-                ? t('cookiesStatusActive', { domains: domains.join(', ') || 'active' })
-                : t('cookiesStatusNone');
+            if (configured && domains.length) {
+                const biliLoggedIn = state.cookies && typeof state.cookies.bilibili_logged_in === 'boolean'
+                    ? state.cookies.bilibili_logged_in
+                    : null;
+                const labeled = domains.map((d) => {
+                    if ((d === 'bilibili.com' || d.endsWith('.bilibili.com')) && biliLoggedIn !== null) {
+                        return `${d} (${biliLoggedIn ? 'SESSDATA' : 'guest'})`;
+                    }
+                    return d;
+                });
+                statusText.textContent = t('cookiesStatusActive', { domains: labeled.join(', ') });
+            } else if (configured) {
+                statusText.textContent = t('cookiesUploadOk');
+            } else {
+                statusText.textContent = t('cookiesStatusNone');
+            }
         }
 
         const delBtn = $('cookiesDeleteBtn');
@@ -1408,7 +1421,11 @@
     async function refreshCookiesStatus() {
         try {
             const data = await apiJson('/api/cookies/status');
-            state.cookies = { configured: Boolean(data.configured), domains: data.domains || [] };
+            state.cookies = {
+                configured: Boolean(data.configured),
+                domains: data.domains || [],
+                bilibili_logged_in: data.bilibili_logged_in,
+            };
             renderCookiesUI();
         } catch (_) {}
     }
@@ -1425,7 +1442,11 @@
         fd.append('file', file);
         try {
             const data = await apiJson('/api/cookies/upload', { method: 'POST', body: fd });
-            state.cookies = { configured: true, domains: data.domains || [] };
+            state.cookies = {
+                configured: true,
+                domains: data.domains || [],
+                bilibili_logged_in: data.bilibili_logged_in,
+            };
             renderCookiesUI();
             showInlineAlert(alertEl, t('cookiesUploadOk'), 'success');
         } catch (err) {
