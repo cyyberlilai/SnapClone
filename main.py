@@ -3,7 +3,10 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel
 import yt_dlp
+import html
+import ipaddress
 import os
+import subprocess
 import sys
 import io
 import uuid
@@ -11,7 +14,7 @@ import json
 import asyncio
 import base64
 import secrets
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 import requests
 import zipfile
 import shutil
@@ -573,6 +576,385 @@ def extract_media_info(request: URLRequest):
             }
     except Exception as e:
         return {"success": False, "error": str(e)}
+
+def build_audio_ydl_opts(
+    *,
+    outtmpl: str,
+    force_ffmpeg: bool = False,
+) -> dict:
+    opts = build_video_ydl_opts(download=True, outtmpl=outtmpl, force_ffmpeg=force_ffmpeg)
+    opts.pop("merge_output_format", None)
+    opts["format"] = "bestaudio/best"
+    opts["postprocessors"] = [
+        {
+            "key": "FFmpegExtractAudio",
+            "preferredcodec": "mp3",
+            "preferredquality": "192",
+        }
+    ]
+    return opts
+
+
+def is_safe_subtitle_url(url: str) -> bool:
+    try:
+        parsed = urlparse(url)
+    except Exception:
+        return False
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        return False
+    host = parsed.hostname.lower()
+    if host in ("localhost", "127.0.0.1", "::1"):
+        return False
+    try:
+        ip = ipaddress.ip_address(host)
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved:
+            return False
+    except ValueError:
+        pass
+    return True
+
+
+def format_srt_timestamp(seconds: float) -> str:
+    ms_total = max(0, int(round(seconds * 1000)))
+    hrs, rem = divmod(ms_total, 3600000)
+    mins, rem = divmod(rem, 60000)
+    secs, ms = divmod(rem, 1000)
+    return f"{hrs:02d}:{mins:02d}:{secs:02d},{ms:03d}"
+
+
+def clean_caption_text(text: str) -> str:
+    cleaned = re.sub(r"<[^>]+>", "", text or "")
+    cleaned = html.unescape(cleaned)
+    lines = [re.sub(r"\s+", " ", ln).strip() for ln in cleaned.splitlines()]
+    return "\n".join(ln for ln in lines if ln).strip()
+
+
+def parse_timestamp_to_seconds(ts: str) -> float:
+    ts = ts.strip().replace(",", ".")
+    parts = ts.split(":")
+    try:
+        if len(parts) == 3:
+            return int(parts[0]) * 3600 + int(parts[1]) * 60 + float(parts[2])
+        if len(parts) == 2:
+            return int(parts[0]) * 60 + float(parts[1])
+        return float(ts)
+    except ValueError:
+        return 0.0
+
+
+def build_subtitle_outputs(cues: list[dict]) -> dict:
+    srt_lines = []
+    plain_lines = []
+    prev_line = ""
+    for idx, cue in enumerate(cues, start=1):
+        text = cue["text"].strip()
+        if not text:
+            continue
+        start_str = format_srt_timestamp(cue["start"])
+        end_str = format_srt_timestamp(max(cue["end"], cue["start"] + 0.1))
+        srt_lines.append(f"{idx}\n{start_str} --> {end_str}\n{text}\n")
+        for sub_line in text.splitlines():
+            line = sub_line.strip()
+            if line and line != prev_line:
+                plain_lines.append(line)
+                prev_line = line
+
+    return {
+        "cues": [
+            {
+                "start": format_srt_timestamp(c["start"]),
+                "end": format_srt_timestamp(max(c["end"], c["start"] + 0.1)),
+                "text": c["text"],
+            }
+            for c in cues
+            if c.get("text")
+        ],
+        "plain_text": "\n".join(plain_lines),
+        "srt_text": "\n".join(srt_lines),
+    }
+
+
+def parse_subtitle_payload(raw_text: str, ext: str = "vtt") -> dict:
+    ext = (ext or "vtt").lower().lstrip(".")
+    stripped = (raw_text or "").lstrip("\ufeff").strip()
+    cues: list[dict] = []
+
+    if ext in ("json3", "bcc", "json") or stripped.startswith("{"):
+        try:
+            data = json.loads(stripped)
+            if isinstance(data, dict) and isinstance(data.get("body"), list):
+                for item in data["body"]:
+                    text = clean_caption_text(item.get("content", ""))
+                    if text:
+                        cues.append({
+                            "start": float(item.get("from", 0)),
+                            "end": float(item.get("to", 0)),
+                            "text": text,
+                        })
+                return build_subtitle_outputs(cues)
+
+            if isinstance(data, dict) and isinstance(data.get("events"), list):
+                for ev in data["events"]:
+                    segs = ev.get("segs") or []
+                    text = clean_caption_text("".join(s.get("utf8", "") for s in segs))
+                    if not text:
+                        continue
+                    start_s = (ev.get("tStartMs") or 0) / 1000.0
+                    dur_s = (ev.get("dDurationMs") or 2000) / 1000.0
+                    cues.append({"start": start_s, "end": start_s + dur_s, "text": text})
+                return build_subtitle_outputs(cues)
+        except Exception:
+            pass
+
+    time_re = re.compile(
+        r"(\d{1,2}:)?\d{2}:\d{2}[.,]\d{1,3}\s*-->\s*(\d{1,2}:)?\d{2}:\d{2}[.,]\d{1,3}"
+    )
+    blocks = re.split(r"\r?\n\r?\n+", stripped)
+    for block in blocks:
+        lines = [ln.strip() for ln in block.splitlines() if ln.strip()]
+        if not lines:
+            continue
+        if lines[0].startswith(("WEBVTT", "NOTE", "STYLE", "REGION", "Kind:", "Language:")):
+            continue
+        time_idx = next((i for i, ln in enumerate(lines) if time_re.search(ln)), None)
+        if time_idx is None:
+            continue
+        time_line = lines[time_idx]
+        left, _, right = time_line.partition("-->")
+        right_ts = right.strip().split(" ")[0]
+        start_s = parse_timestamp_to_seconds(left)
+        end_s = parse_timestamp_to_seconds(right_ts)
+        body = clean_caption_text("\n".join(lines[time_idx + 1:]))
+        if body:
+            cues.append({"start": start_s, "end": end_s, "text": body})
+
+    if not cues and stripped:
+        xml_texts = re.findall(r"<(?:p|text|d)[^>]*>(.*?)</(?:p|text|d)>", stripped, flags=re.S)
+        if xml_texts:
+            for idx, raw_chunk in enumerate(xml_texts):
+                txt = clean_caption_text(raw_chunk)
+                if txt:
+                    cues.append({"start": float(idx * 3), "end": float(idx * 3 + 3), "text": txt})
+
+    return build_subtitle_outputs(cues)
+
+
+def fetch_subtitle_text(track_url: str, ext: str) -> dict:
+    if not is_safe_subtitle_url(track_url):
+        raise HTTPException(status_code=400, detail="Invalid subtitle URL")
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36",
+    }
+    if "bilibili.com" in track_url or "hdslb.com" in track_url:
+        headers["Referer"] = "https://www.bilibili.com/"
+    resp = requests.get(track_url, headers=headers, cookies=get_requests_cookies(), timeout=20)
+    resp.raise_for_status()
+    resp.encoding = resp.encoding or "utf-8"
+    return parse_subtitle_payload(resp.text, ext)
+
+
+def pick_preferred_subtitle_format(entries: list[dict]) -> Optional[dict]:
+    if not entries:
+        return None
+    priority = ("srt", "vtt", "json3", "bcc", "json", "ttml", "srv3", "srv2", "srv1")
+    for fmt in priority:
+        for item in entries:
+            if (item.get("ext") or "").lower() == fmt and item.get("url"):
+                return item
+    for item in entries:
+        if item.get("url"):
+            return item
+    return None
+
+
+def subtitle_lang_sort_key(track: dict) -> tuple:
+    lang = (track.get("lang") or "").lower()
+    is_auto = 1 if track.get("kind") == "auto" else 0
+    if lang in ("zh-hans", "zh-cn", "zh", "zh-sg"):
+        pref = 0
+    elif lang.startswith("zh"):
+        pref = 1
+    elif lang in ("en", "en-us", "en-gb"):
+        pref = 2
+    elif lang.startswith("en"):
+        pref = 3
+    else:
+        pref = 4
+    return (is_auto, pref, lang)
+
+
+class SubtitleContentRequest(BaseModel):
+    url: str
+    ext: str = "vtt"
+
+
+@app.get("/api/download-audio")
+def download_audio_mp3(url: str, background_tasks: BackgroundTasks):
+    dl_dir = DOWNLOADS_DIR
+    os.makedirs(dl_dir, exist_ok=True)
+    file_id = str(uuid.uuid4())
+    outtmpl = os.path.join(dl_dir, f"{file_id}.%(ext)s")
+
+    def do_download(force_ffmpeg: bool = False):
+        ydl_opts = build_audio_ydl_opts(outtmpl=outtmpl, force_ffmpeg=force_ffmpeg)
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(url, download=True)
+            mp3_candidate = os.path.join(dl_dir, f"{file_id}.mp3")
+            filename = mp3_candidate if os.path.exists(mp3_candidate) else find_downloaded_media_file(dl_dir, file_id, info)
+            if not filename or not os.path.exists(filename):
+                raise FileNotFoundError("Extracted audio file not found")
+
+            title = info.get("title") or info.get("id") or "audio"
+            final_ext = os.path.splitext(filename)[1].lower() or ".mp3"
+            download_name = build_download_name(title, final_ext)
+            encoded_title = quote(download_name.encode("utf-8"))
+            media_type = "audio/mpeg" if final_ext == ".mp3" else guess_media_type(filename)
+
+            background_tasks.add_task(remove_file, filename)
+            return FileResponse(
+                path=filename,
+                media_type=media_type,
+                headers={"Content-Disposition": f"attachment; filename*=UTF-8''{encoded_title}"},
+            )
+
+    try:
+        return do_download()
+    except BaseException as e:
+        if should_fallback_to_ffmpeg(url, e):
+            cleanup_download_candidates(dl_dir, file_id)
+            try:
+                return do_download(force_ffmpeg=True)
+            except BaseException as fallback_error:
+                raise HTTPException(status_code=400, detail=str(fallback_error))
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/convert-mp3")
+async def convert_video_to_mp3(background_tasks: BackgroundTasks, file: UploadFile = File(...)):
+    ffmpeg_bin = FFMPEG_BIN or shutil.which("ffmpeg")
+    if not ffmpeg_bin:
+        raise HTTPException(status_code=500, detail="FFmpeg 未就绪，无法转换本地视频")
+
+    dl_dir = DOWNLOADS_DIR
+    os.makedirs(dl_dir, exist_ok=True)
+    file_id = str(uuid.uuid4())
+    orig_name = os.path.basename(file.filename or "video.mp4")
+    stem, ext = os.path.splitext(orig_name)
+    safe_ext = ext if ext and len(ext) <= 10 else ".mp4"
+    in_path = os.path.join(dl_dir, f"{file_id}_in{safe_ext}")
+    out_path = os.path.join(dl_dir, f"{file_id}.mp3")
+
+    try:
+        with open(in_path, "wb") as out_fh:
+            while chunk := await file.read(1024 * 1024):
+                out_fh.write(chunk)
+
+        proc = subprocess.run(
+            [ffmpeg_bin, "-y", "-i", in_path, "-vn", "-acodec", "libmp3lame", "-q:a", "2", out_path],
+            capture_output=True,
+            text=True,
+            timeout=600,
+        )
+        if proc.returncode != 0 or not os.path.exists(out_path):
+            err_tail = (proc.stderr or "").strip().splitlines()[-1:] or ["FFmpeg conversion failed"]
+            raise HTTPException(status_code=400, detail=err_tail[0])
+
+        download_name = build_download_name(stem or "audio", ".mp3")
+        encoded_title = quote(download_name.encode("utf-8"))
+        background_tasks.add_task(remove_file, out_path)
+        return FileResponse(
+            path=out_path,
+            media_type="audio/mpeg",
+            headers={"Content-Disposition": f"attachment; filename*=UTF-8''{encoded_title}"},
+        )
+    finally:
+        remove_file(in_path)
+
+
+@app.post("/api/subtitles")
+def list_subtitles(request: URLRequest):
+    ydl_opts = build_video_ydl_opts(download=False)
+    ydl_opts["writesubtitles"] = True
+    ydl_opts["writeautomaticsub"] = True
+    is_bili = is_bilibili_url(request.url)
+    has_cookies = os.path.isfile(COOKIE_FILE) and os.path.getsize(COOKIE_FILE) > 0
+
+    try:
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            info_dict = ydl.extract_info(request.url, download=False)
+            title = info_dict.get("title") or "subtitles"
+            tracks = []
+
+            for kind, source_key in (("manual", "subtitles"), ("auto", "automatic_captions")):
+                sub_map = info_dict.get(source_key) or {}
+                for lang, entries in sub_map.items():
+                    if not lang or lang.lower() == "live_chat" or not isinstance(entries, list):
+                        continue
+                    chosen = pick_preferred_subtitle_format(entries)
+                    if not chosen:
+                        continue
+                    lang_name = chosen.get("name") or lang
+                    suffix = "CC" if kind == "manual" else "Auto"
+                    tracks.append({
+                        "id": f"{kind}:{lang}",
+                        "lang": lang,
+                        "label": f"{lang_name} ({suffix})",
+                        "kind": kind,
+                        "ext": (chosen.get("ext") or "vtt").lower(),
+                        "url": chosen.get("url"),
+                    })
+
+            tracks.sort(key=subtitle_lang_sort_key)
+            default_content = None
+            if tracks:
+                try:
+                    default_content = fetch_subtitle_text(tracks[0]["url"], tracks[0]["ext"])
+                except Exception:
+                    default_content = None
+
+            return {
+                "success": True,
+                "title": title,
+                "is_bilibili": is_bili,
+                "has_cookies": has_cookies,
+                "tracks": tracks,
+                "default_track_id": tracks[0]["id"] if tracks else None,
+                "content": default_content,
+            }
+    except Exception as e:
+        return {
+            "success": False,
+            "error": str(e),
+            "is_bilibili": is_bili,
+            "has_cookies": has_cookies,
+        }
+
+
+@app.post("/api/subtitles/content")
+def get_subtitle_content(request: SubtitleContentRequest):
+    try:
+        parsed = fetch_subtitle_text(request.url, request.ext)
+        return {"success": True, **parsed}
+    except HTTPException:
+        raise
+    except Exception as e:
+        return {"success": False, "error": str(e)}
+
+
+@app.get("/api/subtitles/download")
+def download_subtitle_file(url: str, ext: str = "vtt", title: str = "subtitles", fmt: str = "srt"):
+    parsed = fetch_subtitle_text(url, ext)
+    use_txt = fmt.lower() == "txt"
+    content = parsed["plain_text"] if use_txt else parsed["srt_text"]
+    file_ext = ".txt" if use_txt else ".srt"
+    download_name = build_download_name(title, file_ext)
+    encoded_title = quote(download_name.encode("utf-8"))
+    return Response(
+        content=content.encode("utf-8"),
+        media_type="text/plain; charset=utf-8",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{encoded_title}"},
+    )
+
 
 def remove_file(path: str):
     try:
