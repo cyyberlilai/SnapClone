@@ -9,6 +9,7 @@ import os
 import subprocess
 import sys
 import io
+import glob
 import uuid
 import json
 import asyncio
@@ -233,6 +234,34 @@ def cleanup_download_candidates(dl_dir: str, file_id: str):
         pass
 
 
+def detect_js_runtimes() -> dict:
+    """Locate available JS runtimes (deno, bun, node) for yt-dlp YouTube n-challenges."""
+    runtimes = {}
+    deno = shutil.which("deno") or next(
+        (p for p in (os.path.expanduser("~/.deno/bin/deno"), "/opt/homebrew/bin/deno", "/usr/local/bin/deno") if os.path.isfile(p)),
+        None,
+    )
+    if deno:
+        runtimes["deno"] = {"path": deno}
+
+    bun = shutil.which("bun") or next(
+        (p for p in (os.path.expanduser("~/.bun/bin/bun"), "/opt/homebrew/bin/bun", "/usr/local/bin/bun") if os.path.isfile(p)),
+        None,
+    )
+    if bun:
+        runtimes["bun"] = {"path": bun}
+
+    nvm_nodes = sorted(glob.glob(os.path.expanduser("~/.nvm/versions/node/*/bin/node")), reverse=True)
+    node = shutil.which("node") or next(
+        (p for p in (*nvm_nodes, "/opt/homebrew/bin/node", "/usr/local/bin/node", "/usr/bin/node") if os.path.isfile(p)),
+        None,
+    )
+    if node:
+        runtimes["node"] = {"path": node}
+
+    return runtimes
+
+
 def build_video_ydl_opts(
     *,
     download: bool,
@@ -240,6 +269,7 @@ def build_video_ydl_opts(
     progress_hooks: Optional[list] = None,
     restrict_filenames: bool = False,
     force_ffmpeg: bool = False,
+    chunk_http: bool = False,
 ) -> dict:
     opts = {
         "quiet": True,
@@ -260,14 +290,20 @@ def build_video_ydl_opts(
     if FFMPEG_BIN:
         opts["ffmpeg_location"] = FFMPEG_BIN
 
-    # YouTube may need a JS runtime for signature/n challenges. Prefer bun when deno is absent.
-    if not shutil.which("deno") and shutil.which("bun"):
-        opts["js_runtimes"] = {"bun": {}}
+    # YouTube requires a JS runtime (deno/bun/node) + EJS solver for signature/n challenges.
+    js_runtimes = detect_js_runtimes()
+    if js_runtimes:
+        opts["js_runtimes"] = js_runtimes
+        opts["remote_components"] = ["ejs:github"]
 
     if force_ffmpeg:
         # Bilibili CDNs may reject FFmpeg requests without a Range header (403/567).
         opts["external_downloader"] = {"http": "ffmpeg"}
         opts["http_headers"] = {"Range": "bytes=0-"}
+    elif chunk_http:
+        # Chunked native HTTP download sends proper Range requests with Referer/cookies
+        # and avoids FFmpeg HTTP seeking errors (e.g. exit code 8 / 403) on Bilibili CDNs.
+        opts["http_chunk_size"] = 4 * 1024 * 1024
 
     if download:
         if not outtmpl:
@@ -643,8 +679,14 @@ def build_audio_ydl_opts(
     *,
     outtmpl: str,
     force_ffmpeg: bool = False,
+    chunk_http: bool = False,
 ) -> dict:
-    opts = build_video_ydl_opts(download=True, outtmpl=outtmpl, force_ffmpeg=force_ffmpeg)
+    opts = build_video_ydl_opts(
+        download=True,
+        outtmpl=outtmpl,
+        force_ffmpeg=force_ffmpeg,
+        chunk_http=chunk_http,
+    )
     opts.pop("merge_output_format", None)
     opts["format"] = "bestaudio/best"
     opts["postprocessors"] = [
@@ -857,8 +899,12 @@ def download_audio_mp3(url: str, background_tasks: BackgroundTasks):
     file_id = str(uuid.uuid4())
     outtmpl = os.path.join(dl_dir, f"{file_id}.%(ext)s")
 
-    def do_download(force_ffmpeg: bool = False):
-        ydl_opts = build_audio_ydl_opts(outtmpl=outtmpl, force_ffmpeg=force_ffmpeg)
+    def do_download(force_ffmpeg: bool = False, chunk_http: bool = False):
+        ydl_opts = build_audio_ydl_opts(
+            outtmpl=outtmpl,
+            force_ffmpeg=force_ffmpeg,
+            chunk_http=chunk_http,
+        )
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(url, download=True)
             mp3_candidate = os.path.join(dl_dir, f"{file_id}.mp3")
@@ -880,14 +926,17 @@ def download_audio_mp3(url: str, background_tasks: BackgroundTasks):
             )
 
     try:
-        return do_download()
+        return do_download(chunk_http=is_bilibili_url(url))
     except BaseException as e:
         if should_fallback_to_ffmpeg(url, e):
             cleanup_download_candidates(dl_dir, file_id)
             try:
                 return do_download(force_ffmpeg=True)
             except BaseException as fallback_error:
-                raise HTTPException(status_code=400, detail=str(fallback_error))
+                err_msg = str(fallback_error)
+                if "exited with code 8" in err_msg and is_bilibili_url(url):
+                    err_msg = f"B 站 CDN 拒绝访问 (HTTP 403 / {err_msg})，可尝试导入有效 cookies.txt 或稍后重试"
+                raise HTTPException(status_code=400, detail=err_msg)
         raise HTTPException(status_code=400, detail=str(e))
 
 
