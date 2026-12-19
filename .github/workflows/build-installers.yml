@@ -37,6 +37,12 @@ jobs:
       - name: Build Windows binary with PyInstaller
         run: python packaging/build.py --ffmpeg packaging/bin/ffmpeg.exe
 
+      - name: Verify bundled desktop assets
+        shell: pwsh
+        run: |
+          if (!(Test-Path "dist/SnapClone/SnapClone.exe")) { throw "Missing SnapClone.exe" }
+          if (!(Test-Path "dist/SnapClone/_internal/static/desktop.html")) { throw "Missing static/desktop.html in bundle" }
+
       - name: Build Windows 11 EXE Installer (Inno Setup)
         run: |
           choco install innosetup -y --no-progress
@@ -72,9 +78,16 @@ jobs:
           unzip -o ffmpeg.zip -d packaging/bin
           chmod +x packaging/bin/ffmpeg
           rm -f ffmpeg.zip
+          lipo -archs packaging/bin/ffmpeg | grep -q arm64
 
       - name: Build Apple Silicon .app & .dmg
         run: python packaging/build.py --target-arch arm64 --ffmpeg packaging/bin/ffmpeg
+
+      - name: Verify Apple Silicon bundle
+        run: |
+          lipo -archs dist/SnapClone.app/Contents/MacOS/SnapClone | grep -q arm64
+          test -f dist/SnapClone.app/Contents/Resources/static/desktop.html
+          test -f dist/SnapClone-macOS-AppleSilicon.dmg
 
       - name: Upload Apple Silicon DMG
         uses: actions/upload-artifact@v4
@@ -106,9 +119,16 @@ jobs:
           unzip -o ffmpeg.zip -d packaging/bin
           chmod +x packaging/bin/ffmpeg
           rm -f ffmpeg.zip
+          lipo -archs packaging/bin/ffmpeg | grep -q x86_64
 
       - name: Build Intel .app & .dmg
         run: python packaging/build.py --target-arch x86_64 --ffmpeg packaging/bin/ffmpeg
+
+      - name: Verify Intel bundle
+        run: |
+          lipo -archs dist/SnapClone.app/Contents/MacOS/SnapClone | grep -q x86_64
+          test -f dist/SnapClone.app/Contents/Resources/static/desktop.html
+          test -f dist/SnapClone-macOS-Intel.dmg
 
       - name: Upload Intel DMG
         uses: actions/upload-artifact@v4
