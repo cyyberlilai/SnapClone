@@ -31,6 +31,29 @@ document.addEventListener('DOMContentLoaded', () => {
     let selectedCookiesFile = null;
     let cookiesHelpOpen = false;
 
+    const subTrackSelect = document.getElementById('subTrackSelect');
+    const mp3Card = document.getElementById('mp3Card');
+    const mp3ToggleBtn = document.getElementById('mp3ToggleBtn');
+    const mp3Body = document.getElementById('mp3Body');
+    const mp3ToggleLabel = document.getElementById('mp3ToggleLabel');
+    const mp3Dropzone = document.getElementById('mp3Dropzone');
+    const mp3FileInput = document.getElementById('mp3FileInput');
+    const mp3FileName = document.getElementById('mp3FileName');
+    const mp3ConvertBtn = document.getElementById('mp3ConvertBtn');
+    const mp3UrlInput = document.getElementById('mp3UrlInput');
+    const mp3UrlExtractBtn = document.getElementById('mp3UrlExtractBtn');
+    const mp3StatusMsg = document.getElementById('mp3StatusMsg');
+    const mp3ErrorEl = document.getElementById('mp3Error');
+
+    let currentExtractedUrl = '';
+    let currentMediaTitle = 'video';
+    let subtitleTracks = [];
+    let subtitleContent = { cues: [], plain_text: '', srt_text: '' };
+    let subtitleMode = 'text';
+    let pendingToolAction = '';
+    let mp3Expanded = false;
+    let selectedMp3File = null;
+
     function applyTheme(theme) {
         if (theme === 'dark') {
             document.documentElement.classList.add('dark-mode');
@@ -50,6 +73,16 @@ document.addEventListener('DOMContentLoaded', () => {
         renderCookiesStatus(cookiesState);
         if (typeof setCookiesExpanded === 'function') {
             setCookiesExpanded(cookiesExpanded);
+        }
+        if (typeof setMp3Expanded === 'function') {
+            setMp3Expanded(mp3Expanded);
+        }
+        if (typeof refreshSubtitleLanguageLabels === 'function') {
+            refreshSubtitleLanguageLabels();
+        }
+        const mp3NameEl = document.getElementById('mp3FileName');
+        if (mp3NameEl && typeof selectedMp3File !== 'undefined' && !selectedMp3File) {
+            mp3NameEl.textContent = window.t('noFileChosen');
         }
         if (lang === 'zh') {
             langBoxPrimary.textContent = '中';
@@ -114,6 +147,16 @@ document.addEventListener('DOMContentLoaded', () => {
     const mediaTitle = document.getElementById('mediaTitle');
     const dlVideoBtn = document.getElementById('dlVideoBtn');
     const dlThumbnailBtn = document.getElementById('dlThumbnailBtn');
+    const dlAudioBtn = document.getElementById('dlAudioBtn');
+    const extractSubBtn = document.getElementById('extractSubBtn');
+    const subtitlePanel = document.getElementById('subtitlePanel');
+    const subModeTextBtn = document.getElementById('subModeTextBtn');
+    const subModeTimelineBtn = document.getElementById('subModeTimelineBtn');
+    const subCopyBtn = document.getElementById('subCopyBtn');
+    const subDlTxtBtn = document.getElementById('subDlTxtBtn');
+    const subDlSrtBtn = document.getElementById('subDlSrtBtn');
+    const subHintBanner = document.getElementById('subHintBanner');
+    const subPreviewBox = document.getElementById('subPreviewBox');
 
     urlInput.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
@@ -140,6 +183,8 @@ document.addEventListener('DOMContentLoaded', () => {
             const data = await resp.json();
 
             if (data.success) {
+                currentExtractedUrl = data.original_url || url;
+                currentMediaTitle = data.title || 'video';
                 mediaTitle.textContent = data.title;
                 if (data.thumbnail) {
                     const proxiedThumb = `/api/proxy-image?url=${encodeURIComponent(data.thumbnail)}`;
@@ -155,8 +200,24 @@ document.addEventListener('DOMContentLoaded', () => {
                 
                 thumbnail.onerror = () => thumbnail.style.display = 'none';
                 
-                dlVideoBtn.href = `/api/download?url=${encodeURIComponent(data.original_url)}`;
+                dlVideoBtn.href = `/api/download?url=${encodeURIComponent(currentExtractedUrl)}`;
+                if (dlAudioBtn) {
+                    dlAudioBtn.href = `/api/download-audio?url=${encodeURIComponent(currentExtractedUrl)}`;
+                }
+                if (subtitlePanel) subtitlePanel.classList.add('hidden');
+                if (subHintBanner) {
+                    subHintBanner.classList.add('hidden');
+                    subHintBanner.textContent = '';
+                }
                 resultDiv.classList.remove('hidden');
+
+                const actionToRun = pendingToolAction;
+                pendingToolAction = '';
+                if (actionToRun === 'subtitles' && typeof fetchAndRenderSubtitles === 'function') {
+                    await fetchAndRenderSubtitles();
+                } else if (actionToRun === 'youtube-mp3' && dlAudioBtn) {
+                    window.location.href = dlAudioBtn.href;
+                }
             } else {
                 showError(window.t('errParseFail') + (data.error || window.t('errUnknown')));
             }
@@ -539,6 +600,383 @@ document.addEventListener('DOMContentLoaded', () => {
         extInstallToggleBtn.addEventListener('click', () => {
             const isOpen = extInstallSteps.classList.toggle('hidden');
             extInstallToggleBtn.setAttribute('aria-expanded', String(!isOpen));
+        });
+    }
+
+    // --- 6. SUBTITLE / TRANSCRIPT VIEWER ---
+    function escapeHtml(text) {
+        return String(text || '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function formatCueTimestamp(sec) {
+        const total = Math.max(0, Math.floor(Number(sec) || 0));
+        const h = Math.floor(total / 3600);
+        const m = Math.floor((total % 3600) / 60);
+        const s = total % 60;
+        const mm = String(m).padStart(2, '0');
+        const ss = String(s).padStart(2, '0');
+        return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+    }
+
+    function updateSubtitleDownloadLinks() {
+        if (!subTrackSelect) return;
+        const selectedOpt = subTrackSelect.options[subTrackSelect.selectedIndex];
+        const trackUrl = selectedOpt ? selectedOpt.value : '';
+        const trackExt = selectedOpt ? (selectedOpt.dataset.ext || 'vtt') : 'vtt';
+        if (subDlTxtBtn) {
+            subDlTxtBtn.href = trackUrl
+                ? `/api/subtitles/download?url=${encodeURIComponent(trackUrl)}&ext=${encodeURIComponent(trackExt)}&title=${encodeURIComponent(currentMediaTitle)}&fmt=txt`
+                : '#';
+            subDlTxtBtn.classList.toggle('hidden', !trackUrl);
+        }
+        if (subDlSrtBtn) {
+            subDlSrtBtn.href = trackUrl
+                ? `/api/subtitles/download?url=${encodeURIComponent(trackUrl)}&ext=${encodeURIComponent(trackExt)}&title=${encodeURIComponent(currentMediaTitle)}&fmt=srt`
+                : '#';
+            subDlSrtBtn.classList.toggle('hidden', !trackUrl);
+        }
+    }
+
+    function renderSubtitleContent() {
+        if (!subPreviewBox) return;
+        const cues = Array.isArray(subtitleContent.cues) ? subtitleContent.cues : [];
+        const plain = subtitleContent.plain_text || '';
+        if (subtitleMode === 'timeline' && cues.length > 0) {
+            subPreviewBox.innerHTML = cues.map((cue) => (
+                `<div class="subtitle-cue-row">` +
+                `<span class="subtitle-cue-time">${formatCueTimestamp(cue.start)}</span>` +
+                `<span class="subtitle-cue-text">${escapeHtml(cue.text)}</span>` +
+                `</div>`
+            )).join('');
+        } else if (plain) {
+            subPreviewBox.textContent = plain;
+        } else if (cues.length > 0) {
+            subPreviewBox.textContent = cues.map((c) => c.text).join('\n');
+        } else {
+            subPreviewBox.textContent = '';
+        }
+    }
+
+    function refreshSubtitleLanguageLabels() {
+        if (!subTrackSelect || !subtitleTracks.length) return;
+        const selectedVal = subTrackSelect.value;
+        subTrackSelect.innerHTML = '';
+        subtitleTracks.forEach((tr) => {
+            const opt = document.createElement('option');
+            opt.value = tr.url;
+            opt.dataset.ext = tr.ext || 'vtt';
+            opt.dataset.id = tr.id;
+            const kindTag = tr.kind === 'auto' ? window.t('subAutoTag') : window.t('subManualTag');
+            opt.textContent = `${tr.label} (${kindTag})`;
+            if (tr.url === selectedVal) opt.selected = true;
+            subTrackSelect.appendChild(opt);
+        });
+    }
+
+    async function fetchAndRenderSubtitles() {
+        const targetUrl = currentExtractedUrl || (urlInput ? urlInput.value.trim() : '');
+        if (!targetUrl) return showError(window.t('errInvalidUrl'));
+        if (!extractSubBtn || !subtitlePanel) return;
+
+        const prevText = extractSubBtn.textContent;
+        extractSubBtn.disabled = true;
+        extractSubBtn.textContent = window.t('extractSubLoading');
+        if (subHintBanner) {
+            subHintBanner.classList.add('hidden');
+            subHintBanner.textContent = '';
+        }
+
+        try {
+            const resp = await fetch('/api/subtitles', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ url: targetUrl })
+            });
+            const data = await resp.json();
+            if (!resp.ok || !data.success) {
+                throw new Error(data.error || data.detail || window.t('errUnknown'));
+            }
+
+            if (data.title) currentMediaTitle = data.title;
+            subtitleTracks = Array.isArray(data.tracks) ? data.tracks : [];
+            subtitleContent = data.content || { cues: [], plain_text: '', srt_text: '' };
+
+            if (subTrackSelect) {
+                subTrackSelect.innerHTML = '';
+                subtitleTracks.forEach((tr) => {
+                    const opt = document.createElement('option');
+                    opt.value = tr.url;
+                    opt.dataset.ext = tr.ext || 'vtt';
+                    opt.dataset.id = tr.id;
+                    const kindTag = tr.kind === 'auto' ? window.t('subAutoTag') : window.t('subManualTag');
+                    opt.textContent = `${tr.label} (${kindTag})`;
+                    if (tr.id === data.default_track_id) opt.selected = true;
+                    subTrackSelect.appendChild(opt);
+                });
+                subTrackSelect.classList.toggle('hidden', subtitleTracks.length === 0);
+            }
+
+            if (subtitleTracks.length === 0 && subHintBanner) {
+                subHintBanner.textContent = (data.is_bilibili && !data.has_cookies)
+                    ? window.t('subBilibiliCookiesHint')
+                    : window.t('subEmpty');
+                subHintBanner.classList.remove('hidden');
+            }
+
+            updateSubtitleDownloadLinks();
+            renderSubtitleContent();
+            subtitlePanel.classList.remove('hidden');
+            subtitlePanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        } catch (e) {
+            showError(window.t('subFetchFail') + e.message);
+        } finally {
+            extractSubBtn.disabled = false;
+            extractSubBtn.textContent = window.t('extractSubBtn') || prevText;
+        }
+    }
+
+    if (extractSubBtn) {
+        extractSubBtn.addEventListener('click', fetchAndRenderSubtitles);
+    }
+
+    if (subTrackSelect) {
+        subTrackSelect.addEventListener('change', async () => {
+            const opt = subTrackSelect.options[subTrackSelect.selectedIndex];
+            if (!opt || !opt.value) return;
+            updateSubtitleDownloadLinks();
+            if (subPreviewBox) subPreviewBox.textContent = window.t('extractSubLoading');
+            try {
+                const resp = await fetch('/api/subtitles/content', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ url: opt.value, ext: opt.dataset.ext || 'vtt' })
+                });
+                const data = await resp.json();
+                if (!resp.ok || !data.success) throw new Error(data.detail || window.t('errUnknown'));
+                subtitleContent = {
+                    cues: data.cues || [],
+                    plain_text: data.plain_text || '',
+                    srt_text: data.srt_text || ''
+                };
+                renderSubtitleContent();
+            } catch (e) {
+                if (subHintBanner) {
+                    subHintBanner.textContent = window.t('subFetchFail') + e.message;
+                    subHintBanner.classList.remove('hidden');
+                }
+            }
+        });
+    }
+
+    if (subModeTextBtn && subModeTimelineBtn) {
+        subModeTextBtn.addEventListener('click', () => {
+            subtitleMode = 'text';
+            subModeTextBtn.classList.add('is-active');
+            subModeTimelineBtn.classList.remove('is-active');
+            renderSubtitleContent();
+        });
+        subModeTimelineBtn.addEventListener('click', () => {
+            subtitleMode = 'timeline';
+            subModeTimelineBtn.classList.add('is-active');
+            subModeTextBtn.classList.remove('is-active');
+            renderSubtitleContent();
+        });
+    }
+
+    if (subCopyBtn) {
+        subCopyBtn.addEventListener('click', async () => {
+            const textToCopy = subtitleMode === 'timeline'
+                ? (subtitleContent.srt_text || subtitleContent.plain_text || '')
+                : (subtitleContent.plain_text || subtitleContent.srt_text || '');
+            if (!textToCopy) return;
+            try {
+                await navigator.clipboard.writeText(textToCopy);
+                subCopyBtn.textContent = window.t('subCopiedBtn');
+                setTimeout(() => {
+                    subCopyBtn.textContent = window.t('subCopyBtn');
+                }, 1500);
+            } catch (_) {
+                /* fallback ignored in headless / restricted contexts */
+            }
+        });
+    }
+
+    // --- 7. VIDEO TO MP3 COLLAPSIBLE TOOL & NAVBAR TOOLS DROPDOWN ---
+    function setMp3Expanded(expanded) {
+        mp3Expanded = Boolean(expanded);
+        if (mp3Card) mp3Card.classList.toggle('is-open', mp3Expanded);
+        if (mp3Body) mp3Body.classList.toggle('hidden', !mp3Expanded);
+        if (mp3ToggleBtn) mp3ToggleBtn.setAttribute('aria-expanded', String(mp3Expanded));
+        if (mp3ToggleLabel) {
+            mp3ToggleLabel.textContent = window.t(mp3Expanded ? 'mp3Collapse' : 'mp3Expand');
+        }
+    }
+    setMp3Expanded(false);
+
+    if (mp3ToggleBtn) {
+        mp3ToggleBtn.addEventListener('click', () => {
+            setMp3Expanded(!mp3Expanded);
+        });
+    }
+
+    function setSelectedMp3File(file) {
+        selectedMp3File = file || null;
+        if (mp3FileName) {
+            mp3FileName.textContent = selectedMp3File ? selectedMp3File.name : window.t('noFileChosen');
+        }
+    }
+
+    if (mp3FileInput) {
+        mp3FileInput.addEventListener('change', () => {
+            setSelectedMp3File(mp3FileInput.files[0]);
+        });
+    }
+
+    if (mp3Dropzone) {
+        ['dragenter', 'dragover'].forEach((evt) => {
+            mp3Dropzone.addEventListener(evt, (e) => {
+                e.preventDefault();
+                mp3Dropzone.classList.add('is-dragover');
+            });
+        });
+        ['dragleave', 'drop'].forEach((evt) => {
+            mp3Dropzone.addEventListener(evt, (e) => {
+                e.preventDefault();
+                mp3Dropzone.classList.remove('is-dragover');
+            });
+        });
+        mp3Dropzone.addEventListener('drop', (e) => {
+            const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+            if (file) setSelectedMp3File(file);
+        });
+    }
+
+    if (mp3ConvertBtn) {
+        mp3ConvertBtn.addEventListener('click', async () => {
+            const file = selectedMp3File || (mp3FileInput && mp3FileInput.files[0]);
+            if (mp3ErrorEl) mp3ErrorEl.classList.add('hidden');
+            if (mp3StatusMsg) mp3StatusMsg.classList.add('hidden');
+            if (!file) {
+                showError(window.t('mp3SelectFileErr'), 'mp3Error');
+                return;
+            }
+            const fd = new FormData();
+            fd.append('file', file);
+            mp3ConvertBtn.disabled = true;
+            mp3ConvertBtn.textContent = window.t('mp3Converting');
+            try {
+                const resp = await fetch('/api/convert-mp3', { method: 'POST', body: fd });
+                if (!resp.ok) {
+                    const errJson = await resp.json().catch(() => ({}));
+                    throw new Error(errJson.detail || window.t('errUnknown'));
+                }
+                const blob = await resp.blob();
+                const objUrl = URL.createObjectURL(blob);
+                const stem = (file.name || 'audio').replace(/\.[^/.]+$/, '') || 'audio';
+                const a = document.createElement('a');
+                a.href = objUrl;
+                a.download = `${stem}.mp3`;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                setTimeout(() => URL.revokeObjectURL(objUrl), 5000);
+                if (mp3StatusMsg) {
+                    mp3StatusMsg.textContent = window.t('mp3ConvertDone');
+                    mp3StatusMsg.classList.remove('hidden');
+                }
+            } catch (e) {
+                showError(e.message, 'mp3Error');
+            } finally {
+                mp3ConvertBtn.disabled = false;
+                mp3ConvertBtn.textContent = window.t('mp3ConvertBtn');
+            }
+        });
+    }
+
+    if (mp3UrlExtractBtn && mp3UrlInput) {
+        mp3UrlExtractBtn.addEventListener('click', () => {
+            const targetUrl = mp3UrlInput.value.trim();
+            if (mp3ErrorEl) mp3ErrorEl.classList.add('hidden');
+            if (!targetUrl) {
+                showError(window.t('mp3UrlEmptyErr'), 'mp3Error');
+                return;
+            }
+            window.location.href = `/api/download-audio?url=${encodeURIComponent(targetUrl)}`;
+        });
+    }
+
+    // Navbar Tools Dropdown
+    const toolsMenuWrap = document.getElementById('toolsMenuWrap');
+    const toolsMenuBtn = document.getElementById('toolsMenuBtn');
+    const toolsDropdown = document.getElementById('toolsDropdown');
+    let toolsMenuOpen = false;
+
+    function setToolsMenuOpen(open) {
+        toolsMenuOpen = Boolean(open);
+        if (toolsMenuWrap) toolsMenuWrap.classList.toggle('is-open', toolsMenuOpen);
+        if (toolsDropdown) toolsDropdown.classList.toggle('hidden', !toolsMenuOpen);
+        if (toolsMenuBtn) toolsMenuBtn.setAttribute('aria-expanded', String(toolsMenuOpen));
+    }
+
+    if (toolsMenuBtn && toolsDropdown) {
+        toolsMenuBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            setToolsMenuOpen(!toolsMenuOpen);
+        });
+
+        document.addEventListener('click', (e) => {
+            if (toolsMenuOpen && toolsMenuWrap && !toolsMenuWrap.contains(e.target)) {
+                setToolsMenuOpen(false);
+            }
+        });
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && toolsMenuOpen) setToolsMenuOpen(false);
+        });
+
+        toolsDropdown.querySelectorAll('.nav-tools-item').forEach((item) => {
+            item.addEventListener('click', () => {
+                const action = item.dataset.toolAction;
+                setToolsMenuOpen(false);
+                if (action === 'video-mp3') {
+                    setMp3Expanded(true);
+                    if (mp3Card) mp3Card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    if (mp3UrlInput) mp3UrlInput.focus();
+                    return;
+                }
+
+                const existingUrl = urlInput ? urlInput.value.trim() : '';
+                if (action === 'youtube-mp3') {
+                    if (existingUrl) {
+                        window.location.href = `/api/download-audio?url=${encodeURIComponent(existingUrl)}`;
+                    } else if (urlInput) {
+                        pendingToolAction = 'youtube-mp3';
+                        urlInput.placeholder = window.t('urlPlaceholderYtMp3');
+                        urlInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        urlInput.focus();
+                    }
+                } else if (action === 'youtube-transcript' || action === 'bilibili-subtitles') {
+                    const phKey = action === 'bilibili-subtitles' ? 'urlPlaceholderBiliSub' : 'urlPlaceholderYtSub';
+                    if (existingUrl) {
+                        if (currentExtractedUrl === existingUrl && !resultDiv.classList.contains('hidden')) {
+                            fetchAndRenderSubtitles();
+                        } else {
+                            pendingToolAction = 'subtitles';
+                            if (extractBtn) extractBtn.click();
+                        }
+                    } else if (urlInput) {
+                        pendingToolAction = 'subtitles';
+                        urlInput.placeholder = window.t(phKey);
+                        urlInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        urlInput.focus();
+                    }
+                }
+            });
         });
     }
 });

@@ -554,6 +554,65 @@ def download_extension_zip():
 class URLRequest(BaseModel):
     url: str
 
+def extract_media_format_and_size(info_dict: dict) -> tuple[str, int]:
+    """Return output container format (e.g. MP4) and estimated total byte size."""
+    requested = info_dict.get("requested_formats") or []
+    if len(requested) > 1:
+        fmt = "MP4"
+    else:
+        ext = info_dict.get("ext") or (requested[0].get("ext") if requested else None) or "mp4"
+        fmt = str(ext).upper()
+
+    duration = info_dict.get("duration") or 0
+
+    def stream_bytes(entry: dict) -> int:
+        val = entry.get("filesize") or entry.get("filesize_approx") or 0
+        if val and val > 0:
+            return int(val)
+        tbr = entry.get("tbr") or 0
+        if tbr and duration:
+            return int((float(tbr) * 1000.0 / 8.0) * float(duration))
+        return 0
+
+    if requested:
+        total = sum(stream_bytes(f) for f in requested)
+        if total > 0:
+            return fmt, total
+
+    direct_size = stream_bytes(info_dict)
+    if direct_size > 0:
+        return fmt, direct_size
+
+    formats = info_dict.get("formats") or []
+    video_formats = [f for f in formats if f.get("vcodec") != "none"]
+    if video_formats:
+        best_v = max(video_formats, key=media_quality_key)
+        v_bytes = stream_bytes(best_v)
+        audio_formats = [f for f in formats if f.get("vcodec") == "none" and f.get("acodec") != "none"]
+        a_bytes = stream_bytes(max(audio_formats, key=media_quality_key)) if audio_formats and best_v.get("acodec") == "none" else 0
+        if v_bytes + a_bytes > 0:
+            return fmt, v_bytes + a_bytes
+
+    direct_url = pick_best_stream_url(info_dict)
+    if direct_url and ".m3u8" not in direct_url.lower() and ".mpd" not in direct_url.lower():
+        try:
+            headers = dict(info_dict.get("http_headers") or {})
+            head = requests.head(
+                direct_url,
+                headers=headers,
+                cookies=get_requests_cookies(),
+                allow_redirects=True,
+                timeout=3,
+            )
+            cl = int(head.headers.get("Content-Length") or 0)
+            if cl > 0:
+                return fmt, cl
+        except Exception:
+            pass
+
+    return fmt, 0
+
+
 @app.post("/api/extract")
 def extract_media_info(request: URLRequest):
     ydl_opts = build_video_ydl_opts(download=False)
@@ -566,12 +625,15 @@ def extract_media_info(request: URLRequest):
             thumbnail = pick_best_thumbnail_url(info_dict, request.url)
 
             direct_url = pick_best_stream_url(info_dict)
+            media_format, media_filesize = extract_media_format_and_size(info_dict)
             
             return {
                 "success": True,
                 "title": title,
                 "thumbnail": thumbnail,
                 "url": direct_url,
+                "format": media_format,
+                "filesize": media_filesize,
                 "original_url": request.url
             }
     except Exception as e:

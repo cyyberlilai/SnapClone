@@ -25,10 +25,6 @@ const I18N = {
     cookiesNone: '当前站点未找到可用 Cookies',
     cookiesSyncFail: 'Cookies 同步失败',
     clearedToast: '已清空列表',
-    historySectionTitle: '最近解析记录',
-    historyBadge: '已解析',
-    historyRemoveTooltip: '移除记录',
-    historyRemovedToast: '已移除记录',
     settingsSaved: '设置已保存',
     settingsTitle: '插件设置',
     labelServerUrl: 'SnapClone 服务地址',
@@ -72,10 +68,6 @@ const I18N = {
     cookiesNone: 'No cookies found for this site',
     cookiesSyncFail: 'Cookie sync failed',
     clearedToast: 'List cleared',
-    historySectionTitle: 'Recently Extracted',
-    historyBadge: 'Parsed',
-    historyRemoveTooltip: 'Remove',
-    historyRemovedToast: 'Removed from history',
     settingsSaved: 'Settings saved',
     settingsTitle: 'Extension Settings',
     labelServerUrl: 'SnapClone Server URL',
@@ -112,7 +104,7 @@ let editingId = null;
 let extractedData = null;
 let extractedHistory = [];
 let thumbObjectUrl = null;
-let historyObjectUrls = [];
+let listThumbObjectUrls = [];
 
 function encodeBasicAuth(password) {
   const bytes = new TextEncoder().encode(`snapclone:${password}`);
@@ -173,8 +165,6 @@ function applyTranslations() {
   document.getElementById('settingsBtn').setAttribute('data-tooltip', t('settingsTooltip'));
   document.getElementById('clearBtn').setAttribute('data-tooltip', t('clearTooltip'));
   document.getElementById('orderLabel').textContent = sortMode === 'size' ? t('orderSize') : t('orderNewest');
-  const historyTitleEl = document.getElementById('historyTitle');
-  if (historyTitleEl) historyTitleEl.textContent = t('historySectionTitle');
 }
 
 let toastTimer = null;
@@ -261,11 +251,41 @@ async function scanDomMedia(tabId, tabTitle) {
   }
 }
 
+function getMergedItems() {
+  const currentNorm = normalizePageUrl(activeTab?.url);
+  const seenUrls = new Set(allItems.map((i) => i.url));
+  const historyItems = [];
+
+  for (const h of extractedHistory) {
+    const hNorm = normalizePageUrl(h.pageUrl);
+    if (extractedData && (hNorm === currentNorm || h.original_url === extractedData.original_url)) {
+      continue;
+    }
+    const targetUrl = h.original_url || h.url;
+    if (seenUrls.has(targetUrl) || (h.url && seenUrls.has(h.url))) continue;
+    historyItems.push({
+      id: h.id || `hist-${h.timestamp || Math.random().toString(36).slice(2, 8)}`,
+      url: h.url || targetUrl,
+      original_url: targetUrl,
+      pageUrl: h.pageUrl || '',
+      thumbnail: h.thumbnail || '',
+      kind: h.kind || 'video',
+      format: h.format || 'MP4',
+      sizeBytes: Number(h.sizeBytes) || 0,
+      filename: h.filename || h.title || targetUrl,
+      poster: h.thumbnail || '',
+      source: 'snapclone',
+      timestamp: h.timestamp || 0
+    });
+  }
+  return [...allItems, ...historyItems];
+}
+
 function getFilteredItems() {
   const showVideo = document.getElementById('filterVideo').checked;
   const showAudio = document.getElementById('filterAudio').checked;
 
-  const filtered = allItems.filter((item) => {
+  const filtered = getMergedItems().filter((item) => {
     if (item.sizeBytes > 0 && item.sizeBytes < settings.minSizeBytes) return false;
     if (item.kind === 'video' && !showVideo) return false;
     if (item.kind === 'audio' && !showAudio) return false;
@@ -279,7 +299,7 @@ function getFilteredItems() {
 }
 
 function updateCounts() {
-  const validItems = allItems.filter(
+  const validItems = getMergedItems().filter(
     (it) => !(it.sizeBytes > 0 && it.sizeBytes < settings.minSizeBytes)
   );
   const videoCount = validItems.filter((i) => i.kind === 'video').length;
@@ -289,6 +309,13 @@ function updateCounts() {
 }
 
 async function downloadItem(item) {
+  if (item.source === 'snapclone') {
+    const targetUrl = `${settings.serverUrl}/api/download?url=${encodeURIComponent(item.original_url || item.url)}`;
+    await chrome.tabs.create({ url: targetUrl, active: false });
+    showToast(t('downloadStarted'));
+    return;
+  }
+
   const isStream = item.format === 'M3U8' || item.format === 'MPD';
   if (isStream) {
     const targetUrl = `${settings.serverUrl}/api/download?url=${encodeURIComponent(item.url)}`;
@@ -319,14 +346,6 @@ function normalizePageUrl(rawUrl) {
     return parsed.toString();
   } catch {
     return rawUrl;
-  }
-}
-
-function extractHostLabel(rawUrl) {
-  try {
-    return new URL(rawUrl).hostname.replace(/^www\./, '');
-  } catch {
-    return 'SnapClone';
   }
 }
 
@@ -371,7 +390,7 @@ async function renderExtractedCard(data) {
   const thumbBtn = document.getElementById('snapDownloadThumbBtn');
 
   extractedData = data;
-  document.getElementById('snapResultTitle').textContent = data.title || activeTab?.title || 'SnapClone';
+  document.getElementById('snapResultTitle').textContent = data.title || data.filename || activeTab?.title || 'SnapClone';
 
   if (thumbObjectUrl) {
     URL.revokeObjectURL(thumbObjectUrl);
@@ -390,138 +409,20 @@ async function renderExtractedCard(data) {
   resultEl.classList.remove('hidden');
 }
 
-function renderHistory() {
-  for (const url of historyObjectUrls) {
+function renderList() {
+  for (const url of listThumbObjectUrls) {
     URL.revokeObjectURL(url);
   }
-  historyObjectUrls = [];
+  listThumbObjectUrls = [];
 
-  const section = document.getElementById('historySection');
-  const listEl = document.getElementById('historyList');
-  if (!section || !listEl) return;
-
-  const currentNorm = normalizePageUrl(activeTab?.url);
-  const visibleHistory = extractedHistory.filter((item) => {
-    if (!extractedData) return true;
-    return normalizePageUrl(item.pageUrl) !== currentNorm && item.original_url !== extractedData.original_url;
-  });
-
-  listEl.innerHTML = '';
-  if (visibleHistory.length === 0) {
-    section.classList.add('hidden');
-    return;
-  }
-
-  const titleEl = document.getElementById('historyTitle');
-  if (titleEl) {
-    titleEl.textContent = `${t('historySectionTitle')} (${visibleHistory.length})`;
-  }
-  section.classList.remove('hidden');
-
-  for (const item of visibleHistory) {
-    const card = document.createElement('article');
-    card.className = 'media-item';
-
-    const row = document.createElement('div');
-    row.className = 'media-row';
-
-    const thumbBox = document.createElement('div');
-    thumbBox.className = 'media-thumb-btn';
-    thumbBox.style.cursor = 'default';
-    const fallbackIcon = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"></rect><polygon points="10 9 15 12 10 15 10 9"></polygon></svg>';
-    thumbBox.innerHTML = fallbackIcon;
-    if (item.thumbnail) {
-      const img = document.createElement('img');
-      img.className = 'hidden';
-      img.alt = item.title;
-      thumbBox.innerHTML = '';
-      thumbBox.appendChild(img);
-      const placeholder = document.createElement('span');
-      placeholder.innerHTML = fallbackIcon;
-      thumbBox.appendChild(placeholder);
-      loadProxiedThumb(item.thumbnail, img, historyObjectUrls).then(() => {
-        if (!img.classList.contains('hidden')) placeholder.remove();
-      });
-    }
-
-    const info = document.createElement('div');
-    info.className = 'media-info';
-
-    const titleEl = document.createElement('div');
-    titleEl.className = 'media-title';
-    titleEl.textContent = item.title || item.original_url;
-    titleEl.title = item.original_url;
-    info.appendChild(titleEl);
-
-    const metaRow = document.createElement('div');
-    metaRow.className = 'media-meta-row';
-
-    const metaText = document.createElement('span');
-    metaText.className = 'media-meta';
-    const badge = document.createElement('span');
-    badge.className = 'history-badge';
-    badge.textContent = t('historyBadge');
-    metaText.appendChild(badge);
-    metaText.appendChild(document.createTextNode(item.host || extractHostLabel(item.original_url)));
-
-    const actions = document.createElement('div');
-    actions.className = 'media-actions';
-
-    const copyBtn = document.createElement('button');
-    copyBtn.type = 'button';
-    copyBtn.className = 'action-btn';
-    copyBtn.setAttribute('data-tooltip', t('copyTooltip'));
-    copyBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>';
-    copyBtn.addEventListener('click', async () => {
-      await navigator.clipboard.writeText(item.original_url);
-      showToast(t('copiedToast'));
-    });
-
-    const dlBtn = document.createElement('button');
-    dlBtn.type = 'button';
-    dlBtn.className = 'action-btn download';
-    dlBtn.setAttribute('data-tooltip', t('downloadTooltip'));
-    dlBtn.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>';
-    dlBtn.addEventListener('click', async () => {
-      const dlUrl = `${settings.serverUrl}/api/download?url=${encodeURIComponent(item.original_url)}`;
-      await chrome.tabs.create({ url: dlUrl, active: false });
-      showToast(t('downloadStarted'));
-    });
-
-    const removeBtn = document.createElement('button');
-    removeBtn.type = 'button';
-    removeBtn.className = 'action-btn';
-    removeBtn.setAttribute('data-tooltip', t('historyRemoveTooltip'));
-    removeBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>';
-    removeBtn.addEventListener('click', async () => {
-      extractedHistory = extractedHistory.filter((h) => h.original_url !== item.original_url || h.pageUrl !== item.pageUrl);
-      await chrome.storage.local.set({ extractedHistory });
-      renderList();
-      showToast(t('historyRemovedToast'));
-    });
-
-    actions.append(copyBtn, dlBtn, removeBtn);
-    metaRow.append(metaText, actions);
-    info.appendChild(metaRow);
-
-    row.append(thumbBox, info);
-    card.appendChild(row);
-    listEl.appendChild(card);
-  }
-}
-
-function renderList() {
   updateCounts();
   const listEl = document.getElementById('mediaList');
   const emptyEl = document.getElementById('emptyState');
   const items = getFilteredItems();
 
   listEl.innerHTML = '';
-  renderHistory();
-
-  const hasHistory = !document.getElementById('historySection')?.classList.contains('hidden');
   if (items.length === 0) {
-    if (hasHistory || extractedData) {
+    if (extractedData) {
       emptyEl.classList.add('hidden');
     } else {
       emptyEl.classList.remove('hidden');
@@ -541,7 +442,23 @@ function renderList() {
     const thumbBtn = document.createElement('button');
     thumbBtn.type = 'button';
     thumbBtn.className = 'media-thumb-btn';
-    if (item.poster) {
+    const fallbackSvg = item.kind === 'audio'
+      ? '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>'
+      : '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"></rect><polygon points="10 9 15 12 10 15 10 9"></polygon></svg>';
+
+    if (item.source === 'snapclone' && item.thumbnail) {
+      thumbBtn.innerHTML = fallbackSvg;
+      const img = document.createElement('img');
+      img.className = 'hidden';
+      img.alt = item.filename;
+      thumbBtn.appendChild(img);
+      loadProxiedThumb(item.thumbnail, img, listThumbObjectUrls).then(() => {
+        if (!img.classList.contains('hidden')) {
+          const svg = thumbBtn.querySelector('svg');
+          if (svg) svg.remove();
+        }
+      });
+    } else if (item.poster) {
       const img = document.createElement('img');
       img.src = item.poster;
       img.alt = item.filename;
@@ -553,9 +470,7 @@ function renderList() {
       vid.preload = 'metadata';
       thumbBtn.appendChild(vid);
     } else {
-      thumbBtn.innerHTML = item.kind === 'audio'
-        ? '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>'
-        : '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"></rect><polygon points="10 9 15 12 10 15 10 9"></polygon></svg>';
+      thumbBtn.innerHTML = fallbackSvg;
     }
 
     const playOverlay = document.createElement('span');
@@ -581,15 +496,23 @@ function renderList() {
       const commitRename = async () => {
         const nextName = input.value.trim();
         editingId = null;
-        if (nextName && nextName !== item.filename && activeTab) {
-          const resp = await chrome.runtime.sendMessage({
-            type: 'RENAME_MEDIA',
-            tabId: activeTab.id,
-            id: item.id,
-            filename: nextName
-          });
-          if (resp?.ok) allItems = resp.items;
-          showToast(t('renamedToast'));
+        if (nextName && nextName !== item.filename) {
+          if (item.source === 'snapclone') {
+            extractedHistory = extractedHistory.map((h) =>
+              (h.id === item.id || h.original_url === item.original_url) ? { ...h, filename: nextName, title: nextName } : h
+            );
+            await chrome.storage.local.set({ extractedHistory });
+            showToast(t('renamedToast'));
+          } else if (activeTab) {
+            const resp = await chrome.runtime.sendMessage({
+              type: 'RENAME_MEDIA',
+              tabId: activeTab.id,
+              id: item.id,
+              filename: nextName
+            });
+            if (resp?.ok) allItems = resp.items;
+            showToast(t('renamedToast'));
+          }
         }
         renderList();
       };
@@ -640,7 +563,7 @@ function renderList() {
     copyBtn.setAttribute('data-tooltip', t('copyTooltip'));
     copyBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>';
     copyBtn.addEventListener('click', async () => {
-      await navigator.clipboard.writeText(item.url);
+      await navigator.clipboard.writeText(item.original_url || item.url);
       showToast(t('copiedToast'));
     });
 
@@ -717,11 +640,17 @@ async function extractWithSnapClone() {
     }
 
     const entry = {
+      id: `hist-${Date.now()}`,
       pageUrl: activeTab.url,
       title: data.title || activeTab.title || activeTab.url,
+      filename: data.title || activeTab.title || activeTab.url,
+      url: data.url || data.original_url || activeTab.url,
       original_url: data.original_url || activeTab.url,
       thumbnail: data.thumbnail || '',
-      host: extractHostLabel(activeTab.url),
+      kind: 'video',
+      format: data.format || 'MP4',
+      sizeBytes: Number(data.filesize) || 0,
+      source: 'snapclone',
       timestamp: Date.now()
     };
     await saveHistoryEntry(entry);
