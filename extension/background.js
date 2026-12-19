@@ -54,6 +54,22 @@ function getHeader(headers, name) {
   return match && match.value ? match.value.trim() : '';
 }
 
+function parseContentRangeTotal(contentRange) {
+  if (!contentRange) return 0;
+  const match = /\/\s*(\d+)\s*$/i.exec(contentRange);
+  if (!match) return 0;
+  const total = parseInt(match[1], 10);
+  return Number.isFinite(total) && total > 0 ? total : 0;
+}
+
+function extractSizeFromHeaders(headers) {
+  const totalFromRange = parseContentRangeTotal(getHeader(headers, 'content-range'));
+  if (totalFromRange > 0) return totalFromRange;
+  const contentLengthRaw = getHeader(headers, 'content-length');
+  const len = contentLengthRaw ? parseInt(contentLengthRaw, 10) : 0;
+  return Number.isFinite(len) && len > 0 ? len : 0;
+}
+
 function extractExtension(url) {
   try {
     const parsed = new URL(url);
@@ -178,8 +194,7 @@ chrome.webRequest.onHeadersReceived.addListener(
     const info = inferMediaInfo(details.url, contentType);
     if (!info) return;
 
-    const contentLengthRaw = getHeader(details.responseHeaders, 'content-length');
-    const sizeBytes = contentLengthRaw ? parseInt(contentLengthRaw, 10) : 0;
+    const sizeBytes = extractSizeFromHeaders(details.responseHeaders);
 
     let tabTitle = '';
     try {
@@ -230,23 +245,117 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
   await chrome.storage.session.remove(storageKey(tabId));
 });
 
+const probedUrls = new Set();
+
+async function fetchMediaSize(url) {
+  if (!/^https?:/i.test(url)) return 0;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const headResp = await fetch(url, { method: 'HEAD', signal: controller.signal });
+    if (headResp.ok) {
+      const len = parseInt(headResp.headers.get('content-length') || '0', 10);
+      if (Number.isFinite(len) && len > 0) return len;
+    }
+  } catch {
+    // Fallback to 1-byte Range request below
+  } finally {
+    clearTimeout(timer);
+  }
+
+  const rangeController = new AbortController();
+  const rangeTimer = setTimeout(() => rangeController.abort(), 5000);
+  try {
+    const rangeResp = await fetch(url, {
+      method: 'GET',
+      headers: { Range: 'bytes=0-0' },
+      signal: rangeController.signal
+    });
+    const total = parseContentRangeTotal(rangeResp.headers.get('content-range') || '');
+    if (total > 0) {
+      rangeController.abort();
+      return total;
+    }
+    if (rangeResp.status === 200) {
+      const len = parseInt(rangeResp.headers.get('content-length') || '0', 10);
+      rangeController.abort();
+      if (Number.isFinite(len) && len > 0) return len;
+    }
+  } catch {
+    // Ignore probe errors
+  } finally {
+    clearTimeout(rangeTimer);
+  }
+  return 0;
+}
+
+async function probeMissingSizes(tabId, items) {
+  if (tabId < 0 || !Array.isArray(items)) return;
+  const targets = items.filter(
+    (it) =>
+      it &&
+      (!it.sizeBytes || it.sizeBytes <= 0) &&
+      it.format !== 'M3U8' &&
+      it.format !== 'MPD' &&
+      !isInternalSnapCloneUrl(it.url) &&
+      !probedUrls.has(it.url)
+  );
+  if (targets.length === 0) return;
+
+  if (probedUrls.size > 500) probedUrls.clear();
+  for (const t of targets) probedUrls.add(t.url);
+
+  await Promise.allSettled(
+    targets.slice(0, 10).map(async (target) => {
+      const size = await fetchMediaSize(target.url);
+      if (size <= 0) return;
+      const latest = await getTabMedia(tabId);
+      let changed = false;
+      const updated = latest.map((it) => {
+        if (it.url === target.url && (!it.sizeBytes || it.sizeBytes <= 0)) {
+          changed = true;
+          return { ...it, sizeBytes: size };
+        }
+        return it;
+      });
+      if (changed) {
+        await setTabMedia(tabId, updated);
+        try {
+          await chrome.runtime.sendMessage({ type: 'MEDIA_UPDATED', tabId, items: updated });
+        } catch {
+          // Popup may be closed
+        }
+      }
+    })
+  );
+}
+
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   (async () => {
     const { type, tabId } = message || {};
     if (type === 'GET_TAB_MEDIA') {
       const items = await getTabMedia(tabId);
       sendResponse({ ok: true, items });
+      probeMissingSizes(tabId, items);
       return;
     }
     if (type === 'MERGE_DOM_MEDIA') {
       const current = await getTabMedia(tabId);
-      const seen = new Set(current.map((i) => i.url));
+      const byUrl = new Map(current.map((i) => [i.url, i]));
       const added = [];
+      let enriched = false;
       for (const raw of (message.items || [])) {
-        if (!raw || !raw.url || seen.has(raw.url)) continue;
+        if (!raw || !raw.url) continue;
         if (!/^https?:/i.test(raw.url)) continue;
-        seen.add(raw.url);
-        added.push({
+        const existing = byUrl.get(raw.url);
+        if (existing) {
+          if (raw.poster && !existing.poster) {
+            existing.poster = raw.poster;
+            enriched = true;
+          }
+          continue;
+        }
+        const item = {
           id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
           url: raw.url,
           kind: raw.kind || 'video',
@@ -257,11 +366,19 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           poster: raw.poster || '',
           source: 'dom',
           timestamp: Date.now()
-        });
+        };
+        byUrl.set(raw.url, item);
+        added.push(item);
       }
-      const next = [...added, ...current].slice(0, 120);
-      await setTabMedia(tabId, next);
-      sendResponse({ ok: true, items: next });
+      if (added.length > 0 || enriched) {
+        const next = [...added, ...current].slice(0, 120);
+        await setTabMedia(tabId, next);
+        sendResponse({ ok: true, items: next });
+        probeMissingSizes(tabId, next);
+      } else {
+        sendResponse({ ok: true, items: current });
+        probeMissingSizes(tabId, current);
+      }
       return;
     }
     if (type === 'RENAME_MEDIA') {

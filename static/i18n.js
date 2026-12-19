@@ -83,8 +83,26 @@ const translations = {
         cookiesDomainsPrefix: "覆盖域名：",
 
         // Footer
-        footerCopyright: "© 2026 SnapClone",
-        footerPrivacy: "Cookies 仅在本地处理 · 不上传第三方"
+        footerCopyright: "© 2027 SnapClone",
+        footerPrivacy: "Cookies 仅在本地处理 · 不上传第三方",
+
+        // Extension Showcase
+        extBadge: "浏览器扩展 · Chrome / Edge",
+        extTitle: "SnapClone Extension",
+        extDesc: "无需复制粘贴链接，浏览任意网页时自动嗅探视频与音频流；支持弹窗内嵌预览、一键原画解析、M3U8 无损合流及站点 Cookies 同步。",
+        extDownloadZip: "下载扩展安装包 (.zip)",
+        extInstallToggle: "安装指南",
+        extCompat: "兼容 Chrome · Edge · Arc · Brave 等 Chromium 内核浏览器",
+        extStep1: "下载并解压 <strong>SnapClone-Extension.zip</strong> 安装包。",
+        extStep2: "浏览器打开 <code>chrome://extensions</code>（Edge 打开 <code>edge://extensions</code>），开启右上角「开发者模式」。",
+        extStep3: "点击「加载已解压的扩展程序」，选中解压后的 <strong>SnapClone-Extension</strong> 文件夹；若连云端，在插件设置填入当前网址与密码即可。",
+        extMockExtract: "SnapClone 解析",
+        extMockOrder: "最新",
+        extMockDlVideo: "下载原画视频",
+        extMockDlCover: "下载封面",
+        extMockPageTitle: "东京雨夜漫步 4K 城市纪实 - YouT...",
+        extMockYtTitle: "东京雨夜漫步 4K 城市纪实 · HDR",
+        extMockTtTitle: "TikTok · 黄金海岸日落浪花.mp4"
     },
     en: {
         title: "SnapClone",
@@ -170,8 +188,26 @@ const translations = {
         cookiesDomainsPrefix: "Domains: ",
 
         // Footer
-        footerCopyright: "© 2026 SnapClone",
-        footerPrivacy: "Cookies processed locally · No third-party uploads"
+        footerCopyright: "© 2027 SnapClone",
+        footerPrivacy: "Cookies processed locally · No third-party uploads",
+
+        // Extension Showcase
+        extBadge: "Browser Extension · Chrome / Edge",
+        extTitle: "SnapClone Extension",
+        extDesc: "No copy-paste needed — auto-detects video and audio streams on any webpage. Preview inline, extract original quality, merge M3U8 streams, and sync site cookies in one click.",
+        extDownloadZip: "Download Extension (.zip)",
+        extInstallToggle: "How to Install",
+        extCompat: "Works on Chrome · Edge · Arc · Brave & Chromium browsers",
+        extStep1: "Download and unzip <strong>SnapClone-Extension.zip</strong>.",
+        extStep2: "Open <code>chrome://extensions</code> (or <code>edge://extensions</code>) and enable <strong>Developer mode</strong>.",
+        extStep3: "Click <strong>Load unpacked</strong> and select the <strong>SnapClone-Extension</strong> folder; for cloud mode, enter your server URL & password in Extension Settings.",
+        extMockExtract: "SnapClone Extract",
+        extMockOrder: "Order",
+        extMockDlVideo: "Download Best Video",
+        extMockDlCover: "Download Cover",
+        extMockPageTitle: "Tokyo Rainy Night Walk 4K - YouT...",
+        extMockYtTitle: "Tokyo Rainy Night Walk 4K HDR...",
+        extMockTtTitle: "TikTok - Golden Sunset Wave.mp4"
     }
 };
 

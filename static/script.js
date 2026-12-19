@@ -531,4 +531,14 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
     }
+
+    // --- EXTENSION INSTALL GUIDE TOGGLE ---
+    const extInstallToggleBtn = document.getElementById('extInstallToggleBtn');
+    const extInstallSteps = document.getElementById('extInstallSteps');
+    if (extInstallToggleBtn && extInstallSteps) {
+        extInstallToggleBtn.addEventListener('click', () => {
+            const isOpen = extInstallSteps.classList.toggle('hidden');
+            extInstallToggleBtn.setAttribute('aria-expanded', String(!isOpen));
+        });
+    }
 });

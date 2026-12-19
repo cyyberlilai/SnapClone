@@ -26,7 +26,6 @@ downloads/
 .vscode/
 .idea/
 .DS_Store
-extension/
 TEST_LINKS.md
 README.md
 RAILWAY_DEPLOY.md

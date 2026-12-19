@@ -8,14 +8,14 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Noto+Sans+SC:wght@400;500;700;900&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/style.css?v=24">
+    <link rel="stylesheet" href="/static/style.css?v=28">
     <script>
         (function() {
             const theme = localStorage.getItem('snapclone_theme') || 'light';
             if (theme === 'dark') document.documentElement.classList.add('dark-mode');
         })();
     </script>
-    <script src="/static/i18n.js?v=25"></script>
+    <script src="/static/i18n.js?v=29"></script>
 </head>
 <body>
     <!-- Background Ethereal Blobs -->
@@ -319,11 +319,161 @@
             </div>
         </section>
 
+        <!-- Chrome / Edge Extension Showcase -->
+        <section class="extension-showcase glass-card" aria-labelledby="extShowcaseTitle">
+            <div class="extension-info">
+                <div class="ext-badge">
+                    <span class="hero-badge-dot" aria-hidden="true"></span>
+                    <span data-i18n="extBadge">浏览器扩展 · Chrome / Edge</span>
+                </div>
+                <h2 id="extShowcaseTitle" data-i18n="extTitle">SnapClone Extension</h2>
+                <p class="ext-desc" data-i18n="extDesc">无需复制粘贴链接，浏览任意网页时自动嗅探视频与音频流；支持弹窗内嵌预览、一键原画解析、M3U8 无损合流及站点 Cookies 同步。</p>
+
+                <div class="ext-cta-row">
+                    <a href="/api/extension/download" id="extDownloadBtn" class="dl-btn btn-primary" download="SnapClone-Extension.zip">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                        <span data-i18n="extDownloadZip">下载扩展安装包 (.zip)</span>
+                    </a>
+                    <button type="button" id="extInstallToggleBtn" class="dl-btn btn-secondary" aria-expanded="false" aria-controls="extInstallSteps">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
+                        <span data-i18n="extInstallToggle">安装指南</span>
+                    </button>
+                </div>
+
+                <div class="ext-compat" data-i18n="extCompat">兼容 Chrome · Edge · Arc · Brave 等 Chromium 内核浏览器</div>
+
+                <div id="extInstallSteps" class="ext-install-steps hidden">
+                    <ol>
+                        <li data-i18n="extStep1">下载并解压 <strong>SnapClone-Extension.zip</strong> 安装包。</li>
+                        <li data-i18n="extStep2">浏览器打开 <code>chrome://extensions</code>（Edge 打开 <code>edge://extensions</code>），开启右上角「开发者模式」。</li>
+                        <li data-i18n="extStep3">点击「加载已解压的扩展程序」，选中解压后的 <strong>SnapClone-Extension</strong> 文件夹；若连云端，在插件设置填入当前网址与密码即可。</li>
+                    </ol>
+                </div>
+            </div>
+
+            <div class="extension-visual" aria-hidden="true">
+                <div class="ext-browser-frame">
+                    <div class="ext-browser-bar">
+                        <div class="ext-dots">
+                            <span></span><span></span><span></span>
+                        </div>
+                        <div class="ext-address-pill">
+                            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+                            <span>video.com/watch</span>
+                        </div>
+                        <div class="ext-toolbar-icons">
+                            <span class="ext-toolbar-badge-icon">
+                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="16" height="16">
+                                    <path d="M 20 35 L 35 35 L 40 20 L 60 20 L 65 35 L 80 35 A 5 5 0 0 1 85 40 L 85 75 A 5 5 0 0 1 80 80 L 20 80 A 5 5 0 0 1 15 75 L 15 40 A 5 5 0 0 1 20 35 Z" fill="#f59e0b" />
+                                    <path d="M 50 43 L 50 67 M 38 55 L 50 67 L 62 55" fill="none" stroke="#18181b" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
+                                </svg>
+                                <span class="ext-count-chip">3</span>
+                            </span>
+                            <span class="ext-toolbar-dot"></span>
+                        </div>
+                    </div>
+
+                    <div class="ext-browser-canvas">
+                        <div class="ext-bg-player">
+                            <img src="/static/img/mock-bg-video.jpg" class="ext-bg-video-img" alt="">
+                            <div class="ext-bg-playbtn">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="8 5 19 12 8 19 8 5"></polygon></svg>
+                            </div>
+                            <div class="ext-bg-player-bar">
+                                <span class="ext-bg-time">01:24 / 04:15</span>
+                                <span class="ext-bg-track"><i></i></span>
+                            </div>
+                        </div>
+
+                        <!-- Floating Real SnapClone Extension Popup Mockup -->
+                        <div class="ext-popup-float">
+                            <!-- Top Filter & Order Bar -->
+                            <div class="ext-pop-top">
+                                <div class="ext-pop-checks">
+                                    <span class="ext-pop-check"><i>✓</i> Video (1)</span>
+                                    <span class="ext-pop-check"><i>✓</i> Audio (0)</span>
+                                </div>
+                                <div class="ext-pop-top-right">
+                                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+                                    <span class="ext-pop-order">
+                                        <span data-i18n="extMockOrder">最新</span>
+                                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h13"></path><path d="M3 12h9"></path><path d="M3 18h5"></path><path d="M18 8v12"></path><path d="m15 17 3 3 3-3"></path></svg>
+                                    </span>
+                                </div>
+                            </div>
+
+                            <!-- Card 1: SnapClone Extraction Card -->
+                            <div class="ext-pop-card">
+                                <div class="ext-pop-card-head">
+                                    <div class="ext-pop-brand">
+                                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="16" height="16">
+                                            <path d="M 20 35 L 35 35 L 40 20 L 60 20 L 65 35 L 80 35 A 5 5 0 0 1 85 40 L 85 75 A 5 5 0 0 1 80 80 L 20 80 A 5 5 0 0 1 15 75 L 15 40 A 5 5 0 0 1 20 35 Z" fill="#f59e0b" />
+                                            <path d="M 50 43 L 50 67 M 38 55 L 50 67 L 62 55" fill="none" stroke="#18181b" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
+                                        </svg>
+                                        <div class="ext-pop-page-meta">
+                                            <div class="ext-pop-page-title" data-i18n="extMockPageTitle">东京雨夜漫步 4K 城市纪实 - YouT...</div>
+                                            <div class="ext-pop-host">www.youtube.com</div>
+                                        </div>
+                                    </div>
+                                    <span class="ext-pop-cta">
+                                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                                        <span data-i18n="extMockExtract">SnapClone 解析</span>
+                                    </span>
+                                </div>
+
+                                <div class="ext-pop-result">
+                                    <img src="/static/img/mock-youtube.jpg" class="ext-pop-result-thumb" alt="">
+                                    <div class="ext-pop-result-info">
+                                        <div class="ext-pop-result-title" data-i18n="extMockYtTitle">东京雨夜漫步 4K 城市纪实 · HDR</div>
+                                        <div class="ext-pop-result-btns">
+                                            <span class="ext-pop-btn-primary" data-i18n="extMockDlVideo">下载原画视频</span>
+                                            <span class="ext-pop-btn-secondary" data-i18n="extMockDlCover">下载封面</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Card 2: Sniffed Media Item -->
+                            <div class="ext-pop-item">
+                                <div class="ext-pop-thumb-wrap">
+                                    <img src="/static/img/mock-tiktok.jpg" class="ext-pop-thumb" alt="">
+                                    <span class="ext-pop-play-overlay">▶</span>
+                                </div>
+                                <div class="ext-pop-meta">
+                                    <div class="ext-pop-name" data-i18n="extMockTtTitle">TikTok · 黄金海岸日落浪花.mp4</div>
+                                    <div class="ext-pop-item-bottom">
+                                        <span class="ext-pop-sub">MP4 · 4.8 MB</span>
+                                        <div class="ext-pop-item-icons">
+                                            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
+                                            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                                            <span class="ext-pop-dl">
+                                                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                                            </span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Bottom Toolbar -->
+                            <div class="ext-pop-footer">
+                                <div class="ext-pop-footer-left">
+                                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"></rect><polygon points="10 8 16 12 10 16 10 8"></polygon></svg>
+                                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"></path></svg>
+                                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+                                </div>
+                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
         <footer class="site-footer">
-            <span class="footer-brand" data-i18n="footerCopyright">© 2026 SnapClone</span>
+            <span class="footer-brand" data-i18n="footerCopyright">© 2027 SnapClone</span>
             <span class="footer-privacy" data-i18n="footerPrivacy">Cookies 仅在本地处理 · 不上传第三方</span>
         </footer>
     </div>
-    <script src="/static/script.js?v=15"></script>
+    <script src="/static/script.js?v=16"></script>
 </body>
 </html>

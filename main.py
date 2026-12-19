@@ -5,6 +5,7 @@ from pydantic import BaseModel
 import yt_dlp
 import os
 import sys
+import io
 import uuid
 import json
 import asyncio
@@ -522,6 +523,30 @@ def health_check():
 @app.get("/")
 def read_root():
     return FileResponse(os.path.join(STATIC_DIR, "index.html"))
+
+
+@app.get("/api/extension/download")
+def download_extension_zip():
+    ext_dir = os.path.join(get_resource_dir(), "extension")
+    if not os.path.isdir(ext_dir):
+        raise HTTPException(status_code=404, detail="Extension package not found")
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zipf:
+        for root, dirs, files in os.walk(ext_dir):
+            dirs[:] = [d for d in dirs if d not in ("__pycache__", ".git")]
+            for fname in sorted(files):
+                if fname == ".DS_Store" or fname.endswith(".pyc"):
+                    continue
+                full_path = os.path.join(root, fname)
+                rel_path = os.path.relpath(full_path, ext_dir)
+                zipf.write(full_path, os.path.join("SnapClone-Extension", rel_path))
+
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/zip",
+        headers={"Content-Disposition": 'attachment; filename="SnapClone-Extension.zip"'},
+    )
 
 class URLRequest(BaseModel):
     url: str

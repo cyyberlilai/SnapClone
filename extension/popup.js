@@ -133,7 +133,10 @@ function formatBytes(bytes) {
     val /= 1024;
     idx += 1;
   }
-  return `${val >= 100 || idx === 0 ? Math.round(val) : val.toFixed(2)} ${units[idx]}`;
+  const numStr = val >= 100 || idx === 0
+    ? String(Math.round(val))
+    : String(Number(val.toFixed(val >= 10 ? 1 : 2)));
+  return `${numStr} ${units[idx]}`;
 }
 
 function applyTheme(theme) {
@@ -637,6 +640,18 @@ async function init() {
   }
 
   renderList();
+
+  chrome.runtime.onMessage.addListener((message) => {
+    if (
+      message?.type === 'MEDIA_UPDATED' &&
+      activeTab &&
+      message.tabId === activeTab.id &&
+      Array.isArray(message.items)
+    ) {
+      allItems = message.items;
+      if (!editingId) renderList();
+    }
+  });
 
   document.getElementById('filterVideo').addEventListener('change', renderList);
   document.getElementById('filterAudio').addEventListener('change', renderList);

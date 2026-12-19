@@ -14,6 +14,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY main.py .
 COPY static ./static
+COPY extension ./extension
 RUN mkdir -p downloads
 
 EXPOSE 8000
