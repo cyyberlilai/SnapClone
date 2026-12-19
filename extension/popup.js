@@ -28,11 +28,14 @@ const I18N = {
     settingsSaved: '设置已保存',
     settingsTitle: '插件设置',
     labelServerUrl: 'SnapClone 服务地址',
+    labelAccessPassword: '访问密码（可选）',
+    accessPasswordPlaceholder: '未设置密码请留空',
     labelMinSize: '过滤小文件',
     labelTheme: '外观主题',
     labelLang: '界面语言',
     saveSettings: '保存设置',
     serverOk: '服务在线',
+    serverAuthErr: '访问密码错误或未填写（401）',
     serverErr: '无法连接服务（直链嗅探仍可用）',
     openWebTooltip: '打开 SnapClone 网页版',
     syncCookiesTooltip: '同步当前站点 Cookies',
@@ -68,11 +71,14 @@ const I18N = {
     settingsSaved: 'Settings saved',
     settingsTitle: 'Extension Settings',
     labelServerUrl: 'SnapClone Server URL',
+    labelAccessPassword: 'Access Password (Optional)',
+    accessPasswordPlaceholder: 'Leave blank if none',
     labelMinSize: 'Minimum File Size',
     labelTheme: 'Theme',
     labelLang: 'Language',
     saveSettings: 'Save Settings',
     serverOk: 'Server online',
+    serverAuthErr: 'Invalid or missing access password (401)',
     serverErr: 'Server offline (direct downloads still work)',
     openWebTooltip: 'Open SnapClone Web',
     syncCookiesTooltip: 'Sync site cookies to SnapClone',
@@ -83,6 +89,7 @@ const I18N = {
 
 const DEFAULT_SETTINGS = {
   serverUrl: 'http://127.0.0.1:8000',
+  accessPassword: '',
   minSizeBytes: 0,
   theme: 'light',
   lang: 'zh'
@@ -95,6 +102,22 @@ let sortMode = 'newest'; // 'newest' | 'size'
 let expandedId = null;
 let editingId = null;
 let extractedData = null;
+let thumbObjectUrl = null;
+
+function encodeBasicAuth(password) {
+  const bytes = new TextEncoder().encode(`snapclone:${password}`);
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return `Basic ${btoa(bin)}`;
+}
+
+function buildAuthHeaders(extra = {}) {
+  const headers = { ...extra };
+  if (settings.accessPassword) {
+    headers.Authorization = encodeBasicAuth(settings.accessPassword);
+  }
+  return headers;
+}
 
 function t(key) {
   const dict = I18N[settings.lang] || I18N.zh;
@@ -126,6 +149,8 @@ function applyTranslations() {
   document.getElementById('emptyHint').textContent = t('emptyHint');
   document.getElementById('settingsTitle').textContent = t('settingsTitle');
   document.getElementById('labelServerUrl').textContent = t('labelServerUrl');
+  document.getElementById('labelAccessPassword').textContent = t('labelAccessPassword');
+  document.getElementById('accessPasswordInput').placeholder = t('accessPasswordPlaceholder');
   document.getElementById('labelMinSize').textContent = t('labelMinSize');
   document.getElementById('labelTheme').textContent = t('labelTheme');
   document.getElementById('labelLang').textContent = t('labelLang');
@@ -150,6 +175,7 @@ async function loadSettings() {
   const stored = await chrome.storage.local.get(DEFAULT_SETTINGS);
   settings = {
     serverUrl: (stored.serverUrl || DEFAULT_SETTINGS.serverUrl).replace(/\/+$/, ''),
+    accessPassword: stored.accessPassword || '',
     minSizeBytes: Number(stored.minSizeBytes) || 0,
     theme: stored.theme === 'dark' ? 'dark' : 'light',
     lang: stored.lang === 'en' ? 'en' : 'zh'
@@ -458,9 +484,12 @@ async function extractWithSnapClone() {
   try {
     const resp = await fetch(`${settings.serverUrl}/api/extract`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ url: activeTab.url })
     });
+    if (resp.status === 401) {
+      throw new Error(t('serverAuthErr'));
+    }
     const data = await resp.json();
     if (!resp.ok || !data.success) {
       throw new Error(data.error || data.detail || t('snapExtractFail'));
@@ -471,9 +500,25 @@ async function extractWithSnapClone() {
 
     const thumbEl = document.getElementById('snapThumb');
     const thumbBtn = document.getElementById('snapDownloadThumbBtn');
+    if (thumbObjectUrl) {
+      URL.revokeObjectURL(thumbObjectUrl);
+      thumbObjectUrl = null;
+    }
     if (data.thumbnail) {
-      thumbEl.src = `${settings.serverUrl}/api/proxy-image?url=${encodeURIComponent(data.thumbnail)}`;
-      thumbEl.classList.remove('hidden');
+      const thumbUrl = `${settings.serverUrl}/api/proxy-image?url=${encodeURIComponent(data.thumbnail)}`;
+      try {
+        const imgResp = await fetch(thumbUrl, { headers: buildAuthHeaders() });
+        if (imgResp.ok) {
+          const blob = await imgResp.blob();
+          thumbObjectUrl = URL.createObjectURL(blob);
+          thumbEl.src = thumbObjectUrl;
+          thumbEl.classList.remove('hidden');
+        } else {
+          thumbEl.classList.add('hidden');
+        }
+      } catch {
+        thumbEl.classList.add('hidden');
+      }
       thumbBtn.classList.remove('hidden');
     } else {
       thumbEl.classList.add('hidden');
@@ -521,8 +566,13 @@ async function syncSiteCookies() {
 
     const resp = await fetch(`${settings.serverUrl}/api/cookies/upload`, {
       method: 'POST',
+      headers: buildAuthHeaders(),
       body: fd
     });
+    if (resp.status === 401) {
+      showToast(t('serverAuthErr'));
+      return;
+    }
     if (!resp.ok) throw new Error('HTTP ' + resp.status);
     showToast(t('cookiesSynced'));
   } catch {
@@ -534,10 +584,17 @@ async function checkServerHealth() {
   const el = document.getElementById('serverHealthBadge');
   el.className = 'server-health';
   try {
-    const resp = await fetch(`${settings.serverUrl}/api/cookies/status`);
+    const resp = await fetch(`${settings.serverUrl}/api/cookies/status`, {
+      headers: buildAuthHeaders()
+    });
     if (resp.ok) {
       el.textContent = t('serverOk');
       el.classList.add('is-ok');
+      return;
+    }
+    if (resp.status === 401) {
+      el.textContent = t('serverAuthErr');
+      el.classList.add('is-err');
       return;
     }
   } catch {
@@ -552,6 +609,7 @@ function toggleSettings(show) {
   document.getElementById('settingsView').classList.toggle('hidden', !show);
   if (show) {
     document.getElementById('serverUrlInput').value = settings.serverUrl;
+    document.getElementById('accessPasswordInput').value = settings.accessPassword || '';
     document.getElementById('minSizeSelect').value = String(settings.minSizeBytes);
     document.getElementById('themeSelect').value = settings.theme;
     document.getElementById('langSelect').value = settings.lang;
@@ -627,6 +685,7 @@ async function init() {
   document.getElementById('saveSettingsBtn').addEventListener('click', async () => {
     const next = {
       serverUrl: (document.getElementById('serverUrlInput').value.trim() || DEFAULT_SETTINGS.serverUrl).replace(/\/+$/, ''),
+      accessPassword: document.getElementById('accessPasswordInput').value,
       minSizeBytes: Number(document.getElementById('minSizeSelect').value) || 0,
       theme: document.getElementById('themeSelect').value === 'dark' ? 'dark' : 'light',
       lang: document.getElementById('langSelect').value === 'en' ? 'en' : 'zh'

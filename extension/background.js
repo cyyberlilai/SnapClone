@@ -131,8 +131,41 @@ function deriveFilename(url, format, tabTitle) {
   return `${baseTitle}.${ext}`;
 }
 
+let configuredServerOrigin = '';
+
+function updateServerOrigin(serverUrl) {
+  try {
+    configuredServerOrigin = serverUrl ? new URL(serverUrl).origin.toLowerCase() : '';
+  } catch {
+    configuredServerOrigin = '';
+  }
+}
+
+chrome.storage.local.get({ serverUrl: '' }, (data) => {
+  updateServerOrigin(data.serverUrl);
+});
+
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName === 'local' && changes.serverUrl) {
+    updateServerOrigin(changes.serverUrl.newValue);
+  }
+});
+
 function isInternalSnapCloneUrl(url) {
-  return /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/api\//i.test(url);
+  if (/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/api\//i.test(url)) {
+    return true;
+  }
+  if (configuredServerOrigin) {
+    try {
+      const parsed = new URL(url);
+      if (parsed.origin.toLowerCase() === configuredServerOrigin && parsed.pathname.startsWith('/api/')) {
+        return true;
+      }
+    } catch {
+      return false;
+    }
+  }
+  return false;
 }
 
 chrome.webRequest.onHeadersReceived.addListener(
