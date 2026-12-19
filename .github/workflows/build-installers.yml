@@ -37,11 +37,12 @@ jobs:
       - name: Build Windows binary with PyInstaller
         run: python packaging/build.py --ffmpeg packaging/bin/ffmpeg.exe
 
-      - name: Verify bundled desktop assets
+      - name: Verify bundled desktop assets & smoke test
         shell: pwsh
         run: |
           if (!(Test-Path "dist/SnapClone/SnapClone.exe")) { throw "Missing SnapClone.exe" }
           if (!(Test-Path "dist/SnapClone/_internal/static/desktop.html")) { throw "Missing static/desktop.html in bundle" }
+          & "dist/SnapClone/SnapClone.exe" --smoke-test --port 0
 
       - name: Build Windows 11 EXE Installer (Inno Setup)
         run: |
@@ -88,6 +89,7 @@ jobs:
           lipo -archs dist/SnapClone.app/Contents/MacOS/SnapClone | grep -q arm64
           test -f dist/SnapClone.app/Contents/Resources/static/desktop.html
           test -f dist/SnapClone-macOS-AppleSilicon.dmg
+          dist/SnapClone.app/Contents/MacOS/SnapClone --smoke-test --port 0
 
       - name: Upload Apple Silicon DMG
         uses: actions/upload-artifact@v4
@@ -129,6 +131,7 @@ jobs:
           lipo -archs dist/SnapClone.app/Contents/MacOS/SnapClone | grep -q x86_64
           test -f dist/SnapClone.app/Contents/Resources/static/desktop.html
           test -f dist/SnapClone-macOS-Intel.dmg
+          dist/SnapClone.app/Contents/MacOS/SnapClone --smoke-test --port 0
 
       - name: Upload Intel DMG
         uses: actions/upload-artifact@v4
