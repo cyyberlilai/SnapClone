@@ -1155,17 +1155,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
 
                 const existingUrl = urlInput ? urlInput.value.trim() : '';
-                if (action === 'youtube-mp3') {
-                    if (existingUrl) {
-                        window.location.href = `/api/download-audio?url=${encodeURIComponent(existingUrl)}`;
-                    } else if (urlInput) {
-                        pendingToolAction = 'youtube-mp3';
-                        urlInput.placeholder = window.t('urlPlaceholderYtMp3');
-                        urlInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                        urlInput.focus();
-                    }
-                } else if (action === 'youtube-transcript' || action === 'bilibili-subtitles') {
-                    const phKey = action === 'bilibili-subtitles' ? 'urlPlaceholderBiliSub' : 'urlPlaceholderYtSub';
+                if (action === 'video-subtitles') {
                     if (existingUrl) {
                         if (currentExtractedUrl === existingUrl && !resultDiv.classList.contains('hidden')) {
                             fetchAndRenderSubtitles();
@@ -1175,7 +1165,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         }
                     } else if (urlInput) {
                         pendingToolAction = 'subtitles';
-                        urlInput.placeholder = window.t(phKey);
+                        urlInput.placeholder = window.t('urlPlaceholderSubtitles');
                         urlInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
                         urlInput.focus();
                     }

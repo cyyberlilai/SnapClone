@@ -8,14 +8,14 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Noto+Sans+SC:wght@400;500;700;900&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/style.css?v=30">
+    <link rel="stylesheet" href="/static/style.css?v=32">
     <script>
         (function() {
             const theme = localStorage.getItem('snapclone_theme') || 'light';
             if (theme === 'dark') document.documentElement.classList.add('dark-mode');
         })();
     </script>
-    <script src="/static/i18n.js?v=32"></script>
+    <script src="/static/i18n.js?v=34"></script>
 </head>
 <body>
     <!-- Background Ethereal Blobs -->
@@ -53,31 +53,30 @@
                     </button>
                     <div id="toolsDropdown" class="nav-tools-dropdown hidden" role="menu">
                         <button type="button" class="nav-tools-item" data-tool-action="video-mp3" role="menuitem">
-                            <span class="nav-tools-icon" aria-hidden="true">🎵</span>
+                            <span class="nav-tools-icon" aria-hidden="true">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M9 18V5l12-2v13"></path>
+                                    <circle cx="6" cy="18" r="3"></circle>
+                                    <circle cx="18" cy="16" r="3"></circle>
+                                </svg>
+                            </span>
                             <span class="nav-tools-meta">
                                 <span class="nav-tools-title" data-i18n="toolVideoToMp3">视频转 MP3</span>
-                                <span class="nav-tools-desc" data-i18n="toolVideoToMp3Desc">本地视频或任意链接提取音频</span>
+                                <span class="nav-tools-desc" data-i18n="toolVideoToMp3Desc">支持本地视频转码 &amp; 任意链接提取</span>
                             </span>
                         </button>
-                        <button type="button" class="nav-tools-item" data-tool-action="youtube-mp3" role="menuitem">
-                            <span class="nav-tools-icon" aria-hidden="true">▶️</span>
-                            <span class="nav-tools-meta">
-                                <span class="nav-tools-title" data-i18n="toolYoutubeToMp3">YouTube 转 MP3</span>
-                                <span class="nav-tools-desc" data-i18n="toolYoutubeToMp3Desc">一键提取 YouTube 高音质 MP3</span>
+                        <button type="button" class="nav-tools-item" data-tool-action="video-subtitles" role="menuitem">
+                            <span class="nav-tools-icon" aria-hidden="true">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                                    <polyline points="14 2 14 8 20 8"></polyline>
+                                    <line x1="8" y1="13" x2="16" y2="13"></line>
+                                    <line x1="8" y1="17" x2="13" y2="17"></line>
+                                </svg>
                             </span>
-                        </button>
-                        <button type="button" class="nav-tools-item" data-tool-action="youtube-transcript" role="menuitem">
-                            <span class="nav-tools-icon" aria-hidden="true">📝</span>
                             <span class="nav-tools-meta">
-                                <span class="nav-tools-title" data-i18n="toolYoutubeTranscript">YouTube 字幕逐字稿</span>
-                                <span class="nav-tools-desc" data-i18n="toolYoutubeTranscriptDesc">提取人工与自动生成 CC 字幕</span>
-                            </span>
-                        </button>
-                        <button type="button" class="nav-tools-item" data-tool-action="bilibili-subtitles" role="menuitem">
-                            <span class="nav-tools-icon" aria-hidden="true">📺</span>
-                            <span class="nav-tools-meta">
-                                <span class="nav-tools-title" data-i18n="toolBilibiliSubtitles">B 站字幕提取</span>
-                                <span class="nav-tools-desc" data-i18n="toolBilibiliSubtitlesDesc">提取 Bilibili CC 与 AI 字幕</span>
+                                <span class="nav-tools-title" data-i18n="toolSubtitlesExtract">字幕 / 逐字稿提取</span>
+                                <span class="nav-tools-desc" data-i18n="toolSubtitlesExtractDesc">支持 YouTube · B 站等平台字幕</span>
                             </span>
                         </button>
                     </div>
@@ -474,7 +473,7 @@
                     <span class="hero-badge-dot" aria-hidden="true"></span>
                     <span data-i18n="extBadge">浏览器扩展 · Chrome / Edge</span>
                 </div>
-                <h2 id="extShowcaseTitle" data-i18n="extTitle">SnapClone Extension</h2>
+                <h2 id="extShowcaseTitle" data-i18n="extTitle">SnapClone 扩展</h2>
                 <p class="ext-desc" data-i18n="extDesc">无需复制粘贴链接，浏览任意网页时自动嗅探视频与音频流；支持弹窗内嵌预览、一键原画解析、M3U8 无损合流及站点 Cookies 同步。</p>
 
                 <div class="ext-cta-row">
@@ -622,6 +621,6 @@
             <span class="footer-privacy" data-i18n="footerPrivacy">Cookies 仅在本地处理 · 不上传第三方</span>
         </footer>
     </div>
-    <script src="/static/script.js?v=21"></script>
+    <script src="/static/script.js?v=22"></script>
 </body>
 </html>
