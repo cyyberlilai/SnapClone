@@ -9,7 +9,7 @@
   --brand-grad: linear-gradient(135deg, #fde047 0%, #f59e0b 100%);
   --brand-amber: #f59e0b;
   --brand-dark: #18181b;
-  --accent-action: #d97706;
+  --accent-action: #f59e0b;
   --tooltip-bg: rgba(39, 39, 42, 0.95);
   --tooltip-fg: #facc15;
   --danger: #dc2626;
@@ -185,9 +185,17 @@ button, input, select {
 .snap-brand-mini {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   min-width: 0;
   flex: 1;
+}
+
+.snap-brand-logo {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  object-fit: contain;
+  display: block;
 }
 
 .snap-page-meta {

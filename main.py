@@ -1461,7 +1461,7 @@ def transcribe_url_via_asr(url: str, lang: str = "auto", groq_api_key: Optional[
     if not use_groq and backends["engine"] != "whisper-cli":
         raise HTTPException(
             status_code=400,
-            detail="未检测到本地 Whisper 模型，请填写 Groq API Key 或在本机配置 whisper-cli 与 GGML 模型",
+            detail="请先填写你的 Groq API Key（gsk_...）以启用云端 AI 语音识别",
         )
 
     ffmpeg_bin = FFMPEG_BIN or shutil.which("ffmpeg")

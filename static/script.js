@@ -44,6 +44,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const subTrackSelect = document.getElementById('subTrackSelect');
     const subtitlePanel = document.getElementById('subtitlePanel');
     const subPanelTitleFallback = document.getElementById('subPanelTitleFallback');
+    const subModeTabs = document.getElementById('subModeTabs');
     const subModeTranscriptBtn = document.getElementById('subModeTranscriptBtn');
     const subModeTimestampedBtn = document.getElementById('subModeTimestampedBtn');
     const subModeCuesBtn = document.getElementById('subModeCuesBtn');
@@ -64,6 +65,22 @@ document.addEventListener('DOMContentLoaded', () => {
     const subAiTranscribeLabel = document.getElementById('subAiTranscribeLabel');
     const subAiEngineBadge = document.getElementById('subAiEngineBadge');
     const subGroqKeyInput = document.getElementById('subGroqKeyInput');
+    const subGroqGuide = document.getElementById('subGroqGuide');
+    let lastAsrInfo = null;
+    if (subGroqKeyInput) {
+        try {
+            const savedKey = localStorage.getItem('snapclone_groq_key');
+            if (savedKey) subGroqKeyInput.value = savedKey;
+        } catch (_) {}
+        subGroqKeyInput.addEventListener('input', () => {
+            subGroqKeyInput.classList.remove('is-needs-key');
+            try {
+                const v = subGroqKeyInput.value.trim();
+                if (v) localStorage.setItem('snapclone_groq_key', v);
+                else localStorage.removeItem('snapclone_groq_key');
+            } catch (_) {}
+        });
+    }
     const subPreviewBox = document.getElementById('subPreviewBox');
     const subStatsBar = document.getElementById('subStatsBar');
     const mp3Card = document.getElementById('mp3Card');
@@ -81,6 +98,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     let currentExtractedUrl = '';
     let currentMediaTitle = 'video';
+    let currentPartsState = null;
+    let partBatchFeedbackTimer = null;
     let subtitleTracks = [];
     let subtitleContent = { cues: [], plain_text: '', srt_text: '', vtt_text: '' };
     let subtitleMode = 'transcript';
@@ -90,6 +109,8 @@ document.addEventListener('DOMContentLoaded', () => {
     let selectedThumbFile = null;
     let selectedVideoFile = null;
     let selectedMp3File = null;
+    let thumbBatchPanel = null;
+    let videoBatchPanel = null;
     let deskMacArch = 'arm64';
     const deskCtaRow = document.getElementById('deskCtaRow');
     const deskWinDlBtn = document.getElementById('deskWinDlBtn');
@@ -128,16 +149,25 @@ document.addEventListener('DOMContentLoaded', () => {
             syncDesktopMacArch();
         }
         const mp3NameEl = document.getElementById('mp3FileName');
-        if (mp3NameEl && typeof selectedMp3File !== 'undefined' && !selectedMp3File) {
-            mp3NameEl.textContent = window.t('noFileChosen');
+        if (mp3NameEl) {
+            mp3NameEl.textContent = selectedMp3File ? selectedMp3File.name : window.t('noFileChosen');
         }
         const thumbNameEl = document.getElementById('fileNameThumb');
-        if (thumbNameEl && typeof selectedThumbFile !== 'undefined' && !selectedThumbFile) {
-            thumbNameEl.textContent = window.t('noFileChosen');
+        if (thumbNameEl) {
+            thumbNameEl.textContent = selectedThumbFile ? selectedThumbFile.name : window.t('noFileChosen');
         }
         const videoNameEl = document.getElementById('fileNameVideo');
-        if (videoNameEl && typeof selectedVideoFile !== 'undefined' && !selectedVideoFile) {
-            videoNameEl.textContent = window.t('noFileChosen');
+        if (videoNameEl) {
+            videoNameEl.textContent = selectedVideoFile ? selectedVideoFile.name : window.t('noFileChosen');
+        }
+        if (cookiesFileName) {
+            cookiesFileName.textContent = selectedCookiesFile ? selectedCookiesFile.name : window.t('noFileChosen');
+        }
+        if (typeof syncAllBatchPanels === 'function') {
+            syncAllBatchPanels();
+        }
+        if (typeof currentPartsState !== 'undefined' && currentPartsState && typeof renderPartsBar === 'function') {
+            renderPartsBar(currentPartsState);
         }
         if (lang === 'zh') {
             langBoxPrimary.textContent = '中';
@@ -396,7 +426,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const el = document.getElementById(elId);
         const iconSvg = `
             <svg viewBox="0 0 24 24" style="width: 1.2rem; height: 1.2rem; flex-shrink: 0;" xmlns="http://www.w3.org/2000/svg">
-                <circle cx="12" cy="12" r="10" fill="#ef4444"/>
+                <circle cx="12" cy="12" r="10" fill="currentColor"/>
                 <text x="12" y="18" fill="white" font-family="Georgia, serif" font-weight="900" font-style="italic" font-size="16" text-anchor="middle">i</text>
             </svg>
         `;
@@ -428,6 +458,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const mediaPartBar = document.getElementById('mediaPartBar');
     const mediaPartBadge = document.getElementById('mediaPartBadge');
     const mediaPartSelect = document.getElementById('mediaPartSelect');
+    const mediaPartAddBatchBtn = document.getElementById('mediaPartAddBatchBtn');
+    const mediaPartDownloadAllBtn = document.getElementById('mediaPartDownloadAllBtn');
 
     function formatPartDuration(secs) {
         const total = Math.max(0, Math.floor(Number(secs) || 0));
@@ -444,10 +476,12 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!mediaPartBar || !mediaPartSelect || !mediaPartBadge) return;
         const items = parts && Array.isArray(parts.items) ? parts.items : [];
         if (items.length <= 1) {
+            currentPartsState = null;
             mediaPartBar.classList.add('hidden');
             mediaPartSelect.innerHTML = '';
             return;
         }
+        currentPartsState = parts;
         const curr = Number(parts.current_index || 1);
         const total = Number(parts.total || items.length);
         mediaPartBadge.textContent = (window.t('mediaPartBadgeTpl') || '多 P 合集 · 当前 P{curr} / 共 {total} P')
@@ -457,11 +491,69 @@ document.addEventListener('DOMContentLoaded', () => {
         items.forEach((it) => {
             const opt = document.createElement('option');
             opt.value = it.url;
-            opt.textContent = `P${it.index} · ${it.title}${formatPartDuration(it.duration)}`;
+            const partTitle = (it.title || `P${it.index}`).trim();
+            opt.textContent = `P${it.index} · ${partTitle}${formatPartDuration(it.duration)}`;
             if (Number(it.index) === curr) opt.selected = true;
             mediaPartSelect.appendChild(opt);
         });
+        if (mediaPartDownloadAllBtn) {
+            const dlTpl = window.t('mediaPartDownloadAllBtn') || '全部下载 ({count} P)';
+            mediaPartDownloadAllBtn.textContent = dlTpl.replace('{count}', String(total));
+        }
+        if (mediaPartAddBatchBtn) {
+            mediaPartAddBatchBtn.classList.remove('is-added');
+            mediaPartAddBatchBtn.textContent = window.t('mediaPartAddBatchBtn') || '加入批量';
+        }
         mediaPartBar.classList.remove('hidden');
+    }
+
+    function buildPartsBatchFile() {
+        const items = currentPartsState && Array.isArray(currentPartsState.items)
+            ? currentPartsState.items
+            : [];
+        const urls = items.map((it) => String(it && it.url ? it.url : '').trim()).filter(Boolean);
+        if (!urls.length) return null;
+        const safeBase = String(currentMediaTitle || 'anthology')
+            .replace(/[\\/:*?"<>|\r\n]+/g, '_')
+            .trim()
+            .slice(0, 48) || 'anthology';
+        const fileName = `${safeBase}_${urls.length}P.txt`;
+        return new File([urls.join('\n') + '\n'], fileName, { type: 'text/plain' });
+    }
+
+    if (mediaPartAddBatchBtn) {
+        mediaPartAddBatchBtn.addEventListener('click', () => {
+            const file = buildPartsBatchFile();
+            if (!file) return;
+            if (typeof setSelectedVideoFile === 'function') setSelectedVideoFile(file);
+            if (typeof setSelectedThumbFile === 'function') setSelectedThumbFile(file);
+            const count = currentPartsState.items.length;
+            mediaPartAddBatchBtn.classList.add('is-added');
+            mediaPartAddBatchBtn.textContent = (window.t('mediaPartAddedBatchBtn') || '已加入批量 ({count})')
+                .replace('{count}', String(count));
+            clearTimeout(partBatchFeedbackTimer);
+            partBatchFeedbackTimer = setTimeout(() => {
+                mediaPartAddBatchBtn.classList.remove('is-added');
+                mediaPartAddBatchBtn.textContent = window.t('mediaPartAddBatchBtn') || '加入批量';
+            }, 2000);
+            const batchTarget = document.getElementById('batchVideoDownloadBtn');
+            if (batchTarget) {
+                batchTarget.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+        });
+    }
+
+    if (mediaPartDownloadAllBtn) {
+        mediaPartDownloadAllBtn.addEventListener('click', () => {
+            const file = buildPartsBatchFile();
+            if (!file) return;
+            if (typeof setSelectedVideoFile === 'function') setSelectedVideoFile(file);
+            const videoBtn = document.getElementById('batchVideoDownloadBtn');
+            if (videoBtn) {
+                videoBtn.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                videoBtn.click();
+            }
+        });
     }
 
     if (mediaPartSelect) {
@@ -471,7 +563,32 @@ document.addEventListener('DOMContentLoaded', () => {
             const keepSubOpen = subtitlePanel && !subtitlePanel.classList.contains('hidden');
             if (keepSubOpen) pendingToolAction = 'subtitles';
             urlInput.value = nextUrl;
+            if (typeof syncUrlClearBtn === 'function') syncUrlClearBtn();
             extractBtn.click();
+        });
+    }
+
+    const urlClearBtn = document.getElementById('urlClearBtn');
+
+    function syncUrlClearBtn() {
+        if (!urlClearBtn || !urlInput) return;
+        urlClearBtn.classList.toggle('hidden', urlInput.value.length === 0);
+    }
+
+    if (urlInput) {
+        urlInput.addEventListener('input', syncUrlClearBtn);
+        urlInput.addEventListener('change', syncUrlClearBtn);
+        syncUrlClearBtn();
+    }
+
+    if (urlClearBtn) {
+        urlClearBtn.addEventListener('click', () => {
+            if (!urlInput) return;
+            urlInput.value = '';
+            syncUrlClearBtn();
+            const errEl = document.getElementById('error');
+            if (errEl) errEl.classList.add('hidden');
+            urlInput.focus();
         });
     }
 
@@ -533,6 +650,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     subHintBanner.classList.remove('is-success');
                     if (subHintText) subHintText.textContent = '';
                     if (subAiFallbackRow) subAiFallbackRow.classList.add('hidden');
+                    if (subGroqGuide) subGroqGuide.classList.add('hidden');
                 }
                 resultDiv.classList.remove('hidden');
 
@@ -540,8 +658,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 pendingToolAction = '';
                 if (actionToRun === 'subtitles' && typeof fetchAndRenderSubtitles === 'function') {
                     await fetchAndRenderSubtitles();
-                } else if (actionToRun === 'youtube-mp3' && dlAudioBtn) {
-                    dlAudioBtn.click();
+                } else {
+                    resultDiv.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                    if (actionToRun === 'youtube-mp3' && dlAudioBtn) {
+                        dlAudioBtn.click();
+                    }
                 }
             } else {
                 showError(window.t('errParseFail') + (data.error || window.t('errUnknown')));
@@ -580,6 +701,36 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
+    function summarizeBatchFailureReason(rawError) {
+        const raw = String(rawError || '').trim();
+        if (!raw) return window.t('errUnknown');
+        const lower = raw.toLowerCase();
+        if (lower.includes('failed to resolve') || lower.includes('nameresolutionerror') || lower.includes('nodename nor servname')) {
+            return window.t('batchFailErrDns');
+        }
+        if (lower.includes('timed out') || lower.includes('timeouterror')) {
+            return window.t('batchFailErrTimeout');
+        }
+        if (lower.includes('http error 403') || lower.includes('status 403')) {
+            return window.t('batchFailErr403');
+        }
+        if (lower.includes('http error 404') || lower.includes('status 404')) {
+            return window.t('batchFailErr404');
+        }
+        if (lower.includes('only available when logged in') || lower.includes('private video') || lower.includes('sign in')) {
+            return window.t('batchFailErrAuth');
+        }
+        if (lower.includes('unsupported url')) {
+            return window.t('batchFailErrUnsupported');
+        }
+        return raw
+            .replace(/^ERROR:\s*/i, '')
+            .replace(/^\[[^\]]+\]\s*[^:]{1,48}:\s*/i, '')
+            .replace(/\s*\(caused by[\s\S]*$/i, '')
+            .replace(/\s+/g, ' ')
+            .trim() || raw;
+    }
+
     function renderBatchFailures(boxEl, failures) {
         if (!boxEl) return;
         const list = Array.isArray(failures) ? failures : [];
@@ -589,36 +740,121 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
         const title = window.t('batchFailSummaryTitle').replace('{fail}', String(list.length));
-        const itemsHtml = list.map((item) => (
-            `<li class="batch-failure-item">` +
-            `<div class="batch-failure-url">#${escapeHtml(String(item.index || '?'))} · ${escapeHtml(item.url || '')}</div>` +
-            `<div class="batch-failure-reason">${escapeHtml(item.error || window.t('errUnknown'))}</div>` +
-            `</li>`
-        )).join('');
+        const rawToggleLabel = window.t('batchFailRawToggle');
+        const itemsHtml = list.map((item) => {
+            const rawUrl = String(item.url || '');
+            const rawErr = String(item.error || window.t('errUnknown'));
+            const summary = summarizeBatchFailureReason(rawErr);
+            const showRaw = rawErr && rawErr !== summary;
+            const rawHtml = showRaw
+                ? `<details class="batch-failure-raw"><summary>${escapeHtml(rawToggleLabel)}</summary><code>${escapeHtml(rawErr)}</code></details>`
+                : '';
+            return (
+                `<li class="batch-failure-item">` +
+                `<div class="batch-failure-url" title="${escapeHtml(rawUrl)}">#${escapeHtml(String(item.index || '?'))} · ${escapeHtml(rawUrl)}</div>` +
+                `<div class="batch-failure-reason-row">` +
+                `<div class="batch-failure-reason" title="${escapeHtml(rawErr)}">${escapeHtml(summary)}</div>` +
+                `${rawHtml}` +
+                `</div>` +
+                `</li>`
+            );
+        }).join('');
         boxEl.innerHTML = `<div class="batch-failures-title">${escapeHtml(title)}</div><ul class="batch-failures-list">${itemsHtml}</ul>`;
         boxEl.classList.remove('hidden');
     }
 
-    function resetBatchProgressUi(containerEl, cancelBtn, failuresBoxEl) {
-        if (containerEl) {
-            containerEl.classList.remove('is-completed', 'is-partial', 'is-failed', 'is-cancelled');
-        }
-        if (failuresBoxEl) {
-            failuresBoxEl.classList.add('hidden');
-            failuresBoxEl.innerHTML = '';
-        }
-        if (cancelBtn) {
-            cancelBtn.disabled = false;
-            cancelBtn.textContent = window.t('batchCancelBtn');
-            cancelBtn.classList.remove('hidden');
-        }
+    function setBatchStatusText(statusEl, statusKey) {
+        if (!statusEl || !statusKey) return;
+        statusEl.setAttribute('data-i18n', statusKey);
+        statusEl.textContent = window.t(statusKey);
     }
 
-    function attachBatchCancelHandler(cancelBtn, batchId) {
-        if (!cancelBtn) return;
-        cancelBtn.onclick = async () => {
-            cancelBtn.disabled = true;
-            cancelBtn.textContent = window.t('batchCancelling');
+    function formatBatchTemplate(key, vars) {
+        let text = window.t(key);
+        if (vars) {
+            Object.keys(vars).forEach((k) => {
+                text = text.replace(`{${k}}`, String(vars[k]));
+            });
+        }
+        return text;
+    }
+
+    function syncBatchPanelUi(panel) {
+        if (!panel || !panel.state) return;
+        const st = panel.state;
+        if (st.statusKey) {
+            setBatchStatusText(panel.statusEl, st.statusKey);
+        }
+        if (panel.detailEl) {
+            if (st.detailKey) {
+                panel.detailEl.textContent = formatBatchTemplate(st.detailKey, st.detailVars);
+            } else {
+                panel.detailEl.textContent = st.detailRaw || '';
+            }
+        }
+        if (panel.speedEl) {
+            panel.speedEl.textContent = window.t('labelSpeed') + (st.speed || '0 KB/s');
+        }
+        if (panel.etaEl) {
+            panel.etaEl.textContent = window.t('labelETA') + (st.eta || '--:--');
+        }
+        if (panel.countEl) {
+            panel.countEl.textContent = formatBatchTemplate('thumbStatsCount', {
+                curr: st.processed ?? 0,
+                total: st.total ?? 0,
+            });
+        }
+        if (panel.okEl) {
+            panel.okEl.textContent = formatBatchTemplate('thumbStatsOk', {
+                ok: st.succeeded ?? 0,
+            });
+        }
+        if (panel.cancelBtn && !panel.cancelBtn.classList.contains('hidden')) {
+            panel.cancelBtn.textContent = window.t(st.cancelling ? 'batchCancelling' : 'batchCancelBtn');
+        }
+        renderBatchFailures(panel.failuresBoxEl, st.failures);
+    }
+
+    function syncAllBatchPanels() {
+        syncBatchPanelUi(thumbBatchPanel);
+        syncBatchPanelUi(videoBatchPanel);
+    }
+
+    function resetBatchProgressUi(panel) {
+        if (!panel) return;
+        panel.state = {
+            statusKey: 'statusPreparing',
+            detailKey: '',
+            detailVars: null,
+            detailRaw: '',
+            failures: [],
+            speed: '0 KB/s',
+            eta: '--:--',
+            processed: 0,
+            total: 0,
+            succeeded: 0,
+            cancelling: false,
+        };
+        if (panel.containerEl) {
+            panel.containerEl.classList.remove('is-completed', 'is-partial', 'is-failed', 'is-cancelled');
+        }
+        if (panel.failuresBoxEl) {
+            panel.failuresBoxEl.classList.add('hidden');
+            panel.failuresBoxEl.innerHTML = '';
+        }
+        if (panel.cancelBtn) {
+            panel.cancelBtn.disabled = false;
+            panel.cancelBtn.classList.remove('hidden');
+        }
+        syncBatchPanelUi(panel);
+    }
+
+    function attachBatchCancelHandler(panel, batchId) {
+        if (!panel || !panel.cancelBtn) return;
+        panel.cancelBtn.onclick = async () => {
+            panel.cancelBtn.disabled = true;
+            if (panel.state) panel.state.cancelling = true;
+            panel.cancelBtn.textContent = window.t('batchCancelling');
             try {
                 await fetch(`/api/batch-cancel/${encodeURIComponent(batchId)}`, { method: 'POST' });
             } catch (_) {
@@ -627,35 +863,46 @@ document.addEventListener('DOMContentLoaded', () => {
         };
     }
 
-    function applyBatchCompletionState({ progress, containerEl, detailEl, failuresBoxEl, cancelBtn, zipName, allSuccessKey }) {
-        if (cancelBtn) cancelBtn.classList.add('hidden');
+    function applyBatchCompletionState({ panel, progress, zipName, allSuccessKey }) {
+        if (!panel) return;
+        if (panel.cancelBtn) panel.cancelBtn.classList.add('hidden');
         const failures = Array.isArray(progress.failures) ? progress.failures : [];
         const failed = Number(progress.failed || failures.length || 0);
         const succeeded = Number(progress.succeeded ?? Math.max(0, Number(progress.total || 0) - failed));
+        const st = panel.state || (panel.state = {});
 
-        if (containerEl) {
-            containerEl.classList.remove('is-completed', 'is-partial', 'is-failed', 'is-cancelled');
+        if (panel.containerEl) {
+            panel.containerEl.classList.remove('is-completed', 'is-partial', 'is-failed', 'is-cancelled');
             if (failed > 0 && succeeded > 0) {
-                containerEl.classList.add('is-partial');
+                panel.containerEl.classList.add('is-partial');
             } else if (failed > 0 && succeeded === 0) {
-                containerEl.classList.add('is-failed');
+                panel.containerEl.classList.add('is-failed');
             } else {
-                containerEl.classList.add('is-completed');
+                panel.containerEl.classList.add('is-completed');
             }
         }
 
-        if (detailEl) {
-            if (failed > 0 && succeeded === 0) {
-                detailEl.textContent = window.t('msgBatchAllFailed').replace('{fail}', String(failed));
-            } else if (failed > 0) {
-                detailEl.textContent = window.t('msgBatchPartial')
-                    .replace('{ok}', String(succeeded))
-                    .replace('{fail}', String(failed));
-            } else {
-                detailEl.textContent = window.t(allSuccessKey);
-            }
+        if (failed > 0 && succeeded === 0) {
+            st.statusKey = 'statusAllFailed';
+            st.detailKey = 'msgBatchAllFailed';
+            st.detailVars = { fail: failed };
+        } else if (failed > 0) {
+            st.statusKey = 'statusPartial';
+            st.detailKey = 'msgBatchPartial';
+            st.detailVars = { ok: succeeded, fail: failed };
+        } else {
+            st.statusKey = 'statusCompleted';
+            st.detailKey = allSuccessKey;
+            st.detailVars = null;
         }
-        renderBatchFailures(failuresBoxEl, failures);
+        st.detailRaw = '';
+        st.failures = failures;
+        st.total = Number(progress.total || (succeeded + failed) || st.total || 0);
+        st.succeeded = succeeded;
+        st.processed = Math.min(st.total, succeeded + failed) || st.total;
+        st.cancelling = false;
+        syncBatchPanelUi(panel);
+
         if (progress.zip_url) {
             triggerDownload(progress.zip_url, zipName);
         }
@@ -680,8 +927,22 @@ document.addEventListener('DOMContentLoaded', () => {
     const thumbProgressPercentText = document.getElementById('thumbProgressPercentText');
     const thumbProgressStatusText = document.getElementById('thumbProgressStatusText');
     const thumbProgressDetailMsg = document.getElementById('thumbProgressDetailMsg');
+    const thumbProgressCountText = document.getElementById('thumbProgressCountText');
+    const thumbProgressOkText = document.getElementById('thumbProgressOkText');
     const thumbCancelBtn = document.getElementById('thumbCancelBtn');
     const thumbBatchFailures = document.getElementById('thumbBatchFailures');
+    thumbBatchPanel = {
+        containerEl: thumbProgressPanel ? thumbProgressPanel.querySelector('.progress-container') : null,
+        statusEl: thumbProgressStatusText,
+        detailEl: thumbProgressDetailMsg,
+        failuresBoxEl: thumbBatchFailures,
+        cancelBtn: thumbCancelBtn,
+        speedEl: null,
+        etaEl: null,
+        countEl: thumbProgressCountText,
+        okEl: thumbProgressOkText,
+        state: null,
+    };
 
     batchDownloadBtn.addEventListener('click', async () => {
         const file = selectedThumbFile || (batchFileInput && batchFileInput.files[0]);
@@ -690,8 +951,7 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('batchError').classList.add('hidden');
         batchDownloadBtn.disabled = true;
         thumbProgressPanel.classList.remove('hidden');
-        const thumbContainer = thumbProgressPanel.querySelector('.progress-container');
-        resetBatchProgressUi(thumbContainer, thumbCancelBtn, thumbBatchFailures);
+        resetBatchProgressUi(thumbBatchPanel);
         if (thumbProgressFill) thumbProgressFill.style.width = '0%';
         if (thumbProgressPercentText) thumbProgressPercentText.textContent = '0%';
 
@@ -704,43 +964,51 @@ document.addEventListener('DOMContentLoaded', () => {
 
             if (data.success) {
                 const batchId = data.batch_id;
-                attachBatchCancelHandler(thumbCancelBtn, batchId);
+                attachBatchCancelHandler(thumbBatchPanel, batchId);
                 const eventSource = new EventSource(`/api/progress/${batchId}`);
 
                 eventSource.onmessage = (event) => {
                     const progress = JSON.parse(event.data);
 
-                    if (progress.status === 'preparing' || progress.status === 'downloading' || progress.status === 'zipping' || progress.status === 'completed' || progress.status === 'cancelled') {
+                    if (progress.status === 'preparing' || progress.status === 'downloading' || progress.status === 'zipping') {
                         const percent = progress.percent || 0;
                         thumbProgressFill.style.width = `${percent}%`;
                         thumbProgressPercentText.textContent = `${Math.round(percent)}%`;
 
-                        const statusKey = 'status' + progress.status.charAt(0).toUpperCase() + progress.status.slice(1);
-                        thumbProgressStatusText.textContent = window.t(statusKey);
-
+                        const st = thumbBatchPanel.state;
+                        st.statusKey = 'status' + progress.status.charAt(0).toUpperCase() + progress.status.slice(1);
+                        st.total = Number(progress.total || st.total || 0);
+                        st.succeeded = Number(progress.succeeded || 0);
+                        const doneCount = st.succeeded + Number(progress.failed || 0);
+                        st.processed = progress.status === 'zipping'
+                            ? st.total
+                            : Math.min(st.total, Math.max(doneCount, Number(progress.current_item || 0)));
                         if (progress.status === 'downloading' && progress.current_item) {
-                            thumbProgressDetailMsg.textContent = window.t('msgFetchingThumb')
-                                .replace('{curr}', progress.current_item)
-                                .replace('{total}', progress.total);
+                            st.detailKey = 'msgFetchingThumb';
+                            st.detailVars = { curr: progress.current_item, total: progress.total };
+                            st.detailRaw = '';
                         } else if (progress.status === 'zipping') {
-                            thumbProgressDetailMsg.textContent = window.t('msgZipping');
+                            st.detailKey = 'msgZipping';
+                            st.detailVars = null;
+                            st.detailRaw = '';
                         } else {
-                            thumbProgressDetailMsg.textContent = progress.msg;
+                            st.detailKey = '';
+                            st.detailVars = null;
+                            st.detailRaw = progress.msg || '';
                         }
-                        if (Array.isArray(progress.failures) && progress.failures.length) {
-                            renderBatchFailures(thumbBatchFailures, progress.failures);
-                        }
+                        st.failures = Array.isArray(progress.failures) ? progress.failures : [];
+                        syncBatchPanelUi(thumbBatchPanel);
                     }
 
                     if (progress.status === 'completed') {
                         eventSource.close();
                         batchDownloadBtn.disabled = false;
+                        const percent = progress.percent ?? 100;
+                        thumbProgressFill.style.width = `${percent}%`;
+                        thumbProgressPercentText.textContent = `${Math.round(percent)}%`;
                         applyBatchCompletionState({
+                            panel: thumbBatchPanel,
                             progress,
-                            containerEl: thumbContainer,
-                            detailEl: thumbProgressDetailMsg,
-                            failuresBoxEl: thumbBatchFailures,
-                            cancelBtn: thumbCancelBtn,
                             zipName: 'thumbnails_batch.zip',
                             allSuccessKey: 'msgAllThumbsFinished',
                         });
@@ -750,15 +1018,28 @@ document.addEventListener('DOMContentLoaded', () => {
                         eventSource.close();
                         batchDownloadBtn.disabled = false;
                         if (thumbCancelBtn) thumbCancelBtn.classList.add('hidden');
-                        if (thumbContainer) thumbContainer.classList.add('is-cancelled');
-                        thumbProgressDetailMsg.textContent = window.t('msgBatchCancelled');
-                        renderBatchFailures(thumbBatchFailures, progress.failures);
+                        if (thumbBatchPanel.containerEl) thumbBatchPanel.containerEl.classList.add('is-cancelled');
+                        const st = thumbBatchPanel.state;
+                        st.statusKey = 'statusCancelled';
+                        st.detailKey = 'msgBatchCancelled';
+                        st.detailVars = null;
+                        st.detailRaw = '';
+                        st.failures = Array.isArray(progress.failures) ? progress.failures : [];
+                        st.total = Number(progress.total || st.total || 0);
+                        st.succeeded = Number(progress.succeeded || 0);
+                        st.processed = Math.min(st.total, st.succeeded + st.failures.length);
+                        st.cancelling = false;
+                        syncBatchPanelUi(thumbBatchPanel);
                     }
 
                     if (progress.status === 'error') {
                         eventSource.close();
                         if (thumbCancelBtn) thumbCancelBtn.classList.add('hidden');
-                        if (thumbContainer) thumbContainer.classList.add('is-failed');
+                        if (thumbBatchPanel.containerEl) thumbBatchPanel.containerEl.classList.add('is-failed');
+                        const st = thumbBatchPanel.state;
+                        st.statusKey = 'statusError';
+                        st.cancelling = false;
+                        syncBatchPanelUi(thumbBatchPanel);
                         showError(progress.msg, 'batchError');
                         batchDownloadBtn.disabled = false;
                     }
@@ -804,6 +1085,16 @@ document.addEventListener('DOMContentLoaded', () => {
     const progressDetailMsg = document.getElementById('progressDetailMsg');
     const videoCancelBtn = document.getElementById('videoCancelBtn');
     const videoBatchFailures = document.getElementById('videoBatchFailures');
+    videoBatchPanel = {
+        containerEl: progressPanel ? progressPanel.querySelector('.progress-container') : null,
+        statusEl: progressStatusText,
+        detailEl: progressDetailMsg,
+        failuresBoxEl: videoBatchFailures,
+        cancelBtn: videoCancelBtn,
+        speedEl: progressSpeedText,
+        etaEl: progressETAText,
+        state: null,
+    };
 
     batchVideoDownloadBtn.addEventListener('click', async () => {
         const file = selectedVideoFile || (batchVideoFileInput && batchVideoFileInput.files[0]);
@@ -812,8 +1103,7 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('batchVideoError').classList.add('hidden');
         batchVideoDownloadBtn.disabled = true;
         progressPanel.classList.remove('hidden');
-        const videoContainer = progressPanel.querySelector('.progress-container');
-        resetBatchProgressUi(videoContainer, videoCancelBtn, videoBatchFailures);
+        resetBatchProgressUi(videoBatchPanel);
         if (progressFill) progressFill.style.width = '0%';
         if (progressPercentText) progressPercentText.textContent = '0%';
 
@@ -826,50 +1116,53 @@ document.addEventListener('DOMContentLoaded', () => {
 
             if (data.success) {
                 const batchId = data.batch_id;
-                attachBatchCancelHandler(videoCancelBtn, batchId);
+                attachBatchCancelHandler(videoBatchPanel, batchId);
                 const eventSource = new EventSource(`/api/progress/${batchId}`);
 
                 eventSource.onmessage = (event) => {
                     const progress = JSON.parse(event.data);
 
-                    if (progress.status === 'preparing' || progress.status === 'downloading' || progress.status === 'zipping' || progress.status === 'completed' || progress.status === 'cancelled') {
+                    if (progress.status === 'preparing' || progress.status === 'downloading' || progress.status === 'zipping') {
                         const percent = progress.percent || 0;
                         progressFill.style.width = `${percent}%`;
                         progressPercentText.textContent = `${Math.round(percent)}%`;
 
-                        const statusKey = 'status' + progress.status.charAt(0).toUpperCase() + progress.status.slice(1);
-                        progressStatusText.textContent = window.t(statusKey);
-
-                        progressSpeedText.textContent = window.t('labelSpeed') + progress.speed;
-                        progressETAText.textContent = window.t('labelETA') + progress.eta;
-
+                        const st = videoBatchPanel.state;
+                        st.statusKey = 'status' + progress.status.charAt(0).toUpperCase() + progress.status.slice(1);
+                        st.speed = progress.speed || '0 KB/s';
+                        st.eta = progress.eta || '--:--';
                         if (progress.status === 'downloading' && progress.current_item) {
-                            progressDetailMsg.textContent = window.t('msgDownloadingVideo')
-                                .replace('{curr}', progress.current_item)
-                                .replace('{total}', progress.total);
+                            st.detailKey = 'msgDownloadingVideo';
+                            st.detailVars = { curr: progress.current_item, total: progress.total };
+                            st.detailRaw = '';
                         } else if (progress.status === 'preparing' && progress.current_item) {
-                            progressDetailMsg.textContent = window.t('msgProcessingVideo')
-                                .replace('{curr}', progress.current_item)
-                                .replace('{total}', progress.total);
+                            st.detailKey = 'msgProcessingVideo';
+                            st.detailVars = { curr: progress.current_item, total: progress.total };
+                            st.detailRaw = '';
                         } else if (progress.status === 'zipping') {
-                            progressDetailMsg.textContent = window.t('msgZipping');
+                            st.detailKey = 'msgZipping';
+                            st.detailVars = null;
+                            st.detailRaw = '';
                         } else {
-                            progressDetailMsg.textContent = progress.msg;
+                            st.detailKey = '';
+                            st.detailVars = null;
+                            st.detailRaw = progress.msg || '';
                         }
-                        if (Array.isArray(progress.failures) && progress.failures.length) {
-                            renderBatchFailures(videoBatchFailures, progress.failures);
-                        }
+                        st.failures = Array.isArray(progress.failures) ? progress.failures : [];
+                        syncBatchPanelUi(videoBatchPanel);
                     }
 
                     if (progress.status === 'completed') {
                         eventSource.close();
                         batchVideoDownloadBtn.disabled = false;
+                        const percent = progress.percent ?? 100;
+                        progressFill.style.width = `${percent}%`;
+                        progressPercentText.textContent = `${Math.round(percent)}%`;
+                        videoBatchPanel.state.speed = progress.speed || videoBatchPanel.state.speed;
+                        videoBatchPanel.state.eta = progress.eta || videoBatchPanel.state.eta;
                         applyBatchCompletionState({
+                            panel: videoBatchPanel,
                             progress,
-                            containerEl: videoContainer,
-                            detailEl: progressDetailMsg,
-                            failuresBoxEl: videoBatchFailures,
-                            cancelBtn: videoCancelBtn,
                             zipName: 'videos_batch.zip',
                             allSuccessKey: 'msgAllVideosFinished',
                         });
@@ -879,15 +1172,27 @@ document.addEventListener('DOMContentLoaded', () => {
                         eventSource.close();
                         batchVideoDownloadBtn.disabled = false;
                         if (videoCancelBtn) videoCancelBtn.classList.add('hidden');
-                        if (videoContainer) videoContainer.classList.add('is-cancelled');
-                        progressDetailMsg.textContent = window.t('msgBatchCancelled');
-                        renderBatchFailures(videoBatchFailures, progress.failures);
+                        if (videoBatchPanel.containerEl) videoBatchPanel.containerEl.classList.add('is-cancelled');
+                        const st = videoBatchPanel.state;
+                        st.statusKey = 'statusCancelled';
+                        st.detailKey = 'msgBatchCancelled';
+                        st.detailVars = null;
+                        st.detailRaw = '';
+                        st.speed = progress.speed || st.speed;
+                        st.eta = progress.eta || st.eta;
+                        st.failures = Array.isArray(progress.failures) ? progress.failures : [];
+                        st.cancelling = false;
+                        syncBatchPanelUi(videoBatchPanel);
                     }
 
                     if (progress.status === 'error') {
                         eventSource.close();
                         if (videoCancelBtn) videoCancelBtn.classList.add('hidden');
-                        if (videoContainer) videoContainer.classList.add('is-failed');
+                        if (videoBatchPanel.containerEl) videoBatchPanel.containerEl.classList.add('is-failed');
+                        const st = videoBatchPanel.state;
+                        st.statusKey = 'statusError';
+                        st.cancelling = false;
+                        syncBatchPanelUi(videoBatchPanel);
                         showError(progress.msg, 'batchVideoError');
                         batchVideoDownloadBtn.disabled = false;
                     }
@@ -1154,7 +1459,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const desktopAppSection = document.getElementById('desktopAppSection');
     if (heroDesktopNudge && desktopAppSection) {
         heroDesktopNudge.addEventListener('click', () => {
-            desktopAppSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            desktopAppSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
         });
     }
 
@@ -1344,11 +1649,35 @@ document.addEventListener('DOMContentLoaded', () => {
         subStatsBar.classList.remove('hidden');
     }
 
+    function setSubtitleEmptyUi(isEmpty) {
+        const empty = Boolean(isEmpty);
+        if (subtitlePanel) subtitlePanel.classList.toggle('is-empty', empty);
+        if (subPreviewBox) subPreviewBox.classList.toggle('hidden', empty);
+        if (subCopyBtn) {
+            subCopyBtn.disabled = empty;
+            subCopyBtn.classList.remove('hidden');
+        }
+        if (subModeTabs) {
+            subModeTabs.classList.remove('hidden');
+        }
+    }
+
     function renderSubtitleContent() {
         if (!subPreviewBox) return;
         updateSubtitleModeButtons();
         const cleanCues = getCleanSubtitleCues();
         const paragraphs = groupSubtitleParagraphs(cleanCues);
+        const plainFallback = (subtitleContent.plain_text || '').trim();
+        const hasContent = cleanCues.length > 0 || paragraphs.length > 0 || Boolean(plainFallback);
+
+        if (!hasContent) {
+            subPreviewBox.textContent = '';
+            setSubtitleEmptyUi(true);
+            updateSubtitleStats(paragraphs, cleanCues);
+            return;
+        }
+
+        setSubtitleEmptyUi(false);
 
         if (subtitleMode === 'cues' && cleanCues.length > 0) {
             subPreviewBox.innerHTML = `<div class="subtitle-cues-list">${cleanCues.map((cue) => (
@@ -1369,7 +1698,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 `<p class="subtitle-paragraph">${escapeHtml(p.text)}</p>`
             )).join('')}</div>`;
         } else {
-            subPreviewBox.textContent = '';
+            subPreviewBox.innerHTML = `<div class="subtitle-paragraphs"><p class="subtitle-paragraph">${escapeHtml(plainFallback)}</p></div>`;
         }
 
         updateSubtitleStats(paragraphs, cleanCues);
@@ -1406,17 +1735,25 @@ document.addEventListener('DOMContentLoaded', () => {
         if (subAiFallbackRow) {
             subAiFallbackRow.classList.toggle('hidden', !showAiFallback);
         }
-        if (showAiFallback && asrInfo) {
-            const hasEngine = Boolean(asrInfo.asr_available);
+        const effectiveAsr = asrInfo || lastAsrInfo;
+        if (showAiFallback && effectiveAsr) {
+            lastAsrInfo = effectiveAsr;
+            const hasEngine = Boolean(effectiveAsr.asr_available);
             if (subAiEngineBadge) {
                 subAiEngineBadge.textContent = hasEngine
-                    ? (window.t('subAiEngineLocal') || '本地引擎：{label}').replace('{label}', asrInfo.asr_label || asrInfo.asr_engine || 'Whisper')
-                    : (window.t('subAiEngineNeedKey') || '可填 Groq Key 云端识别');
+                    ? (window.t('subAiEngineLocal') || '本地引擎：{label}').replace('{label}', effectiveAsr.asr_label || effectiveAsr.asr_engine || 'Whisper')
+                    : (window.t('subAiEngineNeedKey') || '自带 Key 云端识别');
                 subAiEngineBadge.classList.remove('hidden');
             }
             if (subGroqKeyInput) {
                 subGroqKeyInput.classList.toggle('hidden', hasEngine);
+                subGroqKeyInput.classList.remove('is-needs-key');
             }
+            if (subGroqGuide) {
+                subGroqGuide.classList.toggle('hidden', hasEngine);
+            }
+        } else if (subGroqGuide) {
+            subGroqGuide.classList.add('hidden');
         }
         subHintBanner.classList.remove('hidden');
     }
@@ -1454,6 +1791,7 @@ document.addEventListener('DOMContentLoaded', () => {
             subHintBanner.classList.remove('is-success');
             if (subHintText) subHintText.textContent = '';
             if (subAiFallbackRow) subAiFallbackRow.classList.add('hidden');
+            if (subGroqGuide) subGroqGuide.classList.add('hidden');
         }
 
         try {
@@ -1475,6 +1813,7 @@ document.addEventListener('DOMContentLoaded', () => {
             populateSubtitleTracks(subtitleTracks, data.default_track_id);
 
             if (subtitleTracks.length === 0) {
+                lastAsrInfo = data;
                 const msg = (data.login_required || (data.is_bilibili && !data.has_cookies))
                     ? window.t('subBilibiliCookiesHint')
                     : window.t('subEmpty');
@@ -1498,6 +1837,10 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
+    if (subAiFallbackRow) {
+        subAiFallbackRow.addEventListener('submit', (e) => e.preventDefault());
+    }
+
     if (subAiTranscribeBtn) {
         subAiTranscribeBtn.addEventListener('click', async () => {
             const targetUrl = currentExtractedUrl || (urlInput ? urlInput.value.trim() : '');
@@ -1505,6 +1848,18 @@ document.addEventListener('DOMContentLoaded', () => {
             if (subAiTranscribeBtn.disabled) return;
 
             const groqKey = subGroqKeyInput ? subGroqKeyInput.value.trim() : '';
+            if (!(lastAsrInfo && lastAsrInfo.asr_available) && !groqKey) {
+                if (subHintText) {
+                    subHintText.textContent = window.t('subAiNeedKeyPrompt') || '请先在下方填入你自己的 Groq API Key（gsk_...）';
+                }
+                if (subGroqKeyInput) {
+                    subGroqKeyInput.classList.remove('hidden');
+                    subGroqKeyInput.classList.add('is-needs-key');
+                    subGroqKeyInput.focus();
+                }
+                if (subGroqGuide) subGroqGuide.classList.remove('hidden');
+                return;
+            }
             const langArg = currentLang === 'zh' ? 'auto' : 'auto';
             subAiTranscribeBtn.disabled = true;
             subAiTranscribeBtn.classList.add('is-loading');
@@ -1561,6 +1916,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const opt = subTrackSelect.options[subTrackSelect.selectedIndex];
             if (!opt || !opt.value) return;
             updateSubtitleDownloadLinks();
+            setSubtitleEmptyUi(false);
             if (subPreviewBox) subPreviewBox.textContent = window.t('extractSubLoading');
             try {
                 const resp = await fetch('/api/subtitles/content', {
@@ -1578,10 +1934,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 };
                 renderSubtitleContent();
             } catch (e) {
-                if (subHintBanner) {
-                    subHintBanner.textContent = window.t('subFetchFail') + e.message;
-                    subHintBanner.classList.remove('hidden');
-                }
+                subtitleContent = { cues: [], plain_text: '', srt_text: '', vtt_text: '' };
+                renderSubtitleContent();
+                showSubtitleHint({
+                    message: window.t('subFetchFail') + e.message,
+                    isSuccess: false,
+                    showAiFallback: false,
+                });
             }
         });
     }
@@ -1895,7 +2254,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (action === 'video-mp3') {
                     setMp3Expanded(true);
                     if (mp3Card) mp3Card.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                    if (mp3UrlInput) mp3UrlInput.focus();
+                    if (mp3UrlInput) {
+                        requestAnimationFrame(() => mp3UrlInput.focus({ preventScroll: true }));
+                    }
                     return;
                 }
 
@@ -1912,7 +2273,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         pendingToolAction = 'subtitles';
                         urlInput.placeholder = window.t('urlPlaceholderSubtitles');
                         urlInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                        urlInput.focus();
+                        requestAnimationFrame(() => urlInput.focus({ preventScroll: true }));
                     }
                 }
             });

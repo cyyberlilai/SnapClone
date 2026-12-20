@@ -1,0 +1,51 @@
+- generic [ref=e2]:
+  - banner [ref=e3]:
+    - generic [ref=e4]:
+      - generic [ref=e5] [cursor=pointer]:
+        - checkbox "Video (0)" [checked]
+        - generic [ref=e7]: Video (0)
+      - generic [ref=e8] [cursor=pointer]:
+        - checkbox "Audio (0)" [checked]
+        - generic [ref=e10]: Audio (0)
+    - generic [ref=e11]:
+      - button [ref=e12] [cursor=pointer]
+      - button "最新" [ref=e16] [cursor=pointer]
+  - generic [ref=e56]:
+    - generic [ref=e57]:
+      - heading "插件设置" [level=2] [ref=e58]
+      - button "✕" [ref=e59] [cursor=pointer]
+    - generic [ref=e60]:
+      - generic [ref=e61]: SnapClone 服务地址
+      - textbox "SnapClone 服务地址" [ref=e62]:
+        - /placeholder: http://127.0.0.1:8000
+        - text: http://127.0.0.1:8000
+      - generic [ref=e63]: 服务在线
+    - generic [ref=e64]:
+      - generic [ref=e65]: 访问密码（可选）
+      - textbox "访问密码（可选）" [ref=e66]:
+        - /placeholder: 未设置密码请留空
+    - generic [ref=e67]:
+      - generic [ref=e68]: 过滤小文件
+      - combobox "过滤小文件" [ref=e69]:
+        - option "不过滤 (0 KB)" [selected]
+        - option "≥ 50 KB"
+        - option "≥ 200 KB"
+        - option "≥ 1 MB"
+    - generic [ref=e70]:
+      - generic [ref=e71]: 外观主题
+      - combobox "外观主题" [ref=e72]:
+        - option "浅色模式 (Light)"
+        - option "黑夜模式 (Dark)" [selected]
+    - generic [ref=e73]:
+      - generic [ref=e74]: 界面语言
+      - combobox "界面语言" [ref=e75]:
+        - option "简体中文" [selected]
+        - option "English"
+    - button "保存设置" [ref=e77] [cursor=pointer]
+  - contentinfo [ref=e40]:
+    - generic [ref=e41]:
+      - button [ref=e42] [cursor=pointer]
+      - button [ref=e46] [cursor=pointer]
+      - button "设置" [active] [ref=e81] [cursor=pointer]
+    - generic [ref=e80]: 设置已保存
+    - button [ref=e53] [cursor=pointer]

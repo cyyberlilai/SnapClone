@@ -8,14 +8,14 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Noto+Sans+SC:wght@400;500;700;900&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/style.css?v=47">
+    <link rel="stylesheet" href="/static/style.css?v=71">
     <script>
         (function() {
             const theme = localStorage.getItem('snapclone_theme') || 'light';
             if (theme === 'dark') document.documentElement.classList.add('dark-mode');
         })();
     </script>
-    <script src="/static/i18n.js?v=45"></script>
+    <script src="/static/i18n.js?v=53"></script>
 </head>
 <body>
     <!-- Background Ethereal Blobs -->
@@ -103,7 +103,7 @@
         <section class="hero">
             <button type="button" id="heroDesktopNudge" class="desktop-promo-nudge">
                 <span class="hero-badge-dot" aria-hidden="true"></span>
-                <span class="desktop-promo-text" data-i18n="heroDeskNudgeText">桌面客户端上线 · 满速下载 4K 原画与多任务批量队列 ·</span>
+                <span class="desktop-promo-text" data-i18n="heroDeskNudgeText">桌面客户端上线 · 满速下载 4K 原画与多任务批量队列</span>
                 <span class="desktop-promo-cta" data-i18n="heroDeskNudgeCta">下载 Win / Mac ↓</span>
             </button>
             <h1 data-i18n="heroTitle">原画级万能媒体解析引擎</h1>
@@ -118,6 +118,9 @@
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
                     </div>
                     <input type="text" id="urlInput" data-i18n-placeholder="inputPlaceholder" placeholder="在此粘贴视频、图片或网页链接...">
+                    <button type="button" id="urlClearBtn" class="url-clear-btn hidden" data-i18n-title="clearUrlBtn" title="清空输入" aria-label="清空输入">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                    </button>
                     <button id="extractBtn" class="btn-hero">
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
                         <span data-i18n="extractBtn">解析链接</span>
@@ -144,6 +147,10 @@
                         <div id="mediaPartBar" class="media-part-bar hidden">
                             <span id="mediaPartBadge" class="media-part-badge"></span>
                             <select id="mediaPartSelect" class="media-part-select" aria-label="Select Video Part"></select>
+                            <div class="media-part-actions">
+                                <button type="button" id="mediaPartAddBatchBtn" class="media-part-btn" data-i18n="mediaPartAddBatchBtn">加入批量</button>
+                                <button type="button" id="mediaPartDownloadAllBtn" class="media-part-btn is-primary" data-i18n="mediaPartDownloadAllDefault">全部下载</button>
+                            </div>
                         </div>
                         <div class="result-actions-row">
                             <a id="dlVideoBtn" href="#" class="dl-btn btn-primary" data-i18n="previewDownloadBtn">下载原视频</a>
@@ -195,7 +202,7 @@
                                 </div>
                             </div>
                         </div>
-                        <div class="subtitle-mode-tabs" role="tablist">
+                        <div id="subModeTabs" class="subtitle-mode-tabs" role="tablist">
                             <button type="button" id="subModeTranscriptBtn" class="subtitle-mode-btn is-active" data-mode="transcript" data-i18n="subModeTranscript">文字稿</button>
                             <button type="button" id="subModeTimestampedBtn" class="subtitle-mode-btn" data-mode="timestamped" data-i18n="subModeTimestamped">带时间戳</button>
                             <button type="button" id="subModeCuesBtn" class="subtitle-mode-btn" data-mode="cues" data-i18n="subModeCues">逐句字幕</button>
@@ -203,13 +210,18 @@
                     </div>
                     <div id="subHintBanner" class="subtitle-hint-banner hidden">
                         <div id="subHintText" class="subtitle-hint-text"></div>
-                        <div id="subAiFallbackRow" class="subtitle-ai-row hidden">
+                        <form id="subAiFallbackRow" class="subtitle-ai-row hidden" autocomplete="off">
+                            <input type="text" name="username" autocomplete="username" value="groq-api-key" readonly tabindex="-1" aria-hidden="true" class="visually-hidden-field">
                             <button type="button" id="subAiTranscribeBtn" class="subtitle-ai-btn">
                                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
                                 <span id="subAiTranscribeLabel" data-i18n="subAiTranscribeBtn">AI 语音识别生成字幕</span>
                             </button>
                             <span id="subAiEngineBadge" class="subtitle-ai-badge hidden"></span>
-                            <input type="password" id="subGroqKeyInput" class="subtitle-groq-input hidden" data-i18n-placeholder="subAiGroqKeyPlaceholder" placeholder="可选：输入 Groq API Key（云端极速识别）">
+                            <input type="password" id="subGroqKeyInput" class="subtitle-groq-input hidden" data-i18n-placeholder="subAiGroqKeyPlaceholder" placeholder="输入你自己的 Groq API Key（gsk_...）" autocomplete="new-password">
+                        </form>
+                        <div id="subGroqGuide" class="subtitle-groq-guide hidden">
+                            <span data-i18n="subAiGroqApplyText">支持 Groq 免费额度 · 仅暂存于当前浏览器 ·</span>
+                            <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer" class="sub-groq-apply-link" data-i18n="subAiGroqApplyLink">免费申请 Key ↗</a>
                         </div>
                     </div>
                     <div id="subPreviewBox" class="subtitle-preview-box"></div>
@@ -253,7 +265,7 @@
                         </div>
                         <div class="cookies-drop-meta">
                             <span class="cookies-drop-text" data-i18n="batchTxtDropHint">拖拽 .txt 链接清单到此处，或点击选择文件</span>
-                            <span id="fileNameThumb" class="cookies-drop-file" data-i18n="noFileChosen">未选择文件</span>
+                            <span id="fileNameThumb" class="cookies-drop-file">未选择文件</span>
                         </div>
                         <input type="file" id="batchFileInput" accept=".txt" style="display: none;">
                     </label>
@@ -267,7 +279,7 @@
                 <div id="batchThumbProgressPanel" class="hidden" style="margin-top: 2rem;">
                     <div class="progress-container">
                         <div class="progress-header">
-                            <span id="thumbProgressStatusText" data-i18n="statusDownloading">Downloading...</span>
+                            <span id="thumbProgressStatusText" data-i18n="statusPreparing">准备中...</span>
                             <div class="progress-header-right">
                                 <span id="thumbProgressPercentText">0%</span>
                                 <button type="button" id="thumbCancelBtn" class="batch-cancel-btn hidden" data-i18n="batchCancelBtn">取消任务</button>
@@ -275,6 +287,10 @@
                         </div>
                         <div class="progress-track">
                             <div id="thumbProgressFill" class="progress-fill"></div>
+                        </div>
+                        <div class="progress-stats">
+                            <span id="thumbProgressCountText">已处理 0 / 0 张</span>
+                            <span id="thumbProgressOkText">成功 0 张</span>
                         </div>
                     </div>
                     <p id="thumbProgressDetailMsg" class="batch-detail-msg"></p>
@@ -317,7 +333,7 @@
                         </div>
                         <div class="cookies-drop-meta">
                             <span class="cookies-drop-text" data-i18n="batchTxtDropHint">拖拽 .txt 链接清单到此处，或点击选择文件</span>
-                            <span id="fileNameVideo" class="cookies-drop-file" data-i18n="noFileChosen">未选择文件</span>
+                            <span id="fileNameVideo" class="cookies-drop-file">未选择文件</span>
                         </div>
                         <input type="file" id="batchVideoFileInput" accept=".txt" style="display: none;">
                     </label>
@@ -331,7 +347,7 @@
                 <div id="batchVideoProgressPanel" class="hidden" style="margin-top: 2rem;">
                     <div class="progress-container">
                         <div class="progress-header">
-                            <span id="progressStatusText" data-i18n="statusDownloading">Downloading...</span>
+                            <span id="progressStatusText" data-i18n="statusPreparing">准备中...</span>
                             <div class="progress-header-right">
                                 <span id="progressPercentText">0%</span>
                                 <button type="button" id="videoCancelBtn" class="batch-cancel-btn hidden" data-i18n="batchCancelBtn">取消任务</button>
@@ -341,8 +357,8 @@
                             <div id="progressFill" class="progress-fill"></div>
                         </div>
                         <div class="progress-stats">
-                            <span id="progressSpeedText" data-i18n="labelSpeed">Speed: 0 KB/s</span>
-                            <span id="progressETAText" data-i18n="labelETA">ETA: --:--</span>
+                            <span id="progressSpeedText">Speed: 0 KB/s</span>
+                            <span id="progressETAText">ETA: --:--</span>
                         </div>
                     </div>
                     <p id="progressDetailMsg" class="batch-detail-msg"></p>
@@ -395,7 +411,7 @@
                             </div>
                             <div class="cookies-drop-meta">
                                 <span class="cookies-drop-text" data-i18n="mp3DropHint">拖拽本地视频到此处 (mp4 / mov / mkv / webm)，或点击选择</span>
-                                <span id="mp3FileName" class="cookies-drop-file" data-i18n="noFileChosen">未选择文件</span>
+                                <span id="mp3FileName" class="cookies-drop-file">未选择文件</span>
                             </div>
                             <input type="file" id="mp3FileInput" accept="video/*,.mp4,.mov,.mkv,.webm,.avi,.flv,.m4v,.ts" style="display: none;">
                         </label>
@@ -477,7 +493,7 @@
                             </div>
                             <div class="cookies-drop-meta">
                                 <span class="cookies-drop-text" data-i18n="cookiesDropHint">拖拽 cookies.txt 到此处，或点击选择文件</span>
-                                <span id="cookiesFileName" class="cookies-drop-file" data-i18n="noFileChosen">未选择文件</span>
+                                <span id="cookiesFileName" class="cookies-drop-file">未选择文件</span>
                             </div>
                             <input type="file" id="cookiesFileInput" accept=".txt" style="display: none;">
                         </label>
@@ -500,104 +516,169 @@
                         <div class="ext-dots">
                             <span></span><span></span><span></span>
                         </div>
-                        <span class="desk-win-title">SnapClone Desktop</span>
-                        <span class="desk-win-pill" data-i18n="deskMockLocalTag">原生引擎 · 满速直连</span>
+                        <span class="desk-win-title">SnapClone</span>
+                        <span class="desk-win-spacer" aria-hidden="true"></span>
                     </div>
                     <div class="desk-app-shell">
                         <aside class="desk-mock-sidebar">
-                            <div class="desk-mock-brand">
-                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="18" height="18">
-                                    <defs>
-                                        <linearGradient id="deskMockLogoGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                                            <stop offset="0%" stop-color="#fde047" />
-                                            <stop offset="100%" stop-color="#f59e0b" />
-                                        </linearGradient>
-                                    </defs>
-                                    <path d="M 20 35 L 35 35 L 40 20 L 60 20 L 65 35 L 80 35 A 5 5 0 0 1 85 40 L 85 75 A 5 5 0 0 1 80 80 L 20 80 A 5 5 0 0 1 15 75 L 15 40 A 5 5 0 0 1 20 35 Z" fill="url(#deskMockLogoGrad)" />
-                                    <path d="M 50 43 L 50 67 M 38 55 L 50 67 L 62 55" fill="none" stroke="#18181b" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
-                                </svg>
-                                <span>SnapClone</span>
+                            <div>
+                                <div class="desk-mock-brand">
+                                    <svg class="desk-mock-brand-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="23" height="23" aria-hidden="true">
+                                        <defs>
+                                            <linearGradient id="deskMockLogoGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                                                <stop offset="0%" stop-color="#fde047" />
+                                                <stop offset="100%" stop-color="#f59e0b" />
+                                            </linearGradient>
+                                        </defs>
+                                        <g transform="translate(50, 50) scale(1.2) translate(-50, -50)">
+                                            <path d="M 20 35 L 35 35 L 40 20 L 60 20 L 65 35 L 80 35 A 5 5 0 0 1 85 40 L 85 75 A 5 5 0 0 1 80 80 L 20 80 A 5 5 0 0 1 15 75 L 15 40 A 5 5 0 0 1 20 35 Z" fill="url(#deskMockLogoGrad)" />
+                                            <path d="M 50 43 L 50 67 M 38 55 L 50 67 L 62 55" fill="none" stroke="#18181b" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
+                                            <circle cx="75" cy="48" r="4" fill="#18181b" />
+                                        </g>
+                                    </svg>
+                                    <span>SnapClone</span>
+                                </div>
+                                <div class="desk-mock-nav">
+                                    <span class="desk-mock-nav-item is-active">
+                                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                                        <span data-i18n="deskMockNavDl">下载</span>
+                                    </span>
+                                    <span class="desk-mock-nav-item">
+                                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><polyline points="17 2 12 7 7 2"/></svg>
+                                        <span data-i18n="deskMockNavChan">频道</span>
+                                    </span>
+                                    <span class="desk-mock-nav-item">
+                                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/></svg>
+                                        <span data-i18n="deskMockNavSub">字幕</span>
+                                    </span>
+                                    <span class="desk-mock-nav-item">
+                                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+                                        <span data-i18n="deskMockNavConv">转换</span>
+                                    </span>
+                                    <span class="desk-mock-nav-item">
+                                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></svg>
+                                        <span data-i18n="deskMockNavMerge">合并</span>
+                                    </span>
+                                    <span class="desk-mock-nav-item">
+                                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z"/></svg>
+                                        <span data-i18n="deskMockNavExt">扩展</span>
+                                    </span>
+                                </div>
                             </div>
-                            <div class="desk-mock-nav">
-                                <span class="desk-mock-nav-item is-active">
-                                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                                    <span data-i18n="deskMockNavDl">下载</span>
-                                </span>
-                                <span class="desk-mock-nav-item">
-                                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><polyline points="17 2 12 7 7 2"/></svg>
-                                    <span data-i18n="deskMockNavChan">合集</span>
-                                </span>
-                                <span class="desk-mock-nav-item">
-                                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/></svg>
-                                    <span data-i18n="deskMockNavSub">字幕</span>
-                                </span>
-                                <span class="desk-mock-nav-item">
-                                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
-                                    <span data-i18n="deskMockNavConv">转码</span>
-                                </span>
-                                <span class="desk-mock-nav-item">
-                                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></svg>
-                                    <span data-i18n="deskMockNavMerge">合并</span>
-                                </span>
-                                <span class="desk-mock-nav-item">
-                                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
-                                    <span data-i18n="deskMockNavExt">扩展</span>
-                                </span>
-                            </div>
-                            <div class="desk-mock-sidebar-foot">
-                                <span class="desk-mock-dot"></span>
-                                <span>127.0.0.1</span>
+                            <div class="desk-mock-sidebar-bottom">
+                                <div class="desk-mock-cookie-pill">
+                                    <span class="desk-mock-dot"></span>
+                                    <span data-i18n="deskMockCookies">Cookies: 2 域名</span>
+                                </div>
+                                <div class="desk-mock-sidebar-links">
+                                    <span data-i18n="deskMockFeedback">社区 / 反馈</span>
+                                    <span data-i18n="deskMockSettings">设置</span>
+                                </div>
                             </div>
                         </aside>
                         <div class="desk-mock-main">
                             <div class="desk-mock-head">
-                                <span class="desk-mock-head-title" data-i18n="deskMockHeaderTitle">视频 / 音频 / 字幕高速下载器</span>
-                                <span class="desk-mock-engine-pill" data-i18n="deskMockEnginePill">FFmpeg 原画引擎</span>
+                                <div class="desk-mock-head-left">
+                                    <span class="desk-mock-head-title" data-i18n="deskMockHeaderTitle">视频 / 图片 / 音频 / 直播下载器</span>
+                                    <span class="desk-mock-head-sub" data-i18n="deskMockHeaderSub">粘贴单个或多个链接，自动识别平台并保留原画质与无损合流</span>
+                                </div>
+                                <div class="desk-mock-head-ctrl">
+                                    <span class="desk-mock-mini-chip" data-i18n="deskMockAutoDl">自动下载: 全部 ⌄</span>
+                                    <span class="desk-mock-mini-sq" data-i18n="deskMockLangMini">中</span>
+                                    <span class="desk-mock-mini-sq">☀</span>
+                                </div>
                             </div>
+
                             <div class="desk-mock-input-card">
                                 <div class="desk-mock-urls">
-                                    <span>https://www.youtube.com/watch?v=dQw4w9WgXcQ</span>
-                                    <span>https://www.bilibili.com/video/BV1SzUaz1EgB/</span>
+                                    <span>https://www.bilibili.com/video/BV1SmT96sEg3/?spm_id_from=333.1387...</span>
                                 </div>
-                                <div class="desk-mock-input-actions">
-                                    <span class="desk-mock-cta" data-i18n="deskMockCta">开始解析下载</span>
+                                <div class="desk-mock-input-bar">
+                                    <div class="desk-mock-input-left">
+                                        <span data-i18n="deskMockPaste">粘贴</span>
+                                        <span data-i18n="deskMockClear">清空</span>
+                                    </div>
+                                    <span class="desk-mock-cta">
+                                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                                        <span data-i18n="deskMockCta">解析并下载</span>
+                                    </span>
                                 </div>
                             </div>
+
+                            <div class="desk-mock-toolbar">
+                                <span class="desk-mock-count">
+                                    <span class="desk-mock-chk" aria-hidden="true"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="2.5 6.2 5 8.7 9.5 3.5"/></svg></span>
+                                    <span data-i18n="deskMockItemsMeta">共 3 项 (2 视频 · 1 音频)</span>
+                                </span>
+                                <div class="desk-mock-toolbar-right">
+                                    <span class="desk-mock-ghost-btn" data-i18n="deskMockClearDone">清理已完成</span>
+                                    <span class="desk-mock-white-btn" data-i18n="deskMockDlAll">↓ 全部下载</span>
+                                </div>
+                            </div>
+
                             <div class="desk-mock-table">
-                                <div class="desk-mock-table-meta" data-i18n="deskMockItemsMeta">3 个队列任务 (视频 · MP3 · 字幕)</div>
                                 <div class="desk-mock-row desk-mock-row-head">
-                                    <span data-i18n="deskMockColTitle">任务名称</span>
-                                    <span data-i18n="deskMockColType">输出</span>
-                                    <span data-i18n="deskMockColAction">状态</span>
+                                    <span>#</span>
+                                    <span data-i18n="deskMockColTitle">标题</span>
+                                    <span data-i18n="deskMockColType">类型</span>
+                                    <span class="desk-mock-col-right" data-i18n="deskMockColAction">操作</span>
                                 </div>
                                 <div class="desk-mock-row">
-                                    <span class="desk-mock-row-name">
-                                        <i class="desk-row-ico">▶</i>
-                                        <span data-i18n="deskMockTask1">东京雨夜漫步 4K HDR</span>
+                                    <span class="desk-mock-idx"><span class="desk-mock-chk" aria-hidden="true"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="2.5 6.2 5 8.7 9.5 3.5"/></svg></span>1</span>
+                                    <span class="desk-mock-media-cell">
+                                        <img class="desk-mock-thumb" src="/static/img/desk-thumb-gamedev.jpg" alt="" loading="lazy" decoding="async">
+                                        <span class="desk-mock-media-meta">
+                                            <span class="desk-mock-media-title">
+                                                <span class="desk-mock-title-txt" data-i18n="deskMockTask1">杀戮尖塔 2 开发两年弃 Unity！这套架构拯救独立游戏...</span>
+                                                <em class="desk-mock-kind">VIDEO</em>
+                                            </span>
+                                            <span class="desk-mock-media-sub">RepinSky · 02:40 · bilibili.com · <b data-i18n="deskMockTask1Status">已完成</b></span>
+                                        </span>
                                     </span>
-                                    <span class="desk-mock-type-chip">MP4 · 4K</span>
-                                    <span class="desk-mock-status is-done" data-i18n="deskMockTask1Status">已完成</span>
+                                    <span class="desk-mock-select-chip">Best Quality (MP4) ⌄</span>
+                                    <span class="desk-mock-row-ops"><span>📁</span><span>✕</span></span>
                                 </div>
                                 <div class="desk-mock-row">
-                                    <span class="desk-mock-row-name">
-                                        <i class="desk-row-ico">♪</i>
-                                        <span data-i18n="deskMockTask2">B站音频提取 · 192kbps</span>
+                                    <span class="desk-mock-idx"><span class="desk-mock-chk" aria-hidden="true"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="2.5 6.2 5 8.7 9.5 3.5"/></svg></span>2</span>
+                                    <span class="desk-mock-media-cell">
+                                        <img class="desk-mock-thumb" src="/static/img/mock-youtube.jpg" alt="" loading="lazy" decoding="async">
+                                        <span class="desk-mock-media-meta">
+                                            <span class="desk-mock-media-title">
+                                                <span class="desk-mock-title-txt" data-i18n="deskMockTask2">东京雨夜漫步 4K HDR 原画流</span>
+                                                <em class="desk-mock-kind">VIDEO</em>
+                                            </span>
+                                            <span class="desk-mock-media-sub">YouTube · 04:18 · youtube.com · <b data-i18n="deskMockTask2Status">已完成</b></span>
+                                        </span>
                                     </span>
-                                    <span class="desk-mock-type-chip">MP3</span>
-                                    <span class="desk-mock-status is-working" data-i18n="deskMockTask2Status">转码 76%</span>
+                                    <span class="desk-mock-select-chip">Best Quality (MP4) ⌄</span>
+                                    <span class="desk-mock-row-ops"><span>📁</span><span>✕</span></span>
                                 </div>
                                 <div class="desk-mock-row">
-                                    <span class="desk-mock-row-name">
-                                        <i class="desk-row-ico">¶</i>
-                                        <span data-i18n="deskMockTask3">YouTube 中英逐字稿</span>
+                                    <span class="desk-mock-idx"><span class="desk-mock-chk" aria-hidden="true"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="2.5 6.2 5 8.7 9.5 3.5"/></svg></span>3</span>
+                                    <span class="desk-mock-media-cell">
+                                        <img class="desk-mock-thumb" src="/static/img/desk-thumb-audio.jpg" alt="" loading="lazy" decoding="async">
+                                        <span class="desk-mock-media-meta">
+                                            <span class="desk-mock-media-title">
+                                                <span class="desk-mock-title-txt" data-i18n="deskMockTask3">B站原声配乐提取 · 192kbps</span>
+                                                <em class="desk-mock-kind">AUDIO</em>
+                                            </span>
+                                            <span class="desk-mock-media-sub">bilibili.com · 03:12 · <b data-i18n="deskMockTask3Status">已完成</b></span>
+                                        </span>
                                     </span>
-                                    <span class="desk-mock-type-chip">SRT · TXT</span>
-                                    <span class="desk-mock-status is-done" data-i18n="deskMockTask3Status">已导出</span>
+                                    <span class="desk-mock-select-chip">Audio MP3 ⌄</span>
+                                    <span class="desk-mock-row-ops"><span>📁</span><span>✕</span></span>
                                 </div>
                             </div>
+
                             <div class="desk-mock-footer">
-                                <span class="desk-mock-savepath" data-i18n="deskMockSaveTo">保存至 ~/Downloads/SnapClone</span>
-                                <span class="desk-mock-folder-btn" data-i18n="deskMockChangeFolder">更改目录</span>
+                                <div class="desk-mock-footer-left">
+                                    <span class="desk-mock-savepath" data-i18n="deskMockSaveTo">保存至: ~/Downloads/SnapClone</span>
+                                    <span class="desk-mock-folder-btn" data-i18n="deskMockChangeFolder">更改目录</span>
+                                </div>
+                                <div class="desk-mock-engine-ready">
+                                    <span class="desk-mock-dot"></span>
+                                    <span data-i18n="deskMockLocalTag">本地引擎就绪 · FFmpeg + yt-dlp</span>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -737,9 +818,18 @@
                             <div class="ext-pop-card">
                                 <div class="ext-pop-card-head">
                                     <div class="ext-pop-brand">
-                                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="16" height="16">
-                                            <path d="M 20 35 L 35 35 L 40 20 L 60 20 L 65 35 L 80 35 A 5 5 0 0 1 85 40 L 85 75 A 5 5 0 0 1 80 80 L 20 80 A 5 5 0 0 1 15 75 L 15 40 A 5 5 0 0 1 20 35 Z" fill="#f59e0b" />
-                                            <path d="M 50 43 L 50 67 M 38 55 L 50 67 L 62 55" fill="none" stroke="#18181b" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
+                                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="24" height="24" aria-hidden="true">
+                                            <defs>
+                                                <linearGradient id="extPopLogoGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                                                    <stop offset="0%" stop-color="#fde047" />
+                                                    <stop offset="100%" stop-color="#f59e0b" />
+                                                </linearGradient>
+                                            </defs>
+                                            <g transform="translate(50, 50) scale(1.2) translate(-50, -50)">
+                                                <path d="M 20 35 L 35 35 L 40 20 L 60 20 L 65 35 L 80 35 A 5 5 0 0 1 85 40 L 85 75 A 5 5 0 0 1 80 80 L 20 80 A 5 5 0 0 1 15 75 L 15 40 A 5 5 0 0 1 20 35 Z" fill="url(#extPopLogoGrad)" />
+                                                <path d="M 50 43 L 50 67 M 38 55 L 50 67 L 62 55" fill="none" stroke="#18181b" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
+                                                <circle cx="75" cy="48" r="4" fill="#18181b" />
+                                            </g>
                                         </svg>
                                         <div class="ext-pop-page-meta">
                                             <div class="ext-pop-page-title" data-i18n="extMockPageTitle">东京雨夜漫步 4K 城市纪实 - YouT...</div>
@@ -828,6 +918,7 @@
                 </div>
             </div>
             <form id="accessModalForm" class="access-modal-form">
+                <input type="text" name="username" autocomplete="username" value="snapclone-access" readonly tabindex="-1" aria-hidden="true" class="visually-hidden-field">
                 <input type="password" id="accessCodeInput" class="access-code-input" data-i18n-placeholder="accessCodePlaceholder" placeholder="请输入访问授权码..." autocomplete="current-password" required>
                 <div id="accessModalError" class="access-modal-error hidden"></div>
                 <div class="access-modal-actions">
@@ -838,6 +929,6 @@
         </div>
     </div>
 
-    <script src="/static/script.js?v=32"></script>
+    <script src="/static/script.js?v=42"></script>
 </body>
 </html>

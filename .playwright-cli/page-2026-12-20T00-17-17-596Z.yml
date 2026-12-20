@@ -1,0 +1,202 @@
+- generic [active] [ref=e1]:
+  - navigation [ref=e2]:
+    - generic [ref=e3]:
+      - link "SnapClone" [ref=e4] [cursor=pointer]:
+        - /url: /
+      - generic [ref=e11]:
+        - button "工具" [ref=e13] [cursor=pointer]
+        - button "Cookies：已生效 (2)" [ref=e17] [cursor=pointer]
+        - button "☀️" [ref=e20] [cursor=pointer]
+        - button "中 En" [ref=e21] [cursor=pointer]:
+          - generic [ref=e22]:
+            - generic [ref=e23]: 中
+            - generic [ref=e24]: En
+  - generic [ref=e25]:
+    - generic [ref=e26]:
+      - button "桌面客户端上线 · 满速下载 4K 原画与多任务批量队列 下载 Win / Mac ↓" [ref=e27] [cursor=pointer]:
+        - generic [ref=e29]: 桌面客户端上线 · 满速下载 4K 原画与多任务批量队列
+        - generic [ref=e30]: 下载 Win / Mac ↓
+      - heading "原画级万能媒体解析引擎" [level=1] [ref=e31]
+      - paragraph [ref=e32]: 支持 1000+ 平台，粘贴链接即可提取最高画质原视频、FFmpeg 无损合流与原始封面
+    - generic [ref=e35]:
+      - 'textbox "在此粘贴视频、图片或网页链接 (例如: YouTube, TikTok...)" [ref=e40]'
+      - button "解析链接" [ref=e41] [cursor=pointer]
+    - generic [ref=e46]:
+      - generic [ref=e47]:
+        - heading "批量下载封面 (TXT)" [level=2] [ref=e48]
+        - paragraph [ref=e52]: 上传包含视频链接的 .txt 文件 (每行一个链接)，服务器将自动打包所有封面为 ZIP 文件供您下载。
+        - generic [ref=e53]:
+          - generic [ref=e59] [cursor=pointer]:
+            - generic [ref=e60]: 拖拽 .txt 链接清单到此处，或点击选择文件
+            - generic [ref=e61]: 未选择文件
+          - button "批量下载封面 ZIP" [ref=e62] [cursor=pointer]
+      - generic [ref=e70]:
+        - heading "批量下载视频 (TXT)" [level=2] [ref=e71]
+        - paragraph [ref=e75]: 上传包含视频链接的 .txt 文件 (每行一个链接)，服务器将在后台逐个下载各站点可获取的最高画质原始视频；如遇分离音视频源，将自动无损合并后再打包为 ZIP 文件。
+        - generic [ref=e76]:
+          - generic [ref=e82] [cursor=pointer]:
+            - generic [ref=e83]: 拖拽 .txt 链接清单到此处，或点击选择文件
+            - generic [ref=e84]: 未选择文件
+          - button "批量下载视频 ZIP" [ref=e85] [cursor=pointer]
+      - button "视频转 MP3 (本地 / 链接) 本地视频 FFmpeg 转码，或直接将任意视频链接提取为 MP3 展开工具" [ref=e92] [cursor=pointer]:
+        - generic [ref=e93]:
+          - heading "视频转 MP3 (本地 / 链接)" [level=2] [ref=e94]
+          - generic [ref=e100]: 本地视频 FFmpeg 转码，或直接将任意视频链接提取为 MP3
+        - generic [ref=e101]: 展开工具
+      - button "登录态设置 (Cookies) 当前状态：已生效，覆盖域名：bilibili.com (已登录 SESSDATA), youtube.com 展开配置" [ref=e106] [cursor=pointer]:
+        - generic [ref=e107]:
+          - heading "登录态设置 (Cookies)" [level=2] [ref=e108]
+          - generic [ref=e114]: 当前状态：已生效，覆盖域名：bilibili.com (已登录 SESSDATA), youtube.com
+        - generic [ref=e115]: 展开配置
+    - region "SnapClone 桌面客户端" [ref=e119]:
+      - generic [ref=e121]:
+        - generic [ref=e122]: SnapClone
+        - generic [ref=e128]:
+          - complementary [ref=e129]:
+            - generic [ref=e130]:
+              - generic [ref=e131]: SnapClone
+              - generic [ref=e138]:
+                - generic [ref=e139]: 下载
+                - generic [ref=e144]: 频道
+                - generic [ref=e149]: 字幕
+                - generic [ref=e154]: 转换
+                - generic [ref=e160]: 合并
+                - generic [ref=e166]: 扩展
+            - generic [ref=e170]:
+              - generic [ref=e171]: "Cookies: 2 域名"
+              - generic [ref=e174]:
+                - generic [ref=e175]: 社区 / 反馈
+                - generic [ref=e176]: 设置
+          - generic [ref=e177]:
+            - generic [ref=e178]:
+              - generic [ref=e179]:
+                - generic [ref=e180]: 视频 / 图片 / 音频 / 直播下载器
+                - generic [ref=e181]: 粘贴单个或多个链接，自动识别平台并保留原画质与无损合流
+              - generic [ref=e182]:
+                - generic [ref=e183]: "自动下载: 全部 ⌄"
+                - generic [ref=e184]: 中
+                - generic [ref=e185]: ☀
+            - generic [ref=e186]:
+              - generic [ref=e187]: https://www.bilibili.com/video/BV1SmT96sEg3/?spm_id_from=333.1387...
+              - generic [ref=e189]:
+                - generic [ref=e190]:
+                  - generic [ref=e191]: 粘贴
+                  - generic [ref=e192]: 清空
+                - generic [ref=e193]: 解析并下载
+            - generic [ref=e198]:
+              - generic [ref=e199]: 共 3 项 (2 视频 · 1 音频)
+              - generic [ref=e204]:
+                - generic [ref=e205]: 清理已完成
+                - generic [ref=e206]: ↓ 全部下载
+            - generic [ref=e207]:
+              - generic [ref=e208]:
+                - generic [ref=e209]: "#"
+                - generic [ref=e210]: 标题
+                - generic [ref=e211]: 类型
+                - generic [ref=e212]: 操作
+              - generic [ref=e213]:
+                - generic [ref=e214]: "1"
+                - generic [ref=e219]:
+                  - generic [ref=e220]:
+                    - generic [ref=e221]: 杀戮尖塔 2 开发两年弃 Unity！这套架构拯救独立游戏...
+                    - emphasis [ref=e222]: VIDEO
+                  - generic [ref=e223]: RepinSky · 02:40 · bilibili.com · 已完成
+                - generic [ref=e224]: Best Quality (MP4) ⌄
+                - generic [ref=e225]:
+                  - generic [ref=e226]: 📁
+                  - generic [ref=e227]: ✕
+              - generic [ref=e228]:
+                - generic [ref=e229]: "2"
+                - generic [ref=e234]:
+                  - generic [ref=e235]:
+                    - generic [ref=e236]: 东京雨夜漫步 4K HDR 原画流
+                    - emphasis [ref=e237]: VIDEO
+                  - generic [ref=e238]: YouTube · 04:18 · youtube.com · 已完成
+                - generic [ref=e239]: Best Quality (MP4) ⌄
+                - generic [ref=e240]:
+                  - generic [ref=e241]: 📁
+                  - generic [ref=e242]: ✕
+              - generic [ref=e243]:
+                - generic [ref=e244]: "3"
+                - generic [ref=e249]:
+                  - generic [ref=e250]:
+                    - generic [ref=e251]: B站原声配乐提取 · 192kbps
+                    - emphasis [ref=e252]: AUDIO
+                  - generic [ref=e253]: bilibili.com · 03:12 · 已完成
+                - generic [ref=e254]: Audio MP3 ⌄
+                - generic [ref=e255]:
+                  - generic [ref=e256]: 📁
+                  - generic [ref=e257]: ✕
+            - generic [ref=e258]:
+              - generic [ref=e259]:
+                - generic [ref=e260]: "保存至: ~/Downloads/SnapClone"
+                - generic [ref=e261]: 更改目录
+              - generic [ref=e262]: 本地引擎就绪 · FFmpeg + yt-dlp
+      - generic [ref=e265]:
+        - generic [ref=e266]: 桌面客户端 · Windows / macOS
+        - heading "SnapClone 桌面客户端" [level=2] [ref=e269]
+        - paragraph [ref=e270]: 专为高频下载与大文件处理打造：直接调用本地硬件与满速网络，轻松应对 4K/8K 原画合流、多任务批量队列、MP3 转码与智能字幕生成，文件直存本地目录，高速稳定不中断。
+        - generic [ref=e271]:
+          - generic [ref=e272]: 满速直连 · 原画合流
+          - generic [ref=e273]: 视频 · MP3 · 字幕全能
+          - generic [ref=e274]: 开箱即用 · 免配环境
+        - generic [ref=e275]:
+          - link "下载 macOS 版" [ref=e276] [cursor=pointer]:
+            - /url: https://github.com/cyyberlilai/SnapClone/releases/latest/download/SnapClone-macOS-AppleSilicon.dmg
+          - link "下载 Windows 版" [ref=e280] [cursor=pointer]:
+            - /url: https://github.com/cyyberlilai/SnapClone/releases/latest/download/SnapClone-Windows-x64-Setup.exe
+        - generic [ref=e284]:
+          - generic [ref=e285]:
+            - group "macOS Architecture" [ref=e286]:
+              - button "macOS M 芯片" [ref=e287] [cursor=pointer]
+              - button "Intel 芯片" [ref=e288] [cursor=pointer]
+            - generic [ref=e289]: 支持 Win 10/11 (64 位 .exe) · macOS M 芯片 (.dmg)
+          - generic [ref=e290]:
+            - text: 其他版本与更新日志：
+            - link "GitHub Releases 下载页" [ref=e291] [cursor=pointer]:
+              - /url: https://github.com/cyyberlilai/SnapClone/releases
+    - region "SnapClone 扩展" [ref=e292]:
+      - generic [ref=e293]:
+        - generic [ref=e294]: 浏览器扩展 · Chrome / Edge
+        - heading "SnapClone 扩展" [level=2] [ref=e297]
+        - paragraph [ref=e298]: 无需复制粘贴链接，浏览任意网页时自动嗅探视频与音频流；支持弹窗内嵌预览、一键原画解析、M3U8 无损合流及站点 Cookies 同步。
+        - generic [ref=e299]:
+          - link "下载扩展安装包 (.zip)" [ref=e300] [cursor=pointer]:
+            - /url: /api/extension/download
+          - button "安装指南" [ref=e305] [cursor=pointer]
+        - generic [ref=e310]: 兼容 Chrome · Edge · Arc · Brave 等 Chromium 内核浏览器
+      - generic [ref=e312]:
+        - generic [ref=e313]:
+          - generic [ref=e318]: video.com/watch
+          - generic [ref=e323]: "3"
+        - generic [ref=e330]:
+          - generic [ref=e331]: 01:24 / 04:15
+          - generic [ref=e339]:
+            - generic [ref=e340]:
+              - generic [ref=e341]:
+                - generic [ref=e342]:
+                  - generic [ref=e343]: ✓
+                  - text: Video (1)
+                - generic [ref=e344]:
+                  - generic [ref=e345]: ✓
+                  - text: Audio (0)
+              - generic [ref=e346]: 最新
+            - generic [ref=e354]:
+              - generic [ref=e355]:
+                - generic [ref=e360]:
+                  - generic [ref=e361]: 东京雨夜漫步 4K 城市纪实 - YouT...
+                  - generic [ref=e362]: www.youtube.com
+                - generic [ref=e363]: SnapClone 解析
+              - generic [ref=e369]:
+                - generic [ref=e370]: 东京雨夜漫步 4K 城市纪实 · HDR
+                - generic [ref=e371]:
+                  - generic [ref=e372]: 下载原画视频
+                  - generic [ref=e373]: 下载封面
+            - generic [ref=e374]:
+              - generic [ref=e375]: ▶
+              - generic [ref=e377]:
+                - generic [ref=e378]: TikTok · 黄金海岸日落浪花.mp4
+                - generic [ref=e379]: MP4 · 4.8 MB
+    - contentinfo [ref=e403]:
+      - generic [ref=e404]: © 2027 SnapClone
+      - generic [ref=e405]: Cookies 仅在本地处理 · 不上传第三方

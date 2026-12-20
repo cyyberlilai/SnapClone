@@ -40,7 +40,7 @@ async function updateBadge(tabId, count) {
   try {
     const text = count > 0 ? (count > 99 ? '99+' : String(count)) : '';
     await chrome.action.setBadgeText({ tabId, text });
-    await chrome.action.setBadgeBackgroundColor({ tabId, color: '#d97706' });
+    await chrome.action.setBadgeBackgroundColor({ tabId, color: '#f59e0b' });
     await chrome.action.setBadgeTextColor({ tabId, color: '#ffffff' });
   } catch {
     // Tab may already be closed
