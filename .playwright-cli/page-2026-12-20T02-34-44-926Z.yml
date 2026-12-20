@@ -1,0 +1,30 @@
+- generic [ref=e2]:
+  - banner [ref=e3]:
+    - generic [ref=e4]:
+      - generic [ref=e5] [cursor=pointer]:
+        - checkbox "Video (0)" [checked]
+        - generic [ref=e7]: Video (0)
+      - generic [ref=e8] [cursor=pointer]:
+        - checkbox "Audio (0)" [checked]
+        - generic [ref=e10]: Audio (0)
+    - generic [ref=e11]:
+      - button [ref=e12] [cursor=pointer]
+      - button "最新" [ref=e16] [cursor=pointer]
+  - main [ref=e20]:
+    - generic [ref=e21]:
+      - generic [ref=e22]:
+        - generic [ref=e23]:
+          - img "SnapClone" [ref=e24]
+          - generic [ref=e25]:
+            - generic [ref=e26]: 当前页面
+            - generic [ref=e27]: "-"
+        - button "SnapClone 解析" [ref=e28] [cursor=pointer]
+      - generic [ref=e33]:
+        - button "提取 MP3" [ref=e34] [cursor=pointer]
+        - button "提取字幕 / 逐字稿" [ref=e40] [cursor=pointer]
+  - contentinfo [ref=e45]:
+    - generic [ref=e46]:
+      - button [ref=e47] [cursor=pointer]
+      - button [ref=e51] [cursor=pointer]
+      - button [ref=e54] [cursor=pointer]
+    - button [ref=e58] [cursor=pointer]

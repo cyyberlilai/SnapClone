@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>SnapClone Desktop</title>
     <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-    <link rel="stylesheet" href="/static/desktop.css?v=2">
+    <link rel="stylesheet" href="/static/desktop.css?v=7">
     <script>
         (function () {
             try {
@@ -364,9 +364,125 @@
                             <span id="subStatsBar" class="sub-stats-bar hidden"></span>
                         </div>
 
-                        <div id="subHintBanner" class="inline-alert inline-alert-warn hidden">
-                            <span id="subHintText"></span>
-                            <button type="button" id="subOpenCookiesBtn" class="btn-ghost-sm hidden" data-i18n="subOpenSettingsCookies">Open Cookies Settings</button>
+                        <div id="subHintBanner" class="inline-alert inline-alert-warn sub-hint-banner-col hidden">
+                            <div class="sub-hint-top-row">
+                                <span id="subHintText"></span>
+                                <button type="button" id="subOpenCookiesBtn" class="btn-ghost-sm hidden" data-i18n="subOpenSettingsCookies">Open Cookies Settings</button>
+                            </div>
+                            <form id="subAiFallbackRow" class="sub-ai-row hidden" autocomplete="off">
+                                <input type="text" name="username" autocomplete="username" value="groq-api-key" readonly tabindex="-1" aria-hidden="true" class="sr-only">
+                                <button type="button" id="subAiTranscribeBtn" class="btn-brand-primary">
+                                    <span class="btn-spinner hidden" id="subAiSpinner"></span>
+                                    <span id="subAiTranscribeLabel" data-i18n="subAiTranscribeBtn">Transcribe Audio with AI</span>
+                                </button>
+                                <select id="subAsrEngineSelect" class="sub-asr-select" aria-label="Speech recognition engine or model"></select>
+                                <input type="password" id="subGroqKeyInput" class="sub-groq-input" data-i18n-placeholder="subAiGroqKeyPlaceholder" placeholder="Paste your Groq API Key (gsk_...)" autocomplete="new-password">
+                            </form>
+                            <div id="subGroqGuide" class="sub-groq-guide">
+                                <span data-i18n="subAiGroqApplyText">Works with Groq Free Tier · Stored only in this browser ·</span>
+                                <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer" class="sub-groq-apply-link" data-i18n="subAiGroqApplyLink">Get Free Key ↗</a>
+                                <span class="sub-guide-sep" aria-hidden="true">·</span>
+                                <button type="button" id="subLocalWhisperToggle" class="sub-local-toggle" aria-expanded="false" data-i18n="subLocalToggleShow">Install / Manage Local Whisper ▾</button>
+                            </div>
+                            <div id="subLocalWhisperGuide" class="sub-local-guide hidden">
+                                <div class="sub-local-header">
+                                    <div class="sub-local-title-wrap">
+                                        <span class="sub-local-title" data-i18n="subLocalTitle">Local Offline Whisper Setup</span>
+                                        <span class="sub-local-sub" data-i18n="subLocalSub">Works completely offline alongside the Cloud Groq Key option above.</span>
+                                    </div>
+                                    <div class="sub-os-tabs" role="tablist">
+                                        <button type="button" id="subOsMacBtn" class="sub-os-tab is-active" data-os="macos">macOS</button>
+                                        <button type="button" id="subOsWinBtn" class="sub-os-tab" data-os="windows">Windows 11</button>
+                                    </div>
+                                </div>
+                                <div class="sub-asr-checks">
+                                    <span id="subAsrBinStatus" class="sub-asr-pill is-missing">whisper-cli</span>
+                                    <span id="subAsrModelStatus" class="sub-asr-pill is-missing">ggml-*.bin</span>
+                                </div>
+                                <ol id="subLocalStepsMac" class="sub-local-steps">
+                                    <li>
+                                        <span data-i18n="subLocalMacStep1">1. Install whisper.cpp engine in Terminal (Homebrew):</span>
+                                        <span class="sub-cmd-inline">
+                                            <code id="subMacCmdText">brew install whisper-cpp</code>
+                                            <button type="button" id="subCopyMacCmdBtn" class="btn-ghost-xs" data-i18n="subLocalCopyCmd">Copy</button>
+                                        </span>
+                                    </li>
+                                </ol>
+                                <ol id="subLocalStepsWin" class="sub-local-steps hidden">
+                                    <li>
+                                        <span data-i18n="subLocalWinStep1">1. Download the official Windows build (whisper-bin-x64.zip), extract whisper-cli.exe and its .dll files into the model folder (or PATH):</span>
+                                        <span class="sub-cmd-links">
+                                            <a href="https://github.com/ggml-org/whisper.cpp/releases/latest" target="_blank" rel="noopener noreferrer" class="sub-groq-apply-link" data-i18n="subLocalWinReleaseLink">GitHub Releases (whisper.cpp) ↗</a>
+                                        </span>
+                                    </li>
+                                </ol>
+                                <div class="sub-model-dl-section" id="subModelDlSection">
+                                    <div class="sub-model-dl-head">
+                                        <span class="sub-model-dl-title" data-i18n="subModelDlTitle">2. One-Click In-App Download (auto-saved directly to your models folder):</span>
+                                        <label class="sub-mirror-wrap">
+                                            <span data-i18n="subMirrorLabel">Source:</span>
+                                            <select id="subWhisperMirrorSelect" class="sub-mirror-select" aria-label="Model Download Mirror">
+                                                <option value="auto" data-i18n="subMirrorAuto">Auto (CN Mirror First)</option>
+                                                <option value="hf-mirror" data-i18n="subMirrorCn">hf-mirror.com (CN)</option>
+                                                <option value="huggingface" data-i18n="subMirrorOfficial">huggingface.co (Official)</option>
+                                            </select>
+                                        </label>
+                                    </div>
+                                    <div class="sub-model-cards" id="subWhisperModelCards">
+                                        <div class="sub-model-card" data-model-card="ggml-large-v3-turbo-q5_0">
+                                            <div class="sub-model-card-top">
+                                                <div class="sub-model-card-info">
+                                                    <div class="sub-model-card-title-row">
+                                                        <span class="sub-model-card-name">Whisper Large Q5</span>
+                                                        <span class="sub-model-card-tag is-rec" data-i18n="subModelTagLarge">High Accuracy</span>
+                                                    </div>
+                                                    <div class="sub-model-card-meta" data-i18n="subModelMetaLarge">ggml-large-v3-turbo-q5_0.bin · ~574 MB</div>
+                                                </div>
+                                                <div class="sub-model-card-actions">
+                                                    <span class="sub-model-ready-pill hidden" data-model-ready="ggml-large-v3-turbo-q5_0" data-i18n="subModelInstalled">Installed ✓</span>
+                                                    <button type="button" class="btn-brand-xs" data-model-dl="ggml-large-v3-turbo-q5_0" data-i18n="subModelDlBtn">Download In App</button>
+                                                    <button type="button" class="btn-ghost-xs hidden" data-model-cancel="ggml-large-v3-turbo-q5_0" data-i18n="subModelCancelBtn">Cancel</button>
+                                                </div>
+                                            </div>
+                                            <div class="sub-model-progress-wrap hidden" data-model-progress="ggml-large-v3-turbo-q5_0">
+                                                <div class="sub-model-progress-track">
+                                                    <div class="sub-model-progress-fill" data-model-bar="ggml-large-v3-turbo-q5_0" style="width: 0%;"></div>
+                                                </div>
+                                                <div class="sub-model-progress-meta" data-model-meta="ggml-large-v3-turbo-q5_0"></div>
+                                            </div>
+                                        </div>
+                                        <div class="sub-model-card" data-model-card="ggml-small">
+                                            <div class="sub-model-card-top">
+                                                <div class="sub-model-card-info">
+                                                    <div class="sub-model-card-title-row">
+                                                        <span class="sub-model-card-name">Whisper Small</span>
+                                                        <span class="sub-model-card-tag" data-i18n="subModelTagSmall">Fast &amp; Balanced</span>
+                                                    </div>
+                                                    <div class="sub-model-card-meta" data-i18n="subModelMetaSmall">ggml-small.bin · ~466 MB</div>
+                                                </div>
+                                                <div class="sub-model-card-actions">
+                                                    <span class="sub-model-ready-pill hidden" data-model-ready="ggml-small" data-i18n="subModelInstalled">Installed ✓</span>
+                                                    <button type="button" class="btn-brand-xs" data-model-dl="ggml-small" data-i18n="subModelDlBtn">Download In App</button>
+                                                    <button type="button" class="btn-ghost-xs hidden" data-model-cancel="ggml-small" data-i18n="subModelCancelBtn">Cancel</button>
+                                                </div>
+                                            </div>
+                                            <div class="sub-model-progress-wrap hidden" data-model-progress="ggml-small">
+                                                <div class="sub-model-progress-track">
+                                                    <div class="sub-model-progress-fill" data-model-bar="ggml-small" style="width: 0%;"></div>
+                                                </div>
+                                                <div class="sub-model-progress-meta" data-model-meta="ggml-small"></div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="sub-local-actions">
+                                    <code id="subWhisperModelsPath" class="sub-models-path">~/.cache/whisper</code>
+                                    <div class="sub-local-btns">
+                                        <button type="button" id="subOpenWhisperDirBtn" class="btn-ghost-sm" data-i18n="subLocalOpenDirBtn">Open Model Folder</button>
+                                        <button type="button" id="subRecheckAsrBtn" class="btn-ghost-sm sub-recheck-btn" data-i18n="subLocalRecheckBtn">Re-check Environment</button>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
 
                         <div id="subPreviewBox" class="sub-preview-box"></div>
@@ -696,7 +812,7 @@
 
     <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
-    <script src="/static/desktop-i18n.js"></script>
-    <script src="/static/desktop.js"></script>
+    <script src="/static/desktop-i18n.js?v=5"></script>
+    <script src="/static/desktop.js?v=5"></script>
 </body>
 </html>

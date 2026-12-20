@@ -275,6 +275,13 @@ def run_smoke_test(base_url: str) -> int:
             if not settings_body.get("success"):
                 raise RuntimeError(f"Unexpected /api/desktop/settings body: {settings_body}")
 
+        with urllib.request.urlopen(f"{base_url}/api/extension/download", timeout=5.0) as resp:
+            checks["extension_zip"] = resp.status
+            zip_ct = resp.headers.get("Content-Type", "")
+            zip_bytes = resp.read()
+            if resp.status != 200 or "zip" not in zip_ct or len(zip_bytes) < 1000:
+                raise RuntimeError(f"Unexpected /api/extension/download response: {resp.status} {zip_ct} ({len(zip_bytes)} bytes)")
+
         print(json.dumps({"ok": True, "url": base_url, "checks": checks}))
         return 0
     except Exception as exc:

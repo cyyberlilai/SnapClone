@@ -1716,8 +1716,8 @@ a:focus-visible,
     height: 13px;
     padding: 0 3px;
     border-radius: 9999px;
-    background: #f59e0b;
-    color: #fff;
+    background: #facc15;
+    color: #18181b;
     font-size: 8px;
     font-weight: 800;
     line-height: 13px;
@@ -1969,6 +1969,34 @@ a:focus-visible,
     flex-shrink: 0;
 }
 
+.ext-pop-quick-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.35rem;
+}
+
+.ext-pop-quick-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.26rem;
+    height: 22px;
+    padding: 0 0.42rem;
+    border-radius: 0.36rem;
+    background: rgba(24, 24, 27, 0.045);
+    border: 1px solid rgba(24, 24, 27, 0.1);
+    color: var(--text-main);
+    font-size: 0.58rem;
+    font-weight: 600;
+    white-space: nowrap;
+    min-width: 0;
+}
+
+:root.dark-mode .ext-pop-quick-btn {
+    background: rgba(255, 255, 255, 0.05);
+    border-color: rgba(255, 255, 255, 0.12);
+}
+
 .ext-pop-result {
     display: flex;
     align-items: center;
@@ -2115,6 +2143,10 @@ a:focus-visible,
     font-family: var(--font-mono), sans-serif;
     font-size: 0.58rem;
     color: var(--text-muted);
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .ext-pop-item-icons {
@@ -2122,6 +2154,7 @@ a:focus-visible,
     align-items: center;
     gap: 0.42rem;
     color: var(--text-muted);
+    flex-shrink: 0;
 }
 
 .ext-pop-dl {

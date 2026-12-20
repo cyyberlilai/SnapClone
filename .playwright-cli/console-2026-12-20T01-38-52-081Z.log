@@ -1,0 +1,12 @@
+[      34ms] [VERBOSE] [DOM] Password field is not contained in a form: (More info: https://goo.gl/9p2vKq) %o @ http://127.0.0.1:8765/popup.html:1
+[      39ms] TypeError: Cannot read properties of undefined (reading 'local')
+    at loadSettings (http://127.0.0.1:8765/popup.js:242:39)
+    at HTMLDocument.init (http://127.0.0.1:8765/popup.js:880:9)
+[      37ms] [ERROR] Failed to load resource: the server responded with a status of 404 (File not found) @ http://127.0.0.1:8765/favicon.ico:1
+[     210ms] [VERBOSE] [DOM] Password field is not contained in a form: (More info: https://goo.gl/9p2vKq) %o @ http://127.0.0.1:8765/popup.html:1
+[     210ms] [ERROR] Access to fetch at 'http://127.0.0.1:8766/api/proxy-image?url=http%3A%2F%2F127.0.0.1%3A8765%2Ficons%2Ficon128.png' from origin 'http://127.0.0.1:8765' has been blocked by CORS policy: Response to preflight request doesn't pass access control check: No 'Access-Control-Allow-Origin' header is present on the requested resource. @ http://127.0.0.1:8765/popup.html:1
+[     210ms] [ERROR] Failed to load resource: net::ERR_FAILED @ http://127.0.0.1:8766/api/proxy-image?url=http%3A%2F%2F127.0.0.1%3A8765%2Ficons%2Ficon128.png:1
+[     924ms] [ERROR] Access to fetch at 'http://127.0.0.1:8766/api/auth/verify' from origin 'http://127.0.0.1:8765' has been blocked by CORS policy: Response to preflight request doesn't pass access control check: No 'Access-Control-Allow-Origin' header is present on the requested resource. @ http://127.0.0.1:8765/popup.html:1
+[     924ms] [ERROR] Failed to load resource: net::ERR_FAILED @ http://127.0.0.1:8766/api/auth/verify:1
+[    1192ms] [ERROR] Access to fetch at 'http://127.0.0.1:8766/api/auth/verify' from origin 'http://127.0.0.1:8765' has been blocked by CORS policy: Response to preflight request doesn't pass access control check: No 'Access-Control-Allow-Origin' header is present on the requested resource. @ http://127.0.0.1:8765/popup.html:1
+[    1192ms] [ERROR] Failed to load resource: net::ERR_FAILED @ http://127.0.0.1:8766/api/auth/verify:1

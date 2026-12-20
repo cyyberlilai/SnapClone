@@ -1,0 +1,4 @@
+[     594ms] [ERROR] Failed to load resource: net::ERR_NAME_NOT_RESOLVED @ https://rr1---sn.googlevideo.com/videoplayback:1
+[     815ms] [ERROR] Failed to load resource: the server responded with a status of 403 () @ https://v.redd.it/xyz/DASH_720.mp4:1
+[     846ms] [ERROR] Failed to load resource: the server responded with a status of 403 () @ https://v.redd.it/xyz/DASH_720.mp4:1
+[     954ms] [ERROR] Failed to load resource: net::ERR_NAME_NOT_RESOLVED @ https://rr1---sn.googlevideo.com/videoplayback:1

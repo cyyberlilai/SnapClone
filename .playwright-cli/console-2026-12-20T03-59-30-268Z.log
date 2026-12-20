@@ -1,0 +1,2 @@
+[     591ms] [ERROR] Failed to load resource: net::ERR_NAME_NOT_RESOLVED @ https://cdn.example.com/v1.mp4:1
+[     591ms] [ERROR] Failed to load resource: net::ERR_NAME_NOT_RESOLVED @ https://cdn.example.com/v2.mp4:1

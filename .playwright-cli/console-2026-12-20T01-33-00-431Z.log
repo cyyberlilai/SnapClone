@@ -1,0 +1,7 @@
+[      33ms] [VERBOSE] [DOM] Password field is not contained in a form: (More info: https://goo.gl/9p2vKq) %o @ http://127.0.0.1:8765/popup.html:1
+[      38ms] TypeError: Cannot read properties of undefined (reading 'local')
+    at loadSettings (http://127.0.0.1:8765/popup.js:184:39)
+    at HTMLDocument.init (http://127.0.0.1:8765/popup.js:824:9)
+[      35ms] [ERROR] Failed to load resource: the server responded with a status of 404 (File not found) @ http://127.0.0.1:8765/favicon.ico:1
+[     207ms] [VERBOSE] [DOM] Password field is not contained in a form: (More info: https://goo.gl/9p2vKq) %o @ http://127.0.0.1:8765/popup.html:1
+[     904ms] [ERROR] Failed to load resource: the server responded with a status of 403 (Forbidden) @ http://127.0.0.1:8000/api/cookies/upload?merge=true&site=reddit.com:1

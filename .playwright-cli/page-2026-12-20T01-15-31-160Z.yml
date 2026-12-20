@@ -1,0 +1,35 @@
+- generic [ref=e2]:
+  - heading "位置说明：Chrome 浏览器右上角工具栏里的「扩展角标数字」（例如嗅探到 3 条媒体）" [level=2] [ref=e3]
+  - paragraph [ref=e4]: "注：实际文件 background.js#L43-44 当前已是 #f59e0b 底 + #ffffff 白字（说明你之前确实从 #d97706 改过一轮）"
+  - generic [ref=e5]:
+    - generic [ref=e6]:
+      - generic [ref=e7]:
+        - generic [ref=e8]: 原来（你当前代码里正在用的）
+        - generic [ref=e9]: "背景 #f59e0b · 白字 #fff"
+      - generic [ref=e10]:
+        - generic [ref=e11]:
+          - generic [ref=e12]: bilibili.com/video/...
+          - generic [ref=e13]: "3"
+        - generic [ref=e15]:
+          - generic [ref=e16]: youtube.com/watch?v=...
+          - generic [ref=e17]: "12"
+      - generic [ref=e19]:
+        - generic [ref=e20]: "3"
+        - generic [ref=e22]:
+          - text: 局部放大：白字配
+          - code [ref=e23]: "#f59e0b"
+          - text: 对比度仅约 2.15:1，小字号「3 / 12」在浅底与图标边缘略发闷。
+    - generic [ref=e24]:
+      - generic [ref=e25]:
+        - generic [ref=e26]: 方案建议改成的样子
+        - generic [ref=e27]: "亮黄 #fde047 · 黑字 #18181b"
+      - generic [ref=e28]:
+        - generic [ref=e29]:
+          - generic [ref=e30]: bilibili.com/video/...
+          - generic [ref=e31]: "3"
+        - generic [ref=e33]:
+          - generic [ref=e34]: youtube.com/watch?v=...
+          - generic [ref=e35]: "12"
+      - generic [ref=e37]:
+        - generic [ref=e38]: "3"
+        - generic [ref=e40]: 局部放大：与主站高亮按钮及相机主体同色系，黑字对比度高达 13.5:1，浅/深色工具栏都很清晰。

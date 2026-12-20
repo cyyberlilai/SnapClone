@@ -7,6 +7,11 @@ const I18N = {
     rescanTooltip: '重新扫描页面',
     snapExtract: 'SnapClone 解析',
     snapExtracting: '解析中...',
+    quickMp3: '提取 MP3',
+    quickSubtitles: '提取字幕 / 逐字稿',
+    mp3StartedToast: '已开始提取 MP3 音频',
+    subSentToast: '已打开 SnapClone 提取字幕',
+    noPageUrlErr: '当前标签页无可用网页链接',
     snapDownloadVideo: '下载原画视频',
     snapDownloadThumb: '下载封面',
     snapOffline: '未连接到本地 SnapClone 服务，可直接下载下方嗅探流或在设置中检查服务地址。',
@@ -22,9 +27,14 @@ const I18N = {
     hlsSentToast: '已交给 SnapClone 合并下载',
     hlsPreviewNote: 'HLS 流媒体不支持原生直接预览，请点击下载图标交由 SnapClone 合并导出 MP4。',
     cookiesSynced: '已同步当前站点 Cookies',
+    cookiesSyncedSites: '已同步 {domain}（共 {count} 个站点）',
     cookiesNone: '当前站点未找到可用 Cookies',
+    cookiesReadonlyErr: '公网只读保护，禁止同步 (403)',
     cookiesSyncFail: 'Cookies 同步失败',
-    clearedToast: '已清空列表',
+    clearedToast: '已清空当前页列表',
+    historyTitle: '历史解析',
+    historyClear: '清空历史',
+    historyClearedToast: '已清空历史解析',
     settingsSaved: '设置已保存',
     settingsTitle: '插件设置',
     labelServerUrl: 'SnapClone 服务地址',
@@ -34,6 +44,10 @@ const I18N = {
     labelTheme: '外观主题',
     labelLang: '界面语言',
     saveSettings: '保存设置',
+    minSizeNoFilter: '不过滤 (0 KB)',
+    themeLightOpt: '浅色模式 (Light)',
+    themeDarkOpt: '黑夜模式 (Dark)',
+    serverChecking: '检测中...',
     serverOk: '服务在线',
     serverAuthErr: '访问密码错误或未填写（401）',
     serverErr: '无法连接服务（直链嗅探仍可用）',
@@ -45,11 +59,16 @@ const I18N = {
   en: {
     video: 'Video',
     audio: 'Audio',
-    orderNewest: 'Order',
+    orderNewest: 'Newest',
     orderSize: 'Size ↓',
     rescanTooltip: 'Rescan page',
     snapExtract: 'SnapClone Extract',
     snapExtracting: 'Extracting...',
+    quickMp3: 'Extract MP3',
+    quickSubtitles: 'Extract Subtitles',
+    mp3StartedToast: 'Extracting MP3 audio...',
+    subSentToast: 'Opening subtitle extractor...',
+    noPageUrlErr: 'No webpage URL available',
     snapDownloadVideo: 'Download Best Video',
     snapDownloadThumb: 'Download Cover',
     snapOffline: 'SnapClone server unreachable. Direct sniffed downloads still work, or check URL in Settings.',
@@ -65,9 +84,14 @@ const I18N = {
     hlsSentToast: 'Sent to SnapClone for merge & download',
     hlsPreviewNote: 'HLS streams cannot preview natively here. Click Download to merge via SnapClone.',
     cookiesSynced: 'Site cookies synced to SnapClone',
+    cookiesSyncedSites: 'Synced {domain} ({count} sites saved)',
     cookiesNone: 'No cookies found for this site',
+    cookiesReadonlyErr: 'Server cookies are read-only (403)',
     cookiesSyncFail: 'Cookie sync failed',
-    clearedToast: 'List cleared',
+    clearedToast: 'Cleared current tab list',
+    historyTitle: 'History',
+    historyClear: 'Clear',
+    historyClearedToast: 'History cleared',
     settingsSaved: 'Settings saved',
     settingsTitle: 'Extension Settings',
     labelServerUrl: 'SnapClone Server URL',
@@ -77,6 +101,10 @@ const I18N = {
     labelTheme: 'Theme',
     labelLang: 'Language',
     saveSettings: 'Save Settings',
+    minSizeNoFilter: 'No filter (0 KB)',
+    themeLightOpt: 'Light Mode',
+    themeDarkOpt: 'Dark Mode',
+    serverChecking: 'Checking...',
     serverOk: 'Server online',
     serverAuthErr: 'Invalid or missing access password (401)',
     serverErr: 'Server offline (direct downloads still work)',
@@ -103,8 +131,10 @@ let expandedId = null;
 let editingId = null;
 let extractedData = null;
 let extractedHistory = [];
+let historyOpen = false;
 let thumbObjectUrl = null;
 let listThumbObjectUrls = [];
+let cachedDownloadAuth = null;
 
 function encodeBasicAuth(password) {
   const bytes = new TextEncoder().encode(`snapclone:${password}`);
@@ -119,6 +149,63 @@ function buildAuthHeaders(extra = {}) {
     headers.Authorization = encodeBasicAuth(settings.accessPassword);
   }
   return headers;
+}
+
+async function getDownloadAccessToken() {
+  if (!settings.accessPassword) return '';
+  if (
+    cachedDownloadAuth &&
+    cachedDownloadAuth.serverUrl === settings.serverUrl &&
+    cachedDownloadAuth.accessPassword === settings.accessPassword
+  ) {
+    return cachedDownloadAuth.token;
+  }
+
+  const resp = await fetch(`${settings.serverUrl}/api/auth/verify`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code: settings.accessPassword })
+  });
+  if (resp.status === 401) {
+    throw new Error('AUTH_401');
+  }
+  if (!resp.ok) {
+    throw new Error(`HTTP ${resp.status}`);
+  }
+  const data = await resp.json();
+  const token = (data && data.download_token) || '';
+  cachedDownloadAuth = {
+    serverUrl: settings.serverUrl,
+    accessPassword: settings.accessPassword,
+    token
+  };
+  return token;
+}
+
+async function openSnapCloneTabDownload(endpointPath, paramsObj, toastKey) {
+  const targetUrl = new URL(`${settings.serverUrl}${endpointPath}`);
+  for (const [k, v] of Object.entries(paramsObj || {})) {
+    if (v !== undefined && v !== null) {
+      targetUrl.searchParams.set(k, String(v));
+    }
+  }
+  if (settings.accessPassword) {
+    try {
+      const token = await getDownloadAccessToken();
+      if (token) {
+        targetUrl.searchParams.set('access_token', token);
+      }
+    } catch (err) {
+      if (err && err.message === 'AUTH_401') {
+        showToast(t('serverAuthErr'));
+      } else {
+        showToast(t('serverErr'));
+      }
+      return;
+    }
+  }
+  await chrome.tabs.create({ url: targetUrl.toString(), active: false });
+  showToast(t(toastKey));
 }
 
 function t(key) {
@@ -148,10 +235,18 @@ function applyTheme(theme) {
 function applyTranslations() {
   document.getElementById('rescanBtn').setAttribute('data-tooltip', t('rescanTooltip'));
   document.getElementById('snapExtractText').textContent = t('snapExtract');
+  const quickMp3El = document.getElementById('snapQuickMp3Text');
+  if (quickMp3El) quickMp3El.textContent = t('quickMp3');
+  const quickSubEl = document.getElementById('snapQuickSubText');
+  if (quickSubEl) quickSubEl.textContent = t('quickSubtitles');
   document.getElementById('snapDownloadVideoBtn').textContent = t('snapDownloadVideo');
   document.getElementById('snapDownloadThumbBtn').textContent = t('snapDownloadThumb');
   document.getElementById('emptyTitle').textContent = t('emptyTitle');
   document.getElementById('emptyHint').textContent = t('emptyHint');
+  const historyTitleEl = document.getElementById('historyTitle');
+  if (historyTitleEl) historyTitleEl.textContent = t('historyTitle');
+  const historyClearEl = document.getElementById('historyClearBtn');
+  if (historyClearEl) historyClearEl.textContent = t('historyClear');
   document.getElementById('settingsTitle').textContent = t('settingsTitle');
   document.getElementById('labelServerUrl').textContent = t('labelServerUrl');
   document.getElementById('labelAccessPassword').textContent = t('labelAccessPassword');
@@ -160,6 +255,16 @@ function applyTranslations() {
   document.getElementById('labelTheme').textContent = t('labelTheme');
   document.getElementById('labelLang').textContent = t('labelLang');
   document.getElementById('saveSettingsBtn').textContent = t('saveSettings');
+  const minFilterOpt = document.querySelector('#minSizeSelect option[value="0"]');
+  if (minFilterOpt) minFilterOpt.textContent = t('minSizeNoFilter');
+  const lightOpt = document.querySelector('#themeSelect option[value="light"]');
+  if (lightOpt) lightOpt.textContent = t('themeLightOpt');
+  const darkOpt = document.querySelector('#themeSelect option[value="dark"]');
+  if (darkOpt) darkOpt.textContent = t('themeDarkOpt');
+  const healthBadge = document.getElementById('serverHealthBadge');
+  if (healthBadge && !healthBadge.classList.contains('is-ok') && !healthBadge.classList.contains('is-err')) {
+    healthBadge.textContent = t('serverChecking');
+  }
   document.getElementById('openWebBtn').setAttribute('data-tooltip', t('openWebTooltip'));
   document.getElementById('syncCookiesBtn').setAttribute('data-tooltip', t('syncCookiesTooltip'));
   document.getElementById('settingsBtn').setAttribute('data-tooltip', t('settingsTooltip'));
@@ -192,7 +297,7 @@ async function loadSettings() {
 async function scanDomMedia(tabId, tabTitle) {
   try {
     const results = await chrome.scripting.executeScript({
-      target: { tabId },
+      target: { tabId, allFrames: true },
       func: () => {
         const found = [];
         const pagePoster = document.querySelector('meta[property="og:image"]')?.content || '';
@@ -236,7 +341,16 @@ async function scanDomMedia(tabId, tabTitle) {
       }
     });
 
-    const domItems = results?.[0]?.result || [];
+    const seenDomUrls = new Set();
+    const domItems = [];
+    for (const frameRes of results || []) {
+      if (!Array.isArray(frameRes?.result)) continue;
+      for (const entry of frameRes.result) {
+        if (!entry?.url || seenDomUrls.has(entry.url)) continue;
+        seenDomUrls.add(entry.url);
+        domItems.push(entry);
+      }
+    }
     if (domItems.length > 0) {
       const resp = await chrome.runtime.sendMessage({
         type: 'MERGE_DOM_MEDIA',
@@ -251,14 +365,19 @@ async function scanDomMedia(tabId, tabTitle) {
   }
 }
 
-function getMergedItems() {
+function getCurrentTabItems() {
+  return [...allItems];
+}
+
+function getHistoryItems() {
   const currentNorm = normalizePageUrl(activeTab?.url);
   const seenUrls = new Set(allItems.map((i) => i.url));
   const historyItems = [];
 
   for (const h of extractedHistory) {
     const hNorm = normalizePageUrl(h.pageUrl);
-    if (extractedData && (hNorm === currentNorm || h.original_url === extractedData.original_url)) {
+    if (currentNorm && hNorm === currentNorm) continue;
+    if (extractedData && (h.original_url === extractedData.original_url || h.url === extractedData.original_url)) {
       continue;
     }
     const targetUrl = h.original_url || h.url;
@@ -278,14 +397,14 @@ function getMergedItems() {
       timestamp: h.timestamp || 0
     });
   }
-  return [...allItems, ...historyItems];
+  return historyItems;
 }
 
-function getFilteredItems() {
+function filterAndSortItems(rawItems) {
   const showVideo = document.getElementById('filterVideo').checked;
   const showAudio = document.getElementById('filterAudio').checked;
 
-  const filtered = getMergedItems().filter((item) => {
+  const filtered = rawItems.filter((item) => {
     if (item.sizeBytes > 0 && item.sizeBytes < settings.minSizeBytes) return false;
     if (item.kind === 'video' && !showVideo) return false;
     if (item.kind === 'audio' && !showAudio) return false;
@@ -299,7 +418,7 @@ function getFilteredItems() {
 }
 
 function updateCounts() {
-  const validItems = getMergedItems().filter(
+  const validItems = getCurrentTabItems().filter(
     (it) => !(it.sizeBytes > 0 && it.sizeBytes < settings.minSizeBytes)
   );
   const videoCount = validItems.filter((i) => i.kind === 'video').length;
@@ -309,18 +428,29 @@ function updateCounts() {
 }
 
 async function downloadItem(item) {
+  const customFilename = (item.filename || '').trim();
   if (item.source === 'snapclone') {
-    const targetUrl = `${settings.serverUrl}/api/download?url=${encodeURIComponent(item.original_url || item.url)}`;
-    await chrome.tabs.create({ url: targetUrl, active: false });
-    showToast(t('downloadStarted'));
+    await openSnapCloneTabDownload(
+      '/api/download',
+      {
+        url: item.original_url || item.url,
+        ...(customFilename ? { filename: customFilename } : {})
+      },
+      'downloadStarted'
+    );
     return;
   }
 
   const isStream = item.format === 'M3U8' || item.format === 'MPD';
   if (isStream) {
-    const targetUrl = `${settings.serverUrl}/api/download?url=${encodeURIComponent(item.url)}`;
-    await chrome.tabs.create({ url: targetUrl, active: false });
-    showToast(t('hlsSentToast'));
+    await openSnapCloneTabDownload(
+      '/api/download',
+      {
+        url: item.url,
+        ...(customFilename ? { filename: customFilename } : {})
+      },
+      'hlsSentToast'
+    );
     return;
   }
 
@@ -332,9 +462,14 @@ async function downloadItem(item) {
     });
     showToast(t('downloadStarted'));
   } catch {
-    const fallbackUrl = `${settings.serverUrl}/api/download?url=${encodeURIComponent(item.url)}`;
-    await chrome.tabs.create({ url: fallbackUrl, active: false });
-    showToast(t('hlsSentToast'));
+    await openSnapCloneTabDownload(
+      '/api/download',
+      {
+        url: item.url,
+        ...(customFilename ? { filename: customFilename } : {})
+      },
+      'hlsSentToast'
+    );
   }
 }
 
@@ -409,29 +544,36 @@ async function renderExtractedCard(data) {
   resultEl.classList.remove('hidden');
 }
 
-function renderList() {
-  for (const url of listThumbObjectUrls) {
-    URL.revokeObjectURL(url);
-  }
-  listThumbObjectUrls = [];
-
-  updateCounts();
-  const listEl = document.getElementById('mediaList');
-  const emptyEl = document.getElementById('emptyState');
-  const items = getFilteredItems();
-
-  listEl.innerHTML = '';
-  if (items.length === 0) {
-    if (extractedData) {
-      emptyEl.classList.add('hidden');
-    } else {
-      emptyEl.classList.remove('hidden');
+function formatMediaLocationTag(rawUrl, filename) {
+  if (!rawUrl || !/^https?:/i.test(rawUrl)) return '';
+  try {
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.replace(/^www\./i, '');
+    const hintKey = ['itag', 'quality', 'res', 'fmt', 'label'].find((k) => parsed.searchParams.get(k));
+    if (hintKey) {
+      return `${hintKey}=${parsed.searchParams.get(hintKey)} · ${host}`;
     }
-    return;
+    const segs = parsed.pathname.split('/').filter(Boolean);
+    const baseName = (filename || '').trim().toLowerCase();
+    const usable = segs.length > 0 && baseName && segs[segs.length - 1].toLowerCase() === baseName
+      ? segs.slice(0, -1)
+      : segs;
+    const tail = usable.slice(-2).join('/');
+    return tail ? `${tail} · ${host}` : host;
+  } catch {
+    return '';
   }
-  emptyEl.classList.add('hidden');
+}
 
-  for (const item of items) {
+function revealThumbMedia(thumbBtn, mediaEl) {
+  if (!thumbBtn.contains(mediaEl)) return;
+  mediaEl.classList.remove('hidden');
+  thumbBtn.classList.remove('is-placeholder');
+  const svg = Array.from(thumbBtn.children).find((el) => el.tagName.toLowerCase() === 'svg');
+  if (svg) svg.remove();
+}
+
+function createMediaCard(item) {
     const card = document.createElement('article');
     card.className = 'media-item';
 
@@ -447,6 +589,7 @@ function renderList() {
       : '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"></rect><polygon points="10 9 15 12 10 15 10 9"></polygon></svg>';
 
     if (item.source === 'snapclone' && item.thumbnail) {
+      thumbBtn.classList.add('is-placeholder');
       thumbBtn.innerHTML = fallbackSvg;
       const img = document.createElement('img');
       img.className = 'hidden';
@@ -454,22 +597,48 @@ function renderList() {
       thumbBtn.appendChild(img);
       loadProxiedThumb(item.thumbnail, img, listThumbObjectUrls).then(() => {
         if (!img.classList.contains('hidden')) {
-          const svg = thumbBtn.querySelector('svg');
-          if (svg) svg.remove();
+          revealThumbMedia(thumbBtn, img);
         }
       });
     } else if (item.poster) {
+      thumbBtn.classList.add('is-placeholder');
+      thumbBtn.innerHTML = fallbackSvg;
       const img = document.createElement('img');
-      img.src = item.poster;
+      img.className = 'hidden';
       img.alt = item.filename;
+      img.addEventListener('load', () => {
+        if (img.naturalWidth > 0) revealThumbMedia(thumbBtn, img);
+      }, { once: true });
+      img.addEventListener('error', () => {
+        if (thumbBtn.contains(img)) img.remove();
+      }, { once: true });
+      img.src = item.poster;
       thumbBtn.appendChild(img);
+      if (img.complete && img.naturalWidth > 0) {
+        revealThumbMedia(thumbBtn, img);
+      }
     } else if (item.kind === 'video' && item.format !== 'M3U8' && item.format !== 'MPD') {
+      thumbBtn.classList.add('is-placeholder');
+      thumbBtn.innerHTML = fallbackSvg;
       const vid = document.createElement('video');
-      vid.src = item.url;
+      vid.className = 'hidden';
       vid.muted = true;
+      vid.playsInline = true;
       vid.preload = 'metadata';
+      vid.addEventListener('loadeddata', () => {
+        if (vid.videoWidth > 0 && vid.videoHeight > 0) {
+          revealThumbMedia(thumbBtn, vid);
+        } else if (thumbBtn.contains(vid)) {
+          vid.remove();
+        }
+      }, { once: true });
+      vid.addEventListener('error', () => {
+        if (thumbBtn.contains(vid)) vid.remove();
+      }, { once: true });
+      vid.src = item.url;
       thumbBtn.appendChild(vid);
     } else {
+      thumbBtn.classList.add('is-placeholder');
       thumbBtn.innerHTML = fallbackSvg;
     }
 
@@ -501,6 +670,11 @@ function renderList() {
             extractedHistory = extractedHistory.map((h) =>
               (h.id === item.id || h.original_url === item.original_url) ? { ...h, filename: nextName, title: nextName } : h
             );
+            if (extractedData && (extractedData.id === item.id || extractedData.original_url === item.original_url)) {
+              extractedData = { ...extractedData, filename: nextName, title: nextName };
+              const resTitle = document.getElementById('snapResultTitle');
+              if (resTitle) resTitle.textContent = nextName;
+            }
             await chrome.storage.local.set({ extractedHistory });
             showToast(t('renamedToast'));
           } else if (activeTab) {
@@ -540,7 +714,12 @@ function renderList() {
     const metaText = document.createElement('span');
     metaText.className = 'media-meta';
     const sizeStr = formatBytes(item.sizeBytes);
-    metaText.textContent = sizeStr ? `${item.format} · ${sizeStr}` : `${item.format}`;
+    const locTag = formatMediaLocationTag(item.url, item.filename);
+    const metaParts = [item.format];
+    if (sizeStr) metaParts.push(sizeStr);
+    if (locTag) metaParts.push(locTag);
+    metaText.textContent = metaParts.join(' · ');
+    metaText.title = item.url || '';
 
     const actions = document.createElement('div');
     actions.className = 'media-actions';
@@ -608,7 +787,62 @@ function renderList() {
       card.appendChild(preview);
     }
 
-    listEl.appendChild(card);
+    return card;
+}
+
+function renderList() {
+  for (const url of listThumbObjectUrls) {
+    URL.revokeObjectURL(url);
+  }
+  listThumbObjectUrls = [];
+
+  updateCounts();
+  const listEl = document.getElementById('mediaList');
+  const emptyEl = document.getElementById('emptyState');
+  const items = filterAndSortItems(getCurrentTabItems());
+
+  listEl.innerHTML = '';
+  if (items.length === 0) {
+    if (extractedData) {
+      emptyEl.classList.add('hidden');
+    } else {
+      emptyEl.classList.remove('hidden');
+    }
+  } else {
+    emptyEl.classList.add('hidden');
+    for (const item of items) {
+      listEl.appendChild(createMediaCard(item));
+    }
+  }
+
+  const historySection = document.getElementById('historySection');
+  const historyListEl = document.getElementById('historyList');
+  const historyToggleBtn = document.getElementById('historyToggleBtn');
+  const historyBadge = document.getElementById('historyCountBadge');
+  const historyClearBtn = document.getElementById('historyClearBtn');
+  if (!historySection || !historyListEl || !historyToggleBtn || !historyBadge || !historyClearBtn) return;
+
+  const historyItems = [...getHistoryItems()].sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+  historyListEl.innerHTML = '';
+  if (historyItems.length === 0) {
+    historyOpen = false;
+    historySection.classList.add('hidden');
+    historyListEl.classList.add('hidden');
+    historyClearBtn.classList.add('hidden');
+    historyToggleBtn.setAttribute('aria-expanded', 'false');
+    return;
+  }
+
+  historySection.classList.remove('hidden');
+  historyBadge.textContent = String(historyItems.length);
+  historyToggleBtn.setAttribute('aria-expanded', String(historyOpen));
+  historyListEl.classList.toggle('hidden', !historyOpen);
+  historyClearBtn.classList.toggle('hidden', !historyOpen);
+
+  if (historyOpen) {
+    for (const item of historyItems) {
+      historyListEl.appendChild(createMediaCard(item));
+    }
   }
 }
 
@@ -668,14 +902,51 @@ async function extractWithSnapClone() {
   }
 }
 
+const SECOND_LEVEL_PUBLIC_SUFFIXES = new Set([
+  'co.uk', 'org.uk', 'ac.uk', 'gov.uk', 'me.uk', 'net.uk',
+  'co.jp', 'ne.jp', 'or.jp', 'ac.jp', 'go.jp', 'ed.jp', 'gr.jp',
+  'com.cn', 'net.cn', 'org.cn', 'gov.cn', 'edu.cn', 'ac.cn',
+  'com.hk', 'org.hk', 'net.hk', 'edu.hk',
+  'com.tw', 'org.tw', 'net.tw', 'edu.tw',
+  'com.au', 'net.au', 'org.au', 'edu.au',
+  'co.kr', 'or.kr', 'ne.kr', 'pe.kr',
+  'com.br', 'net.br', 'org.br',
+  'com.sg', 'org.sg', 'com.my', 'co.nz', 'org.nz',
+  'co.in', 'net.in', 'org.in', 'co.za', 'co.id', 'or.id',
+  'com.mx', 'com.tr', 'com.vn', 'co.th', 'com.ar',
+  'com.ph', 'com.eg', 'com.sa', 'com.ng', 'co.ke', 'com.pk', 'com.bd', 'com.ua', 'com.pl'
+]);
+
+function extractRootDomain(hostname) {
+  const host = (hostname || '').trim().toLowerCase().replace(/\.+$/, '');
+  if (!host || !host.includes('.') || host.includes(':') || /^\d+(?:\.\d+){3}$/.test(host)) {
+    return host;
+  }
+  const parts = host.split('.');
+  if (parts.length <= 2) return host;
+  const lastTwo = parts.slice(-2).join('.');
+  if (SECOND_LEVEL_PUBLIC_SUFFIXES.has(lastTwo) && parts.length >= 3) {
+    return parts.slice(-3).join('.');
+  }
+  return lastTwo;
+}
+
 async function syncSiteCookies() {
   if (!activeTab?.url || !/^https?:/i.test(activeTab.url)) return;
   try {
     const parsed = new URL(activeTab.url);
-    const parts = parsed.hostname.split('.');
-    const rootDomain = parts.length >= 2 ? parts.slice(-2).join('.') : parsed.hostname;
-    const cookies = await chrome.cookies.getAll({ domain: rootDomain });
-    if (!cookies || cookies.length === 0) {
+    const rootDomain = extractRootDomain(parsed.hostname);
+    const [domainCookies, urlCookies] = await Promise.all([
+      chrome.cookies.getAll({ domain: rootDomain }),
+      chrome.cookies.getAll({ url: activeTab.url }).catch(() => [])
+    ]);
+    const mergedMap = new Map();
+    for (const c of [...(domainCookies || []), ...(urlCookies || [])]) {
+      const key = `${c.domain}|${c.path || '/'}|${c.name}`;
+      if (!mergedMap.has(key)) mergedMap.set(key, c);
+    }
+    const cookies = Array.from(mergedMap.values());
+    if (cookies.length === 0) {
       showToast(t('cookiesNone'));
       return;
     }
@@ -694,7 +965,8 @@ async function syncSiteCookies() {
     const fd = new FormData();
     fd.append('file', blob, 'cookies.txt');
 
-    const resp = await fetch(`${settings.serverUrl}/api/cookies/upload`, {
+    const uploadUrl = `${settings.serverUrl}/api/cookies/upload?merge=true&site=${encodeURIComponent(rootDomain)}`;
+    const resp = await fetch(uploadUrl, {
       method: 'POST',
       headers: buildAuthHeaders(),
       body: fd
@@ -703,16 +975,39 @@ async function syncSiteCookies() {
       showToast(t('serverAuthErr'));
       return;
     }
-    if (!resp.ok) throw new Error('HTTP ' + resp.status);
-    showToast(t('cookiesSynced'));
-  } catch {
-    showToast(t('cookiesSyncFail'));
+    if (resp.status === 403) {
+      showToast(t('cookiesReadonlyErr'));
+      return;
+    }
+    if (!resp.ok) {
+      let detail = `HTTP ${resp.status}`;
+      try {
+        const errData = await resp.json();
+        if (errData?.detail) detail = errData.detail;
+      } catch {}
+      showToast(`${t('cookiesSyncFail')}: ${detail}`);
+      return;
+    }
+    const data = await resp.json().catch(() => ({}));
+    const siteCount = Array.isArray(data?.domains) ? data.domains.length : 0;
+    if (siteCount > 0) {
+      showToast(
+        t('cookiesSyncedSites')
+          .replace('{domain}', rootDomain)
+          .replace('{count}', String(siteCount))
+      );
+    } else {
+      showToast(t('cookiesSynced'));
+    }
+  } catch (err) {
+    showToast(err?.message ? `${t('cookiesSyncFail')}: ${err.message}` : t('cookiesSyncFail'));
   }
 }
 
 async function checkServerHealth() {
   const el = document.getElementById('serverHealthBadge');
   el.className = 'server-health';
+  el.textContent = t('serverChecking');
   try {
     const resp = await fetch(`${settings.serverUrl}/api/cookies/status`, {
       headers: buildAuthHeaders()
@@ -735,6 +1030,7 @@ async function checkServerHealth() {
 }
 
 function toggleSettings(show) {
+  document.getElementById('topbar')?.classList.toggle('hidden', show);
   document.getElementById('mainView').classList.toggle('hidden', show);
   document.getElementById('settingsView').classList.toggle('hidden', !show);
   if (show) {
@@ -806,18 +1102,60 @@ async function init() {
 
   document.getElementById('snapExtractBtn').addEventListener('click', extractWithSnapClone);
 
+  document.getElementById('snapQuickMp3Btn').addEventListener('click', async () => {
+    const currentNorm = normalizePageUrl(activeTab?.url);
+    const matched = extractedData && (!currentNorm || normalizePageUrl(extractedData.pageUrl || activeTab?.url) === currentNorm);
+    const targetUrl = (matched && extractedData.original_url) || activeTab?.url || '';
+    if (!/^https?:/i.test(targetUrl)) {
+      showToast(t('noPageUrlErr'));
+      return;
+    }
+    const customName = matched ? (extractedData.filename || extractedData.title || '').trim() : '';
+    await openSnapCloneTabDownload(
+      '/api/download-audio',
+      {
+        url: targetUrl,
+        ...(customName ? { filename: customName } : {})
+      },
+      'mp3StartedToast'
+    );
+  });
+
+  document.getElementById('snapQuickSubBtn').addEventListener('click', async () => {
+    const currentNorm = normalizePageUrl(activeTab?.url);
+    const matched = extractedData && (!currentNorm || normalizePageUrl(extractedData.pageUrl || activeTab?.url) === currentNorm);
+    const targetUrl = (matched && extractedData.original_url) || activeTab?.url || '';
+    if (!/^https?:/i.test(targetUrl)) {
+      showToast(t('noPageUrlErr'));
+      return;
+    }
+    const webUrl = new URL(settings.serverUrl);
+    webUrl.searchParams.set('url', targetUrl);
+    webUrl.searchParams.set('tool', 'subtitles');
+    await chrome.tabs.create({ url: webUrl.toString(), active: true });
+    showToast(t('subSentToast'));
+  });
+
   document.getElementById('snapDownloadVideoBtn').addEventListener('click', async () => {
     if (!extractedData?.original_url) return;
-    const dlUrl = `${settings.serverUrl}/api/download?url=${encodeURIComponent(extractedData.original_url)}`;
-    await chrome.tabs.create({ url: dlUrl, active: false });
-    showToast(t('downloadStarted'));
+    const customName = (extractedData.filename || extractedData.title || '').trim();
+    await openSnapCloneTabDownload(
+      '/api/download',
+      {
+        url: extractedData.original_url,
+        ...(customName ? { filename: customName } : {})
+      },
+      'downloadStarted'
+    );
   });
 
   document.getElementById('snapDownloadThumbBtn').addEventListener('click', async () => {
     if (!extractedData?.thumbnail) return;
-    const thumbUrl = `${settings.serverUrl}/api/proxy-image?url=${encodeURIComponent(extractedData.thumbnail)}&download=true`;
-    await chrome.tabs.create({ url: thumbUrl, active: false });
-    showToast(t('downloadStarted'));
+    await openSnapCloneTabDownload(
+      '/api/proxy-image',
+      { url: extractedData.thumbnail, download: 'true' },
+      'downloadStarted'
+    );
   });
 
   document.getElementById('openWebBtn').addEventListener('click', () => {
@@ -833,7 +1171,8 @@ async function init() {
 
   document.getElementById('closeSettingsBtn').addEventListener('click', () => toggleSettings(false));
 
-  document.getElementById('saveSettingsBtn').addEventListener('click', async () => {
+  document.getElementById('settingsForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
     const next = {
       serverUrl: (document.getElementById('serverUrlInput').value.trim() || DEFAULT_SETTINGS.serverUrl).replace(/\/+$/, ''),
       accessPassword: document.getElementById('accessPasswordInput').value,
@@ -843,6 +1182,7 @@ async function init() {
     };
     await chrome.storage.local.set(next);
     settings = next;
+    cachedDownloadAuth = null;
     applyTheme(settings.theme);
     applyTranslations();
     renderList();
@@ -854,14 +1194,40 @@ async function init() {
     if (activeTab) {
       await chrome.runtime.sendMessage({ type: 'CLEAR_TAB_MEDIA', tabId: activeTab.id });
     }
+    const currentNorm = normalizePageUrl(activeTab?.url);
+    const prevExtractedUrl = extractedData?.original_url || '';
     allItems = [];
     expandedId = null;
     extractedData = null;
-    extractedHistory = [];
-    await chrome.storage.local.set({ extractedHistory: [] });
+    extractedHistory = extractedHistory.filter((h) => {
+      const hNorm = normalizePageUrl(h.pageUrl);
+      if (currentNorm && hNorm === currentNorm) return false;
+      if (prevExtractedUrl && (h.original_url === prevExtractedUrl || h.url === prevExtractedUrl)) return false;
+      return true;
+    });
+    await chrome.storage.local.set({ extractedHistory });
     document.getElementById('snapResult').classList.add('hidden');
     renderList();
     showToast(t('clearedToast'));
+  });
+
+  document.getElementById('historyToggleBtn')?.addEventListener('click', () => {
+    historyOpen = !historyOpen;
+    renderList();
+  });
+
+  document.getElementById('historyClearBtn')?.addEventListener('click', async () => {
+    const currentNorm = normalizePageUrl(activeTab?.url);
+    extractedHistory = extractedHistory.filter((h) => {
+      const hNorm = normalizePageUrl(h.pageUrl);
+      if (currentNorm && hNorm === currentNorm) return true;
+      if (extractedData && (h.original_url === extractedData.original_url || h.url === extractedData.original_url)) return true;
+      return false;
+    });
+    historyOpen = false;
+    await chrome.storage.local.set({ extractedHistory });
+    renderList();
+    showToast(t('historyClearedToast'));
   });
 }
 

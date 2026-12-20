@@ -26,6 +26,12 @@
             content: { cues: [], plain_text: '', srt_text: '', vtt_text: '' },
             mode: 'transcript',
             downloadFmt: 'srt',
+            asrInfo: null,
+            localGuideOpen: false,
+            localGuideOs: 'macos',
+            localGuideOsPinned: false,
+            whisperDlJobs: {},
+            whisperDlTimer: null,
         },
         files: {
             mp3: null,
@@ -538,18 +544,21 @@
 
     async function cancelOrRemoveItem(item, removeRow) {
         if (item.taskId && ['queued', 'downloading', 'merging'].includes(item.status)) {
+            item.status = 'cancelled';
+            if (!removeRow) renderQueue();
             try {
                 await fetch(`/api/desktop/task/${encodeURIComponent(item.taskId)}/cancel`, { method: 'POST' });
             } catch (_) {}
-            item.status = 'cancelled';
         }
         if (removeRow) {
+            state.queue = state.queue.filter((q) => q.id !== item.id);
+            renderQueue();
             if (item.taskId) {
                 try {
                     await fetch(`/api/desktop/task/${encodeURIComponent(item.taskId)}`, { method: 'DELETE' });
                 } catch (_) {}
             }
-            state.queue = state.queue.filter((q) => q.id !== item.id);
+            return;
         }
         renderQueue();
     }
@@ -1060,6 +1069,12 @@
 
         const cleanCues = getCleanSubtitleCues();
         const paragraphs = groupSubtitleParagraphs(cleanCues);
+        const plainFallback = (state.subtitles.content.plain_text || '').trim();
+        const hasContent = cleanCues.length > 0 || paragraphs.length > 0 || Boolean(plainFallback);
+
+        box.classList.toggle('hidden', !hasContent);
+        const copyBtn = $('subCopyBtn');
+        if (copyBtn) copyBtn.disabled = !hasContent;
 
         if (state.subtitles.mode === 'cues' && cleanCues.length > 0) {
             box.innerHTML = cleanCues.map((c) => `
@@ -1110,6 +1125,235 @@
         }
         updateSubtitleDownloadLinks();
         if (state.subtitles.tracks.length) renderSubtitleContent();
+        if (state.subtitles.asrInfo && $('subAiFallbackRow') && !$('subAiFallbackRow').classList.contains('hidden')) {
+            applyAsrInfoToUi(state.subtitles.asrInfo);
+            setLocalGuideOpen(state.subtitles.localGuideOpen);
+        }
+    }
+
+    function setLocalGuideOs(osName) {
+        const isWin = osName === 'windows';
+        state.subtitles.localGuideOs = isWin ? 'windows' : 'macos';
+        if ($('subOsMacBtn')) $('subOsMacBtn').classList.toggle('is-active', !isWin);
+        if ($('subOsWinBtn')) $('subOsWinBtn').classList.toggle('is-active', isWin);
+        if ($('subLocalStepsMac')) $('subLocalStepsMac').classList.toggle('hidden', isWin);
+        if ($('subLocalStepsWin')) $('subLocalStepsWin').classList.toggle('hidden', !isWin);
+    }
+
+    function setLocalGuideOpen(isOpen) {
+        const open = Boolean(isOpen);
+        state.subtitles.localGuideOpen = open;
+        if ($('subLocalWhisperGuide')) $('subLocalWhisperGuide').classList.toggle('hidden', !open);
+        const toggle = $('subLocalWhisperToggle');
+        if (toggle) {
+            toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+            toggle.textContent = t(open ? 'subLocalToggleHide' : 'subLocalToggleShow');
+        }
+        if (open) {
+            renderWhisperModelCards(state.subtitles.asrInfo, state.subtitles.whisperDlJobs);
+            refreshWhisperDownloadStatus();
+        }
+    }
+
+    function renderWhisperModelCards(asrInfo, jobsMap) {
+        const models = Array.isArray(asrInfo && asrInfo.asr_models) ? asrInfo.asr_models : [];
+        const installedIds = new Set(models.map((m) => m.id));
+        const jobs = jobsMap || {};
+        ['ggml-large-v3-turbo-q5_0', 'ggml-small'].forEach((modelId) => {
+            const job = jobs[modelId] || null;
+            const isInstalled = installedIds.has(modelId);
+            const status = job ? job.status : 'idle';
+            const isDownloading = status === 'downloading' && !isInstalled;
+
+            const readyPill = document.querySelector(`[data-model-ready="${modelId}"]`);
+            const dlBtn = document.querySelector(`[data-model-dl="${modelId}"]`);
+            const cancelBtn = document.querySelector(`[data-model-cancel="${modelId}"]`);
+            const progWrap = document.querySelector(`[data-model-progress="${modelId}"]`);
+            const barFill = document.querySelector(`[data-model-bar="${modelId}"]`);
+            const metaEl = document.querySelector(`[data-model-meta="${modelId}"]`);
+
+            if (readyPill) readyPill.classList.toggle('hidden', !isInstalled);
+            if (dlBtn) dlBtn.classList.toggle('hidden', isInstalled || isDownloading);
+            if (cancelBtn) cancelBtn.classList.toggle('hidden', !isDownloading);
+
+            const showProgress = !isInstalled && (isDownloading || status === 'error' || status === 'cancelled');
+            if (progWrap) progWrap.classList.toggle('hidden', !showProgress);
+            if (barFill) {
+                const pct = isDownloading ? Math.max(2, Number(job.percent || 0)) : 0;
+                barFill.style.width = `${Math.min(100, pct)}%`;
+            }
+            if (metaEl) {
+                metaEl.classList.toggle('is-error', status === 'error');
+                if (status === 'error') {
+                    metaEl.textContent = job.error || 'Download failed';
+                } else if (status === 'cancelled') {
+                    metaEl.textContent = t('subModelCancelledText');
+                } else if (isDownloading) {
+                    const doneMb = ((job.downloaded_bytes || 0) / (1024 * 1024)).toFixed(1);
+                    const totalMb = ((job.total_bytes || 0) / (1024 * 1024)).toFixed(0);
+                    const speedMb = ((job.speed_bps || 0) / (1024 * 1024)).toFixed(1);
+                    const src = job.source || 'hf-mirror';
+                    if ((job.downloaded_bytes || 0) <= 0) {
+                        metaEl.textContent = t('subModelStarting', { source: src });
+                    } else {
+                        metaEl.textContent = t('subModelDownloadingPct', {
+                            pct: Number(job.percent || 0).toFixed(1),
+                            done: doneMb,
+                            total: totalMb,
+                            speed: speedMb,
+                            source: src,
+                        });
+                    }
+                } else {
+                    metaEl.textContent = '';
+                }
+            }
+        });
+    }
+
+    function stopWhisperDownloadPolling() {
+        if (state.subtitles.whisperDlTimer) {
+            clearTimeout(state.subtitles.whisperDlTimer);
+            state.subtitles.whisperDlTimer = null;
+        }
+    }
+
+    async function refreshWhisperDownloadStatus() {
+        try {
+            const prevJobs = state.subtitles.whisperDlJobs || {};
+            const data = await apiJson('/api/subtitles/whisper-models/status');
+            const nextJobs = data.jobs || {};
+            const newlyCompleted = Object.keys(nextJobs).find(
+                (id) => nextJobs[id] && nextJobs[id].status === 'completed'
+                    && prevJobs[id] && prevJobs[id].status === 'downloading'
+            );
+            state.subtitles.whisperDlJobs = nextJobs;
+            if (data.asr) {
+                applyAsrInfoToUi(data.asr);
+            } else {
+                renderWhisperModelCards(state.subtitles.asrInfo, nextJobs);
+            }
+            if (newlyCompleted) {
+                const sel = $('subAsrEngineSelect');
+                if (sel) {
+                    const targetVal = `local:${newlyCompleted}`;
+                    const hasOpt = Array.from(sel.options).some((o) => o.value === targetVal);
+                    if (hasOpt) {
+                        sel.value = targetVal;
+                        try { localStorage.setItem('snapclone_asr_engine', targetVal); } catch (_) {}
+                        syncAsrCloudHighlight();
+                    }
+                }
+                showToast(t('subModelDlDoneToast', { model: newlyCompleted }));
+            }
+            const hasActive = Object.values(nextJobs).some((j) => j && j.status === 'downloading');
+            stopWhisperDownloadPolling();
+            if (hasActive) {
+                state.subtitles.whisperDlTimer = setTimeout(refreshWhisperDownloadStatus, 650);
+            }
+        } catch (_) {
+            stopWhisperDownloadPolling();
+        }
+    }
+
+    function syncAsrCloudHighlight() {
+        const sel = $('subAsrEngineSelect');
+        const groqInput = $('subGroqKeyInput');
+        if (!groqInput) return;
+        const isCloud = !sel || sel.value === 'groq';
+        groqInput.classList.toggle('is-cloud-active', isCloud);
+        if (!isCloud) groqInput.classList.remove('is-needs-key');
+    }
+
+    function renderLocalAsrDiagnostics(data) {
+        const info = data || {};
+        const hasBin = Boolean(info.has_whisper_bin);
+        const models = Array.isArray(info.asr_models) ? info.asr_models : [];
+        const hasModel = Boolean(info.has_whisper_model || models.length);
+        const binEl = $('subAsrBinStatus');
+        if (binEl) {
+            binEl.classList.toggle('is-ok', hasBin);
+            binEl.classList.toggle('is-missing', !hasBin);
+            binEl.textContent = t(hasBin ? 'subLocalBinOk' : 'subLocalBinMissing');
+        }
+        const modelEl = $('subAsrModelStatus');
+        if (modelEl) {
+            modelEl.classList.toggle('is-ok', hasModel);
+            modelEl.classList.toggle('is-missing', !hasModel);
+            const activeName = info.whisper_model_name || (models[0] && models[0].id) || 'ggml';
+            modelEl.textContent = hasModel
+                ? t('subLocalModelOk', { count: models.length || 1, name: activeName })
+                : t('subLocalModelMissing');
+        }
+        const pathEl = $('subWhisperModelsPath');
+        if (pathEl && info.asr_models_dir) {
+            pathEl.textContent = info.asr_models_dir;
+            pathEl.title = info.asr_models_dir;
+        }
+        if (!state.subtitles.localGuideOsPinned) {
+            const detectedOs = info.asr_platform === 'windows' ? 'windows' : 'macos';
+            setLocalGuideOs(detectedOs);
+        }
+        renderWhisperModelCards(info, state.subtitles.whisperDlJobs);
+    }
+
+    function applyAsrInfoToUi(data) {
+        state.subtitles.asrInfo = data || null;
+        const engineSel = $('subAsrEngineSelect');
+        const groqInput = $('subGroqKeyInput');
+        const groqGuide = $('subGroqGuide');
+        const info = data || {};
+        const hasBin = Boolean(info.has_whisper_bin);
+        const models = Array.isArray(info.asr_models) ? info.asr_models : [];
+        const localModels = hasBin ? models : [];
+
+        if (engineSel) {
+            let savedChoice = '';
+            try {
+                savedChoice = localStorage.getItem('snapclone_asr_engine') || '';
+            } catch (_) {}
+            const prevChoice = engineSel.value || savedChoice;
+
+            engineSel.innerHTML = '';
+            if (localModels.length) {
+                const localGroup = document.createElement('optgroup');
+                localGroup.label = t('subAiLocalGroupLabel');
+                localModels.forEach((m) => {
+                    const opt = document.createElement('option');
+                    opt.value = `local:${m.id}`;
+                    opt.textContent = m.size_mb
+                        ? t('subAiModelLocalOpt', { name: m.id, size: m.size_mb })
+                        : t('subAiModelLocalOptNoSize', { name: m.id });
+                    localGroup.appendChild(opt);
+                });
+                engineSel.appendChild(localGroup);
+            }
+
+            const cloudGroup = document.createElement('optgroup');
+            cloudGroup.label = t('subAiCloudGroupLabel');
+            const cloudOpt = document.createElement('option');
+            cloudOpt.value = 'groq';
+            cloudOpt.textContent = t('subAiModelCloudOpt');
+            cloudGroup.appendChild(cloudOpt);
+            engineSel.appendChild(cloudGroup);
+
+            const validValues = Array.from(engineSel.options).map((o) => o.value);
+            if (prevChoice && validValues.includes(prevChoice)) {
+                engineSel.value = prevChoice;
+            } else if (localModels.length) {
+                engineSel.value = `local:${localModels[0].id}`;
+            } else {
+                engineSel.value = 'groq';
+            }
+        }
+
+        if (groqInput) {
+            groqInput.classList.remove('hidden');
+            groqInput.classList.remove('is-needs-key');
+        }
+        if (groqGuide) groqGuide.classList.remove('hidden');
+        syncAsrCloudHighlight();
+        renderLocalAsrDiagnostics(data);
     }
 
     async function extractSubtitles() {
@@ -1118,8 +1362,19 @@
         const hintBanner = $('subHintBanner');
         const hintText = $('subHintText');
         const openCookiesBtn = $('subOpenCookiesBtn');
+        const aiRow = $('subAiFallbackRow');
+        const groqGuide = $('subGroqGuide');
         showInlineAlert(errEl, '');
-        if (hintBanner) hintBanner.classList.add('hidden');
+        if (hintBanner) {
+            hintBanner.classList.add('hidden');
+            hintBanner.classList.remove('inline-alert-success');
+            hintBanner.classList.add('inline-alert-warn');
+        }
+        if (hintText) hintText.textContent = '';
+        if (openCookiesBtn) openCookiesBtn.classList.add('hidden');
+        if (aiRow) aiRow.classList.add('hidden');
+        if (groqGuide) groqGuide.classList.add('hidden');
+        setLocalGuideOpen(false);
 
         const url = input ? input.value.trim() : '';
         if (!url) {
@@ -1161,7 +1416,11 @@
                 const needBiliLogin = Boolean(data.login_required || (data.is_bilibili && !data.has_cookies));
                 hintText.textContent = needBiliLogin ? t('subBilibiliCookiesHint') : t('subEmpty');
                 if (openCookiesBtn) openCookiesBtn.classList.toggle('hidden', !needBiliLogin);
+                if (aiRow) aiRow.classList.remove('hidden');
+                applyAsrInfoToUi(data);
                 hintBanner.classList.remove('hidden');
+            } else {
+                state.subtitles.asrInfo = data;
             }
 
             updateSubtitleDownloadLinks();
@@ -1713,6 +1972,198 @@
             });
         });
         if ($('subOpenCookiesBtn')) $('subOpenCookiesBtn').addEventListener('click', () => openModal('settingsModal'));
+        if ($('subLocalWhisperToggle')) {
+            $('subLocalWhisperToggle').addEventListener('click', () => {
+                setLocalGuideOpen(!state.subtitles.localGuideOpen);
+            });
+        }
+        if ($('subOsMacBtn')) {
+            $('subOsMacBtn').addEventListener('click', () => {
+                state.subtitles.localGuideOsPinned = true;
+                setLocalGuideOs('macos');
+            });
+        }
+        if ($('subOsWinBtn')) {
+            $('subOsWinBtn').addEventListener('click', () => {
+                state.subtitles.localGuideOsPinned = true;
+                setLocalGuideOs('windows');
+            });
+        }
+        if ($('subCopyMacCmdBtn')) {
+            $('subCopyMacCmdBtn').addEventListener('click', async () => {
+                const cmd = $('subMacCmdText') ? $('subMacCmdText').textContent.trim() : 'brew install whisper-cpp';
+                try {
+                    await navigator.clipboard.writeText(cmd);
+                    showToast(`${t('subLocalCmdCopied')}${cmd}`);
+                } catch (err) {
+                    showToast(err.message || 'Copy failed');
+                }
+            });
+        }
+        if ($('subOpenWhisperDirBtn')) {
+            $('subOpenWhisperDirBtn').addEventListener('click', async () => {
+                try {
+                    await apiJson('/api/desktop/open-whisper-folder', { method: 'POST' });
+                } catch (err) {
+                    showToast(err.message);
+                }
+            });
+        }
+        if ($('subAsrEngineSelect')) {
+            $('subAsrEngineSelect').addEventListener('change', () => {
+                try {
+                    localStorage.setItem('snapclone_asr_engine', $('subAsrEngineSelect').value);
+                } catch (_) {}
+                syncAsrCloudHighlight();
+            });
+        }
+        if ($('subWhisperModelCards')) {
+            $('subWhisperModelCards').addEventListener('click', async (e) => {
+                const dlBtn = e.target.closest('[data-model-dl]');
+                if (dlBtn) {
+                    const modelId = dlBtn.dataset.modelDl;
+                    const mirror = $('subWhisperMirrorSelect') ? $('subWhisperMirrorSelect').value : 'auto';
+                    try {
+                        const resp = await apiJson('/api/subtitles/whisper-models/download', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ model_id: modelId, mirror }),
+                        });
+                        if (resp.job) {
+                            state.subtitles.whisperDlJobs[modelId] = resp.job;
+                        }
+                        if (resp.asr) {
+                            applyAsrInfoToUi(resp.asr);
+                        } else {
+                            renderWhisperModelCards(state.subtitles.asrInfo, state.subtitles.whisperDlJobs);
+                        }
+                        if (resp.status === 'already_installed') {
+                            showToast(t('subModelDlDoneToast', { model: modelId }));
+                        } else {
+                            refreshWhisperDownloadStatus();
+                        }
+                    } catch (err) {
+                        showToast(err.message);
+                    }
+                    return;
+                }
+                const cancelBtn = e.target.closest('[data-model-cancel]');
+                if (cancelBtn) {
+                    const modelId = cancelBtn.dataset.modelCancel;
+                    try {
+                        await apiJson('/api/subtitles/whisper-models/cancel', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ model_id: modelId }),
+                        });
+                        await refreshWhisperDownloadStatus();
+                    } catch (err) {
+                        showToast(err.message);
+                    }
+                }
+            });
+        }
+        if ($('subRecheckAsrBtn')) {
+            $('subRecheckAsrBtn').addEventListener('click', async () => {
+                try {
+                    const fresh = await apiJson('/api/subtitles/asr-status');
+                    applyAsrInfoToUi(fresh);
+                    if (fresh.asr_available) {
+                        const readyMsg = t('subLocalRecheckReady').replace('{label}', fresh.asr_label || fresh.asr_engine || 'Whisper');
+                        if ($('subHintText')) $('subHintText').textContent = readyMsg;
+                        showToast(readyMsg);
+                    } else {
+                        showToast(t('subLocalRecheckStillMissing'));
+                    }
+                } catch (err) {
+                    showToast(err.message);
+                }
+            });
+        }
+        if ($('subAiFallbackRow')) $('subAiFallbackRow').addEventListener('submit', (e) => e.preventDefault());
+        const groqKeyField = $('subGroqKeyInput');
+        if (groqKeyField) {
+            try {
+                const saved = localStorage.getItem('snapclone_groq_key');
+                if (saved) groqKeyField.value = saved;
+            } catch (_) {}
+            groqKeyField.addEventListener('input', () => {
+                groqKeyField.classList.remove('is-needs-key');
+                try {
+                    const v = groqKeyField.value.trim();
+                    if (v) localStorage.setItem('snapclone_groq_key', v);
+                    else localStorage.removeItem('snapclone_groq_key');
+                } catch (_) {}
+            });
+        }
+        if ($('subAiTranscribeBtn')) {
+            $('subAiTranscribeBtn').addEventListener('click', async () => {
+                const url = $('subUrlInput') ? $('subUrlInput').value.trim() : '';
+                if (!url) {
+                    showInlineAlert($('subErrorBanner'), t('errInvalidUrl'), 'error');
+                    return;
+                }
+                const groqKey = groqKeyField ? groqKeyField.value.trim() : '';
+                const selVal = $('subAsrEngineSelect') ? $('subAsrEngineSelect').value : '';
+                const isCloudSelected = !selVal || selVal === 'groq';
+                const hasGroqEnv = Boolean(state.subtitles.asrInfo && state.subtitles.asrInfo.asr_engine === 'groq');
+                if (isCloudSelected && !groqKey && !hasGroqEnv) {
+                    if ($('subHintText')) $('subHintText').textContent = t('subAiNeedKeyPrompt');
+                    if (groqKeyField) {
+                        groqKeyField.classList.remove('hidden');
+                        groqKeyField.classList.add('is-needs-key');
+                        groqKeyField.focus();
+                    }
+                    if ($('subGroqGuide')) $('subGroqGuide').classList.remove('hidden');
+                    return;
+                }
+                const payload = { url, lang: 'auto', groq_api_key: null, asr_mode: isCloudSelected ? 'groq' : 'local' };
+                if (isCloudSelected) {
+                    payload.groq_api_key = groqKey || null;
+                } else if (selVal.startsWith('local:')) {
+                    payload.whisper_model_id = selVal.slice('local:'.length);
+                }
+                setButtonBusy($('subAiTranscribeBtn'), $('subAiSpinner'), $('subAiTranscribeLabel'), true, 'subAiTranscribing', 'subAiTranscribeBtn');
+                try {
+                    const data = await apiJson('/api/subtitles/transcribe', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload),
+                    });
+                    state.subtitles.title = data.title || state.subtitles.title || 'subtitles';
+                    state.subtitles.tracks = data.track ? [data.track] : [];
+                    state.subtitles.content = data.content || { cues: [], plain_text: '', srt_text: '', vtt_text: '' };
+                    const sel = $('subTrackSelect');
+                    if (sel) {
+                        sel.innerHTML = '';
+                        state.subtitles.tracks.forEach((tr) => {
+                            const opt = document.createElement('option');
+                            opt.value = tr.url;
+                            opt.dataset.ext = tr.ext || 'vtt';
+                            opt.textContent = `${tr.label} (${t('subAutoTag')})`;
+                            opt.selected = true;
+                            sel.appendChild(opt);
+                        });
+                        sel.classList.toggle('hidden', state.subtitles.tracks.length === 0);
+                    }
+                    updateSubtitleDownloadLinks();
+                    renderSubtitleContent();
+                    if ($('subHintBanner') && $('subHintText')) {
+                        $('subHintBanner').classList.remove('inline-alert-warn');
+                        $('subHintBanner').classList.add('inline-alert-success');
+                        $('subHintText').textContent = t('subAiDoneHint').replace('{engine}', data.engine_label || data.engine || 'AI');
+                        if ($('subAiFallbackRow')) $('subAiFallbackRow').classList.add('hidden');
+                        if ($('subGroqGuide')) $('subGroqGuide').classList.add('hidden');
+                        setLocalGuideOpen(false);
+                        if ($('subOpenCookiesBtn')) $('subOpenCookiesBtn').classList.add('hidden');
+                    }
+                } catch (err) {
+                    showInlineAlert($('subErrorBanner'), err.message, 'error');
+                } finally {
+                    setButtonBusy($('subAiTranscribeBtn'), $('subAiSpinner'), $('subAiTranscribeLabel'), false, 'subAiTranscribing', 'subAiTranscribeBtn');
+                }
+            });
+        }
         if ($('subCopyBtn')) {
             $('subCopyBtn').addEventListener('click', async () => {
                 const cleanCues = getCleanSubtitleCues();

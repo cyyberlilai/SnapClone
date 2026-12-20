@@ -1,0 +1,8 @@
+[      33ms] [VERBOSE] [DOM] Password field is not contained in a form: (More info: https://goo.gl/9p2vKq) %o @ http://127.0.0.1:8765/popup.html:1
+[      38ms] TypeError: Cannot read properties of undefined (reading 'local')
+    at loadSettings (http://127.0.0.1:8765/popup.js:260:39)
+    at HTMLDocument.init (http://127.0.0.1:8765/popup.js:932:9)
+[      36ms] [ERROR] Failed to load resource: the server responded with a status of 404 (File not found) @ http://127.0.0.1:8765/favicon.ico:1
+[     206ms] [VERBOSE] [DOM] Password field is not contained in a form: (More info: https://goo.gl/9p2vKq) %o @ http://127.0.0.1:8765/popup.html:1
+[     283ms] [ERROR] Failed to load resource: net::ERR_NAME_NOT_RESOLVED @ https://rr3---sn-25ge7nsz.googlevideo.com/videoplayback?itag=137&mime=video/mp4:1
+[     287ms] [ERROR] Failed to load resource: net::ERR_NAME_NOT_RESOLVED @ https://rr5---sn-25ge7n7l.googlevideo.com/videoplayback?itag=18&mime=video/mp4:1

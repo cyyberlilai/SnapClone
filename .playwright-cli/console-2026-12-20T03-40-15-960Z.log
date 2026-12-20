@@ -1,0 +1,2 @@
+[   32392ms] [ERROR] Failed to load resource: net::ERR_FAILED @ https://cdn.example.com/demo_1080p.mp4:1
+[   32392ms] [ERROR] Failed to load resource: net::ERR_FAILED @ https://cdn.example.com/tiny_ad.mp4:1

@@ -2279,4 +2279,23 @@ document.addEventListener('DOMContentLoaded', () => {
             });
         });
     }
+
+    // Auto-fill and trigger action when launched from browser extension (?url=...&tool=subtitles)
+    try {
+        const launchParams = new URLSearchParams(window.location.search);
+        const launchUrl = (launchParams.get('url') || '').trim();
+        const launchTool = (launchParams.get('tool') || '').trim();
+        if (launchUrl && /^https?:\/\//i.test(launchUrl) && urlInput && extractBtn) {
+            urlInput.value = launchUrl;
+            if (typeof syncUrlClearBtn === 'function') syncUrlClearBtn();
+            if (launchTool === 'subtitles') {
+                pendingToolAction = 'subtitles';
+            }
+            if (launchTool === 'subtitles' || launchTool === 'extract') {
+                extractBtn.click();
+            }
+        }
+    } catch (_) {
+        // Ignore malformed URL params
+    }
 });

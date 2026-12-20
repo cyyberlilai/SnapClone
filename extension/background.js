@@ -40,8 +40,8 @@ async function updateBadge(tabId, count) {
   try {
     const text = count > 0 ? (count > 99 ? '99+' : String(count)) : '';
     await chrome.action.setBadgeText({ tabId, text });
-    await chrome.action.setBadgeBackgroundColor({ tabId, color: '#f59e0b' });
-    await chrome.action.setBadgeTextColor({ tabId, color: '#ffffff' });
+    await chrome.action.setBadgeBackgroundColor({ tabId, color: '#facc15' });
+    await chrome.action.setBadgeTextColor({ tabId, color: '#18181b' });
   } catch {
     // Tab may already be closed
   }
@@ -235,13 +235,61 @@ chrome.webRequest.onHeadersReceived.addListener(
   ['responseHeaders']
 );
 
-chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
-  if (changeInfo.status === 'loading' && changeInfo.url) {
-    await setTabMedia(tabId, []);
+const tabRouteUrls = new Map();
+const tabMainFrameResetAt = new Map();
+const SPA_SWITCH_GRACE_MS = 1200;
+
+function normalizeTabRouteUrl(rawUrl) {
+  if (!rawUrl) return '';
+  try {
+    const parsed = new URL(rawUrl);
+    parsed.hash = '';
+    return parsed.toString();
+  } catch {
+    return rawUrl;
+  }
+}
+
+chrome.webRequest.onBeforeRequest.addListener(
+  async (details) => {
+    if (details.tabId < 0 || !details.url || !details.url.startsWith('http')) return;
+    tabRouteUrls.set(details.tabId, normalizeTabRouteUrl(details.url));
+    tabMainFrameResetAt.set(details.tabId, Date.now());
+    await setTabMedia(details.tabId, []);
+  },
+  { urls: ['<all_urls>'], types: ['main_frame'] }
+);
+
+chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
+  const now = Date.now();
+  const nextUrl = changeInfo.url || tab?.url || '';
+  const nextNorm = normalizeTabRouteUrl(nextUrl);
+  const prevNorm = tabRouteUrls.get(tabId) || '';
+
+  if (changeInfo.url && nextNorm && nextNorm !== prevNorm) {
+    tabRouteUrls.set(tabId, nextNorm);
+    const current = await getTabMedia(tabId);
+    const cutoff = now - SPA_SWITCH_GRACE_MS;
+    const kept = current.filter((it) => (it.timestamp || 0) >= cutoff);
+    if (kept.length !== current.length) {
+      await setTabMedia(tabId, kept);
+    }
+    return;
+  }
+
+  // Fallback for same-URL reloads where main_frame listener did not already reset recently
+  if (changeInfo.status === 'loading' && !changeInfo.url) {
+    const recentMainReset = now - (tabMainFrameResetAt.get(tabId) || 0) < SPA_SWITCH_GRACE_MS;
+    if (!recentMainReset) {
+      tabMainFrameResetAt.set(tabId, now);
+      await setTabMedia(tabId, []);
+    }
   }
 });
 
 chrome.tabs.onRemoved.addListener(async (tabId) => {
+  tabRouteUrls.delete(tabId);
+  tabMainFrameResetAt.delete(tabId);
   await chrome.storage.session.remove(storageKey(tabId));
 });
 

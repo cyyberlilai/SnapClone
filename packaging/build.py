@@ -185,6 +185,7 @@ def find_ffmpeg_for_bundle(explicit_path: str | None, target_arch: str | None = 
 def build_pyinstaller(ffmpeg_bin: str | None, ico_path: str, icns_path: str, target_arch: str | None) -> None:
     sep = ";" if os.name == "nt" else ":"
     static_dir = os.path.join(ROOT_DIR, "static")
+    extension_dir = os.path.join(ROOT_DIR, "extension")
 
     cmd = [
         sys.executable,
@@ -203,6 +204,8 @@ def build_pyinstaller(ffmpeg_bin: str | None, ico_path: str, icns_path: str, tar
         PACKAGING_DIR,
         "--add-data",
         f"{static_dir}{sep}static",
+        "--add-data",
+        f"{extension_dir}{sep}extension",
         "--collect-submodules",
         "uvicorn",
         "--collect-submodules",

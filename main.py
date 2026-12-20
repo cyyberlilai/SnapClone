@@ -1,4 +1,4 @@
-from fastapi import FastAPI, HTTPException, BackgroundTasks, UploadFile, File, Request
+from fastapi import FastAPI, HTTPException, BackgroundTasks, UploadFile, File, Request, Query
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
@@ -99,9 +99,20 @@ def get_max_mp3_concurrency() -> Optional[int]:
     return _parse_optional_positive_int_env("MAX_MP3_CONCURRENCY", DEFAULT_CLOUD_MP3_CONCURRENCY)
 
 
-def _sign_access_token(password: str) -> str:
+DOWNLOAD_TOKEN_PATHS = ("/api/download", "/api/download-audio", "/api/proxy-image")
+
+
+def _hmac_token(password: str, purpose: bytes) -> str:
     key = hashlib.sha256(password.encode("utf-8")).digest()
-    return hmac.new(key, b"snapclone-access-v1", hashlib.sha256).hexdigest()
+    return hmac.new(key, purpose, hashlib.sha256).hexdigest()
+
+
+def _sign_access_token(password: str) -> str:
+    return _hmac_token(password, b"snapclone-access-v1")
+
+
+def _sign_download_token(password: str) -> str:
+    return _hmac_token(password, b"snapclone-download-v1")
 
 
 def _request_is_authorized(request: Request, expected_password: str) -> bool:
@@ -111,6 +122,11 @@ def _request_is_authorized(request: Request, expected_password: str) -> bool:
     session_cookie = (request.cookies.get(ACCESS_COOKIE_NAME) or "").strip()
     if session_cookie and secrets.compare_digest(session_cookie, _sign_access_token(expected_password)):
         return True
+
+    if request.method == "GET" and request.url.path in DOWNLOAD_TOKEN_PATHS:
+        query_token = (request.query_params.get("access_token") or "").strip()
+        if query_token and secrets.compare_digest(query_token, _sign_download_token(expected_password)):
+            return True
 
     header_code = (request.headers.get("X-Access-Code") or "").strip()
     if header_code and secrets.compare_digest(header_code, expected_password):
@@ -371,6 +387,40 @@ def normalize_cookie_domain(raw_domain: str) -> str:
     return domain
 
 
+def _parse_netscape_cookie_rows(text: str) -> list[tuple[str, str]]:
+    """Extract valid Netscape cookie rows and their normalized root domains."""
+    rows: list[tuple[str, str]] = []
+    for raw in text.splitlines():
+        stripped = raw.strip()
+        if not stripped:
+            continue
+        check = stripped[len("#HttpOnly_"):] if stripped.startswith("#HttpOnly_") else stripped
+        if not stripped.startswith("#HttpOnly_") and check.startswith("#"):
+            continue
+        parts = check.split("\t")
+        if len(parts) >= 7 and parts[0].strip():
+            rows.append((stripped, normalize_cookie_domain(parts[0])))
+    return rows
+
+
+def merge_netscape_cookies(existing_text: str, incoming_text: str, site: Optional[str] = None) -> bytes:
+    """Merge incoming site cookies into existing Netscape cookies without wiping unrelated domains."""
+    incoming_rows = _parse_netscape_cookie_rows(incoming_text)
+    replace_domains = {norm for _, norm in incoming_rows if norm}
+    if site:
+        norm_site = normalize_cookie_domain(site)
+        if norm_site:
+            replace_domains.add(norm_site)
+
+    kept_lines: list[str] = []
+    for raw_line, norm_domain in _parse_netscape_cookie_rows(existing_text):
+        if norm_domain not in replace_domains:
+            kept_lines.append(raw_line)
+
+    merged_lines = ["# Netscape HTTP Cookie File", *kept_lines, *(line for line, _ in incoming_rows)]
+    return ("\n".join(merged_lines) + "\n").encode("utf-8")
+
+
 def cookie_file_domains() -> list:
     domains = set()
     if not os.path.isfile(COOKIE_FILE):
@@ -598,6 +648,18 @@ def build_download_name(title: str, ext: str) -> str:
     return f"{safe_title}{ext.lower()}"
 
 
+def resolve_download_filename(requested_name: Optional[str], fallback_title: str, final_ext: str) -> str:
+    """Resolve user-supplied download name safely while keeping the actual output extension."""
+    raw = (requested_name or "").strip()
+    if raw:
+        base = os.path.basename(raw.replace("\\", "/"))
+        stem, ext = os.path.splitext(base)
+        if ext and stem.strip() and (ext.lower() == final_ext.lower() or ext.lower() in (".m3u8", ".mpd")):
+            base = stem
+        return build_download_name(base, final_ext)
+    return build_download_name(fallback_title, final_ext)
+
+
 def guess_media_type(path: str) -> str:
     media_type, _ = mimetypes.guess_type(path)
     return media_type or "application/octet-stream"
@@ -757,13 +819,18 @@ def get_auth_state(request: Request):
 def verify_auth_code(payload: AuthVerifyRequest):
     pwd = get_access_password()
     if not pwd:
-        return {"success": True, "protected": False, "authenticated": True}
+        return {"success": True, "protected": False, "authenticated": True, "download_token": ""}
 
     submitted = (payload.code or "").strip()
     if not submitted or not secrets.compare_digest(submitted, pwd):
         raise HTTPException(status_code=401, detail="访问授权码错误，请核对后重试")
 
-    resp = JSONResponse({"success": True, "protected": True, "authenticated": True})
+    resp = JSONResponse({
+        "success": True,
+        "protected": True,
+        "authenticated": True,
+        "download_token": _sign_download_token(pwd),
+    })
     resp.set_cookie(
         key=ACCESS_COOKIE_NAME,
         value=_sign_access_token(pwd),
@@ -806,29 +873,38 @@ def cookies_status():
 
 
 @app.post("/api/cookies/upload")
-async def upload_cookies(file: UploadFile = File(...)):
+async def upload_cookies(
+    file: UploadFile = File(...),
+    merge: bool = Query(False),
+    site: Optional[str] = Query(None),
+):
     if is_public_readonly_cookies():
         raise HTTPException(status_code=403, detail="公网只读保护已开启，禁止修改或覆盖服务器 Cookies")
     content = await file.read()
     text = content.decode('utf-8', errors='ignore')
     looks_valid = (
         'Netscape HTTP Cookie File' in text
-        or any(
-            len(line.split('\t')) >= 7
-            for line in text.splitlines()
-            if line.strip() and not line.startswith('#')
-        )
+        or bool(_parse_netscape_cookie_rows(text))
     )
     if not looks_valid:
         raise HTTPException(status_code=400, detail="不是有效的 Netscape 格式 cookies.txt 文件")
+
+    if merge and os.path.isfile(COOKIE_FILE):
+        with open(COOKIE_FILE, 'r', encoding='utf-8', errors='ignore') as existing_fh:
+            existing_text = existing_fh.read()
+        final_bytes = merge_netscape_cookies(existing_text, text, site=site)
+    else:
+        final_bytes = content
+
     with open(COOKIE_FILE, 'wb') as fh:
-        fh.write(content)
+        fh.write(final_bytes)
     return {
         "success": True,
         "readonly": False,
+        "merged": merge,
         "domains": cookie_file_domains(),
         "bilibili_logged_in": has_bilibili_login_cookies(),
-        "size": len(content),
+        "size": len(final_bytes),
     }
 
 
@@ -1364,13 +1440,40 @@ class SubtitleTranscribeRequest(BaseModel):
     url: str
     lang: str = "auto"
     groq_api_key: Optional[str] = None
+    asr_mode: Optional[str] = None
+    whisper_model_id: Optional[str] = None
 
 
-def _find_whisper_model() -> Optional[str]:
+def get_whisper_models_dir() -> str:
+    """Return user-writable directory scanned for local Whisper binaries/models."""
+    return os.path.join(DATA_DIR, "whisper-models")
+
+
+def _find_whisper_cli() -> Optional[str]:
+    """Locate whisper-cli executable across PATH, Homebrew, bundled bin, and user models dir."""
+    exe_name = "whisper-cli.exe" if os.name == "nt" else "whisper-cli"
+    models_dir = get_whisper_models_dir()
+    candidates = [
+        shutil.which("whisper-cli"),
+        shutil.which(exe_name),
+        os.path.join(models_dir, exe_name),
+        os.path.join(DATA_DIR, "whisper-bin", exe_name),
+        os.path.join(RESOURCE_DIR, "bin", exe_name),
+        os.path.join(os.path.dirname(sys.executable), "bin", exe_name),
+        "/opt/homebrew/bin/whisper-cli",
+        "/usr/local/bin/whisper-cli",
+    ]
+    for cand in candidates:
+        if cand and os.path.isfile(cand):
+            return cand
+    return None
+
+
+def _list_whisper_models() -> list[dict]:
+    """Discover all available local Whisper ggml-*.bin models sorted by priority."""
     env_model = os.environ.get("SNAPCLONE_WHISPER_MODEL", "").strip()
-    if env_model and os.path.isfile(env_model):
-        return env_model
     search_dirs = [
+        get_whisper_models_dir(),
         os.path.expanduser("~/.cache/hyperframes/whisper/models"),
         os.path.expanduser("~/.unsloth/whisper.cpp/models"),
         os.path.expanduser("~/.cache/whisper"),
@@ -1378,34 +1481,65 @@ def _find_whisper_model() -> Optional[str]:
         "/usr/local/share/whisper-cpp",
     ]
     preferred_names = [
+        "ggml-large-v3-turbo-q5_0.bin",
+        "ggml-large-v3-turbo.bin",
+        "ggml-large-v3-turbo-q8_0.bin",
         "ggml-medium.bin",
         "ggml-small.bin",
         "ggml-base.bin",
-        "ggml-large-v3-turbo.bin",
         "ggml-large-v3.bin",
         "ggml-small.en.bin",
         "ggml-base.en.bin",
     ]
-    for name in preferred_names:
-        for d in search_dirs:
-            cand = os.path.join(d, name)
-            if os.path.isfile(cand):
-                return cand
+    rank = {name: idx for idx, name in enumerate(preferred_names)}
+
+    found_by_name: dict[str, dict] = {}
+    candidate_paths: list[str] = []
+    if env_model and os.path.isfile(env_model):
+        candidate_paths.append(env_model)
     for d in search_dirs:
         if os.path.isdir(d):
             for cand in sorted(glob.glob(os.path.join(d, "ggml-*.bin"))):
                 if os.path.isfile(cand):
-                    return cand
-    return None
+                    candidate_paths.append(cand)
+
+    for cand in candidate_paths:
+        fname = os.path.basename(cand)
+        if fname in found_by_name:
+            continue
+        try:
+            size_mb = max(1, round(os.path.getsize(cand) / (1024 * 1024)))
+        except OSError:
+            size_mb = 0
+        found_by_name[fname] = {
+            "id": os.path.splitext(fname)[0],
+            "filename": fname,
+            "path": cand,
+            "size_mb": size_mb,
+        }
+
+    return sorted(
+        found_by_name.values(),
+        key=lambda m: (rank.get(m["filename"], len(preferred_names)), m["filename"]),
+    )
+
+
+def _find_whisper_model() -> Optional[str]:
+    models = _list_whisper_models()
+    return models[0]["path"] if models else None
 
 
 def detect_asr_backends() -> dict:
-    whisper_bin = shutil.which("whisper-cli") or next(
-        (p for p in ("/opt/homebrew/bin/whisper-cli", "/usr/local/bin/whisper-cli") if os.path.isfile(p)),
-        None,
-    )
-    whisper_model = _find_whisper_model() if whisper_bin else None
+    whisper_bin = _find_whisper_cli()
+    whisper_models = _list_whisper_models()
+    whisper_model = whisper_models[0]["path"] if whisper_models else None
     groq_key = os.environ.get("GROQ_API_KEY", "").strip()
+    models_dir = get_whisper_models_dir()
+    platform_name = "macos" if sys.platform == "darwin" else ("windows" if os.name == "nt" else "linux")
+    public_models = [
+        {"id": m["id"], "filename": m["filename"], "size_mb": m["size_mb"]}
+        for m in whisper_models
+    ]
 
     if whisper_bin and whisper_model:
         model_name = os.path.splitext(os.path.basename(whisper_model))[0]
@@ -1415,16 +1549,28 @@ def detect_asr_backends() -> dict:
             "label": f"Whisper ({model_name})",
             "whisper_bin": whisper_bin,
             "whisper_model": whisper_model,
+            "whisper_models": whisper_models,
+            "asr_models": public_models,
+            "has_whisper_bin": True,
+            "has_whisper_model": True,
             "has_groq_env": bool(groq_key),
+            "models_dir": models_dir,
+            "platform": platform_name,
         }
     if groq_key:
         return {
             "available": True,
             "engine": "groq",
             "label": "Groq Whisper",
-            "whisper_bin": None,
-            "whisper_model": None,
+            "whisper_bin": whisper_bin,
+            "whisper_model": whisper_model,
+            "whisper_models": whisper_models,
+            "asr_models": public_models,
+            "has_whisper_bin": bool(whisper_bin),
+            "has_whisper_model": bool(whisper_model),
             "has_groq_env": True,
+            "models_dir": models_dir,
+            "platform": platform_name,
         }
     return {
         "available": False,
@@ -1432,7 +1578,13 @@ def detect_asr_backends() -> dict:
         "label": "",
         "whisper_bin": whisper_bin,
         "whisper_model": whisper_model,
+        "whisper_models": whisper_models,
+        "asr_models": public_models,
+        "has_whisper_bin": bool(whisper_bin),
+        "has_whisper_model": bool(whisper_model),
         "has_groq_env": False,
+        "models_dir": models_dir,
+        "platform": platform_name,
     }
 
 
@@ -1454,15 +1606,50 @@ def _download_audio_for_asr(url: str, work_dir: str, prefix: str) -> tuple[str, 
     return src_path, title
 
 
-def transcribe_url_via_asr(url: str, lang: str = "auto", groq_api_key: Optional[str] = None) -> dict:
+def transcribe_url_via_asr(
+    url: str,
+    lang: str = "auto",
+    groq_api_key: Optional[str] = None,
+    asr_mode: Optional[str] = None,
+    whisper_model_id: Optional[str] = None,
+) -> dict:
     backends = detect_asr_backends()
     effective_groq_key = (groq_api_key or os.environ.get("GROQ_API_KEY", "")).strip()
-    use_groq = bool(groq_api_key) or (backends["engine"] == "groq" and bool(effective_groq_key))
-    if not use_groq and backends["engine"] != "whisper-cli":
-        raise HTTPException(
-            status_code=400,
-            detail="请先填写你的 Groq API Key（gsk_...）以启用云端 AI 语音识别",
+    mode = (asr_mode or "").strip().lower()
+    whisper_models = backends.get("whisper_models") or []
+
+    chosen_local = None
+    if whisper_model_id:
+        wanted = whisper_model_id.strip()
+        chosen_local = next(
+            (m for m in whisper_models if m["id"] == wanted or m["filename"] == wanted),
+            None,
         )
+    if not chosen_local and whisper_models:
+        chosen_local = whisper_models[0]
+
+    local_ready = bool(backends.get("whisper_bin") and chosen_local)
+    if mode == "groq":
+        use_groq = True
+        if not effective_groq_key:
+            raise HTTPException(
+                status_code=400,
+                detail="请先填写你的 Groq API Key（gsk_...）以启用云端 AI 语音识别",
+            )
+    elif mode == "local":
+        use_groq = False
+        if not local_ready:
+            raise HTTPException(
+                status_code=400,
+                detail="当前未检测到所选的本地 Whisper 引擎或模型文件，请先完成安装或切换为云端 Groq Key",
+            )
+    else:
+        use_groq = bool(groq_api_key) or (backends["engine"] == "groq" and bool(effective_groq_key))
+        if not use_groq and not local_ready:
+            raise HTTPException(
+                status_code=400,
+                detail="请先填写你的 Groq API Key（gsk_...）以启用云端 AI 语音识别",
+            )
 
     ffmpeg_bin = FFMPEG_BIN or shutil.which("ffmpeg")
     os.makedirs(DOWNLOADS_DIR, exist_ok=True)
@@ -1527,11 +1714,13 @@ def transcribe_url_via_asr(url: str, lang: str = "auto", groq_api_key: Optional[
             if proc.returncode != 0 or not os.path.exists(wav_path):
                 raise RuntimeError("FFmpeg 转换 16kHz WAV 失败")
             lang_arg = (lang or "auto").strip() or "auto"
+            active_model_path = chosen_local["path"] if chosen_local else backends["whisper_model"]
+            active_model_id = chosen_local["id"] if chosen_local else os.path.splitext(os.path.basename(active_model_path))[0]
             w_proc = subprocess.run(
                 [
                     backends["whisper_bin"],
                     "-m",
-                    backends["whisper_model"],
+                    active_model_path,
                     "-f",
                     wav_path,
                     "-l",
@@ -1552,7 +1741,7 @@ def transcribe_url_via_asr(url: str, lang: str = "auto", groq_api_key: Optional[
                 vtt_text = fh.read()
             parsed = parse_subtitle_payload(vtt_text, "vtt")
             engine_used = "whisper-cli"
-            engine_label = backends["label"]
+            engine_label = f"Whisper ({active_model_id})"
 
         inline_url = store_inline_subtitle(parsed["vtt_text"] or vtt_text, "vtt")
         return {
@@ -1578,7 +1767,7 @@ def transcribe_url_via_asr(url: str, lang: str = "auto", groq_api_key: Optional[
 
 
 @app.get("/api/download-audio")
-def download_audio_mp3(url: str, background_tasks: BackgroundTasks):
+def download_audio_mp3(url: str, background_tasks: BackgroundTasks, filename: Optional[str] = Query(None)):
     url = _validate_http_url(url)
     dl_dir = DOWNLOADS_DIR
     os.makedirs(dl_dir, exist_ok=True)
@@ -1594,19 +1783,19 @@ def download_audio_mp3(url: str, background_tasks: BackgroundTasks):
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(url, download=True)
             mp3_candidate = os.path.join(dl_dir, f"{file_id}.mp3")
-            filename = mp3_candidate if os.path.exists(mp3_candidate) else find_downloaded_media_file(dl_dir, file_id, info)
-            if not filename or not os.path.exists(filename):
+            downloaded_path = mp3_candidate if os.path.exists(mp3_candidate) else find_downloaded_media_file(dl_dir, file_id, info)
+            if not downloaded_path or not os.path.exists(downloaded_path):
                 raise FileNotFoundError("Extracted audio file not found")
 
             title = info.get("title") or info.get("id") or "audio"
-            final_ext = os.path.splitext(filename)[1].lower() or ".mp3"
-            download_name = build_download_name(title, final_ext)
+            final_ext = os.path.splitext(downloaded_path)[1].lower() or ".mp3"
+            download_name = resolve_download_filename(filename, title, final_ext)
             encoded_title = quote(download_name.encode("utf-8"))
-            media_type = "audio/mpeg" if final_ext == ".mp3" else guess_media_type(filename)
+            media_type = "audio/mpeg" if final_ext == ".mp3" else guess_media_type(downloaded_path)
 
-            background_tasks.add_task(remove_file, filename)
+            background_tasks.add_task(remove_file, downloaded_path)
             return FileResponse(
-                path=filename,
+                path=downloaded_path,
                 media_type=media_type,
                 headers={"Content-Disposition": f"attachment; filename*=UTF-8''{encoded_title}"},
             )
@@ -1768,6 +1957,26 @@ def _extract_subtitle_tracks(info_dict: dict) -> list[dict]:
     return tracks
 
 
+def _asr_payload_fields(asr_info: dict) -> dict:
+    """Build normalized ASR fields shared across subtitle endpoints."""
+    model_name = (
+        os.path.splitext(os.path.basename(asr_info["whisper_model"]))[0]
+        if asr_info.get("whisper_model")
+        else ""
+    )
+    return {
+        "asr_available": asr_info["available"],
+        "asr_engine": asr_info["engine"],
+        "asr_label": asr_info["label"],
+        "has_whisper_bin": asr_info["has_whisper_bin"],
+        "has_whisper_model": asr_info["has_whisper_model"],
+        "whisper_model_name": model_name,
+        "asr_models": asr_info.get("asr_models") or [],
+        "asr_models_dir": asr_info["models_dir"],
+        "asr_platform": asr_info["platform"],
+    }
+
+
 @app.post("/api/subtitles")
 def list_subtitles(request: URLRequest):
     ydl_opts = build_video_ydl_opts(download=False)
@@ -1805,9 +2014,7 @@ def list_subtitles(request: URLRequest):
                 "default_track_id": tracks[0]["id"] if tracks else None,
                 "content": default_content,
                 "parts": parts_info,
-                "asr_available": asr_info["available"],
-                "asr_engine": asr_info["engine"],
-                "asr_label": asr_info["label"],
+                **_asr_payload_fields(asr_info),
             }
     except Exception as e:
         asr_info = detect_asr_backends()
@@ -1817,10 +2024,258 @@ def list_subtitles(request: URLRequest):
             "is_bilibili": is_bili,
             "has_cookies": has_cookies,
             "login_required": warn_logger.login_required,
-            "asr_available": asr_info["available"],
-            "asr_engine": asr_info["engine"],
-            "asr_label": asr_info["label"],
+            **_asr_payload_fields(asr_info),
         }
+
+
+_WHISPER_DOWNLOAD_CATALOG: Dict[str, dict] = {
+    "ggml-large-v3-turbo-q5_0": {
+        "id": "ggml-large-v3-turbo-q5_0",
+        "filename": "ggml-large-v3-turbo-q5_0.bin",
+        "approx_mb": 574,
+    },
+    "ggml-small": {
+        "id": "ggml-small",
+        "filename": "ggml-small.bin",
+        "approx_mb": 466,
+    },
+}
+_whisper_dl_lock = threading.Lock()
+_whisper_dl_jobs: Dict[str, dict] = {}
+
+
+class WhisperModelDownloadRequest(BaseModel):
+    model_id: str
+    mirror: str = "auto"
+
+
+class WhisperModelCancelRequest(BaseModel):
+    model_id: str
+
+
+def _resolve_whisper_download_urls(filename: str, mirror: str = "auto") -> list[tuple[str, str]]:
+    hf_mirror = ("hf-mirror", f"https://hf-mirror.com/ggerganov/whisper.cpp/resolve/main/{filename}")
+    hf_official = ("huggingface", f"https://huggingface.co/ggerganov/whisper.cpp/resolve/main/{filename}")
+    m = (mirror or "auto").strip().lower()
+    if m == "hf-mirror":
+        return [hf_mirror]
+    if m == "huggingface":
+        return [hf_official]
+    return [hf_mirror, hf_official]
+
+
+def _serialize_whisper_job(job: dict) -> dict:
+    return {
+        "model_id": job["model_id"],
+        "filename": job["filename"],
+        "status": job["status"],
+        "downloaded_bytes": job["downloaded_bytes"],
+        "total_bytes": job["total_bytes"],
+        "percent": job["percent"],
+        "speed_bps": job["speed_bps"],
+        "source": job.get("source") or "",
+        "error": job.get("error"),
+    }
+
+
+def _snapshot_whisper_jobs() -> Dict[str, dict]:
+    with _whisper_dl_lock:
+        return {k: _serialize_whisper_job(v) for k, v in _whisper_dl_jobs.items()}
+
+
+def _run_whisper_model_download(model_id: str, mirror: str, cancel_event: threading.Event) -> None:
+    meta = _WHISPER_DOWNLOAD_CATALOG[model_id]
+    filename = meta["filename"]
+    models_dir = os.path.abspath(get_whisper_models_dir())
+    os.makedirs(models_dir, exist_ok=True)
+    final_path = os.path.join(models_dir, filename)
+    part_path = os.path.join(models_dir, f"{filename}.part")
+
+    candidates = _resolve_whisper_download_urls(filename, mirror)
+    last_error = "下载失败"
+
+    for source_name, url in candidates:
+        if cancel_event.is_set():
+            break
+        try:
+            with _whisper_dl_lock:
+                job = _whisper_dl_jobs.get(model_id)
+                if job:
+                    job["source"] = source_name
+                    job["error"] = None
+                    job["downloaded_bytes"] = 0
+                    job["percent"] = 0.0
+                    job["speed_bps"] = 0.0
+
+            with requests.get(
+                url,
+                stream=True,
+                timeout=(12, 30),
+                headers={"User-Agent": "SnapClone/1.0"},
+            ) as resp:
+                resp.raise_for_status()
+                header_len = int(resp.headers.get("Content-Length") or 0)
+                total_bytes = header_len if header_len > 0 else meta["approx_mb"] * 1024 * 1024
+                with _whisper_dl_lock:
+                    job = _whisper_dl_jobs.get(model_id)
+                    if job:
+                        job["total_bytes"] = total_bytes
+
+                downloaded = 0
+                started_at = time.monotonic()
+                with open(part_path, "wb") as fh:
+                    for chunk in resp.iter_content(chunk_size=262144):
+                        if cancel_event.is_set():
+                            raise InterruptedError("cancelled")
+                        if not chunk:
+                            continue
+                        fh.write(chunk)
+                        downloaded += len(chunk)
+                        elapsed = max(0.05, time.monotonic() - started_at)
+                        speed_bps = downloaded / elapsed
+                        pct = min(99.9, round((downloaded / total_bytes) * 100, 1)) if total_bytes > 0 else 0.0
+                        with _whisper_dl_lock:
+                            job = _whisper_dl_jobs.get(model_id)
+                            if job:
+                                job["downloaded_bytes"] = downloaded
+                                job["total_bytes"] = total_bytes
+                                job["percent"] = pct
+                                job["speed_bps"] = round(speed_bps, 1)
+
+                if header_len > 0 and downloaded < header_len:
+                    raise IOError(f"文件未完整下载 ({downloaded}/{header_len})")
+
+                os.replace(part_path, final_path)
+                with _whisper_dl_lock:
+                    job = _whisper_dl_jobs.get(model_id)
+                    if job:
+                        job["status"] = "completed"
+                        job["downloaded_bytes"] = downloaded
+                        job["total_bytes"] = max(downloaded, total_bytes)
+                        job["percent"] = 100.0
+                        job["error"] = None
+                return
+        except InterruptedError:
+            try:
+                if os.path.exists(part_path):
+                    os.remove(part_path)
+            except OSError:
+                pass
+            with _whisper_dl_lock:
+                job = _whisper_dl_jobs.get(model_id)
+                if job:
+                    job["status"] = "cancelled"
+                    job["speed_bps"] = 0.0
+                    job["error"] = None
+            return
+        except Exception as exc:
+            last_error = f"[{source_name}] {exc}"
+            try:
+                if os.path.exists(part_path):
+                    os.remove(part_path)
+            except OSError:
+                pass
+
+    with _whisper_dl_lock:
+        job = _whisper_dl_jobs.get(model_id)
+        if job:
+            job["status"] = "cancelled" if cancel_event.is_set() else "error"
+            job["speed_bps"] = 0.0
+            job["error"] = None if cancel_event.is_set() else last_error
+
+
+@app.get("/api/subtitles/asr-status")
+def get_subtitle_asr_status():
+    """Return live local/cloud speech recognition backend status for desktop re-check."""
+    return _asr_payload_fields(detect_asr_backends())
+
+
+@app.get("/api/subtitles/whisper-models/status")
+def get_whisper_models_download_status():
+    """Return live download progress jobs and current detected ASR models."""
+    return {
+        "jobs": _snapshot_whisper_jobs(),
+        "asr": _asr_payload_fields(detect_asr_backends()),
+    }
+
+
+@app.post("/api/subtitles/whisper-models/download")
+def start_whisper_model_download(request: WhisperModelDownloadRequest):
+    """Download a whitelisted Whisper GGML model directly into the app's models directory."""
+    model_id = (request.model_id or "").strip()
+    meta = _WHISPER_DOWNLOAD_CATALOG.get(model_id)
+    if not meta:
+        raise HTTPException(status_code=400, detail=f"不支持的内置模型 ID: {model_id}")
+
+    existing = {m["id"] for m in _list_whisper_models()}
+    if model_id in existing:
+        with _whisper_dl_lock:
+            _whisper_dl_jobs[model_id] = {
+                "model_id": model_id,
+                "filename": meta["filename"],
+                "status": "completed",
+                "downloaded_bytes": meta["approx_mb"] * 1024 * 1024,
+                "total_bytes": meta["approx_mb"] * 1024 * 1024,
+                "percent": 100.0,
+                "speed_bps": 0.0,
+                "source": "local",
+                "error": None,
+                "cancel_event": threading.Event(),
+            }
+        return {
+            "status": "already_installed",
+            "job": _serialize_whisper_job(_whisper_dl_jobs[model_id]),
+            "asr": _asr_payload_fields(detect_asr_backends()),
+        }
+
+    with _whisper_dl_lock:
+        current = _whisper_dl_jobs.get(model_id)
+        if current and current.get("status") == "downloading":
+            return {
+                "status": "downloading",
+                "job": _serialize_whisper_job(current),
+                "asr": _asr_payload_fields(detect_asr_backends()),
+            }
+        cancel_event = threading.Event()
+        job = {
+            "model_id": model_id,
+            "filename": meta["filename"],
+            "status": "downloading",
+            "downloaded_bytes": 0,
+            "total_bytes": meta["approx_mb"] * 1024 * 1024,
+            "percent": 0.0,
+            "speed_bps": 0.0,
+            "source": "hf-mirror" if request.mirror != "huggingface" else "huggingface",
+            "error": None,
+            "cancel_event": cancel_event,
+        }
+        _whisper_dl_jobs[model_id] = job
+
+    worker = threading.Thread(
+        target=_run_whisper_model_download,
+        args=(model_id, request.mirror, cancel_event),
+        daemon=True,
+    )
+    worker.start()
+    return {
+        "status": "started",
+        "job": _serialize_whisper_job(job),
+    }
+
+
+@app.post("/api/subtitles/whisper-models/cancel")
+def cancel_whisper_model_download(request: WhisperModelCancelRequest):
+    """Cancel an in-flight built-in Whisper model download."""
+    model_id = (request.model_id or "").strip()
+    with _whisper_dl_lock:
+        job = _whisper_dl_jobs.get(model_id)
+        if not job:
+            return {"status": "idle"}
+        if job.get("cancel_event"):
+            job["cancel_event"].set()
+        if job.get("status") == "downloading":
+            job["status"] = "cancelled"
+        return {"status": job["status"], "job": _serialize_whisper_job(job)}
 
 
 @app.post("/api/subtitles/content")
@@ -1841,6 +2296,8 @@ def transcribe_subtitle_fallback(request: SubtitleTranscribeRequest):
             url=request.url,
             lang=request.lang,
             groq_api_key=request.groq_api_key,
+            asr_mode=request.asr_mode,
+            whisper_model_id=request.whisper_model_id,
         )
     except HTTPException:
         raise
@@ -1887,7 +2344,7 @@ def remove_dir(path: str):
         pass
 
 @app.get("/api/download")
-def download_best_quality(url: str, background_tasks: BackgroundTasks):
+def download_best_quality(url: str, background_tasks: BackgroundTasks, filename: Optional[str] = Query(None)):
     url = _validate_http_url(url)
     dl_dir = DOWNLOADS_DIR
     os.makedirs(dl_dir, exist_ok=True)
@@ -1900,19 +2357,19 @@ def download_best_quality(url: str, background_tasks: BackgroundTasks):
         )
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(url, download=True)
-            filename = find_downloaded_media_file(dl_dir, file_id, info)
-            if not filename:
+            downloaded_path = find_downloaded_media_file(dl_dir, file_id, info)
+            if not downloaded_path:
                 raise FileNotFoundError("Downloaded file not found")
 
             title = info.get('title') or info.get('id') or 'download'
-            final_ext = os.path.splitext(filename)[1].lower()
-            download_name = build_download_name(title, final_ext)
+            final_ext = os.path.splitext(downloaded_path)[1].lower()
+            download_name = resolve_download_filename(filename, title, final_ext)
             encoded_title = quote(download_name.encode('utf-8'))
-            media_type = guess_media_type(filename)
+            media_type = guess_media_type(downloaded_path)
 
-            background_tasks.add_task(remove_file, filename)
+            background_tasks.add_task(remove_file, downloaded_path)
             return FileResponse(
-                path=filename,
+                path=downloaded_path,
                 media_type=media_type,
                 headers={'Content-Disposition': f"attachment; filename*=UTF-8''{encoded_title}"}
             )
@@ -2528,6 +2985,24 @@ async def desktop_choose_folder(request: Request):
     return {"success": True, "save_dir": updated["save_dir"]}
 
 
+def _open_os_path(target: str) -> None:
+    """Open a local file or folder in Finder / Explorer / file manager."""
+    try:
+        if sys.platform == "darwin":
+            cmd = ["open", "-R", target] if os.path.isfile(target) else ["open", target]
+            subprocess.Popen(cmd)
+        elif os.name == "nt":
+            if os.path.isfile(target):
+                subprocess.Popen(["explorer", f"/select,{os.path.normpath(target)}"])
+            else:
+                os.startfile(target)  # type: ignore[attr-defined]
+        else:
+            open_dir = os.path.dirname(target) if os.path.isfile(target) else target
+            subprocess.Popen(["xdg-open", open_dir])
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to open path: {exc}")
+
+
 @app.post("/api/desktop/open-folder")
 async def desktop_open_folder(request: Request):
     settings = _load_desktop_settings()
@@ -2552,21 +3027,16 @@ async def desktop_open_folder(request: Request):
             else:
                 raise HTTPException(status_code=404, detail="Target path not found")
 
-    try:
-        if sys.platform == "darwin":
-            cmd = ["open", "-R", target] if os.path.isfile(target) else ["open", target]
-            subprocess.Popen(cmd)
-        elif os.name == "nt":
-            if os.path.isfile(target):
-                subprocess.Popen(["explorer", f"/select,{os.path.normpath(target)}"])
-            else:
-                os.startfile(target)  # type: ignore[attr-defined]
-        else:
-            open_dir = os.path.dirname(target) if os.path.isfile(target) else target
-            subprocess.Popen(["xdg-open", open_dir])
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Failed to open path: {exc}")
+    _open_os_path(target)
+    return {"success": True, "path": target}
 
+
+@app.post("/api/desktop/open-whisper-folder")
+def desktop_open_whisper_folder():
+    """Ensure local Whisper models folder exists and reveal it in Finder/Explorer."""
+    target = os.path.abspath(get_whisper_models_dir())
+    os.makedirs(target, exist_ok=True)
+    _open_os_path(target)
     return {"success": True, "path": target}
 
 
@@ -2921,13 +3391,48 @@ def desktop_parse_urls(payload: DesktopParseRequest):
 
             entries = info_dict.get("entries")
             if entries is not None:
+                entries_list = [e for e in entries if e]
+                multi_parts = extract_multi_part_info(url, {**info_dict, "entries": entries_list})
+                part_meta_by_url = {
+                    p["url"]: p for p in (multi_parts or {}).get("items", []) if p.get("url")
+                }
+                parent_title = str(info_dict.get("title") or "").strip()
+                parent_thumb = pick_best_thumbnail_url(info_dict, url)
+                if not parent_thumb and is_bilibili_url(url):
+                    bvid = extract_bilibili_bvid(url, info_dict)
+                    if bvid:
+                        try:
+                            view_resp = requests.get(
+                                "https://api.bilibili.com/x/web-interface/view",
+                                params={"bvid": bvid},
+                                headers={"User-Agent": "Mozilla/5.0", "Referer": "https://www.bilibili.com/"},
+                                cookies=get_requests_cookies() if os.path.isfile(COOKIE_FILE) else None,
+                                timeout=4,
+                            )
+                            if view_resp.status_code == 200:
+                                pic = ((view_resp.json() or {}).get("data") or {}).get("pic") or ""
+                                if pic.startswith("//"):
+                                    pic = "https:" + pic
+                                parent_thumb = pic
+                        except Exception:
+                            pass
+
                 count = 0
-                for entry in entries:
-                    if not entry:
-                        continue
+                for idx, entry in enumerate(entries_list, start=1):
                     entry_url = _resolve_entry_url(entry, url)
                     entry_copy = dict(entry)
                     entry_copy["webpage_url"] = entry_url
+                    part_meta = part_meta_by_url.get(entry_url)
+                    if not entry_copy.get("title"):
+                        if part_meta and part_meta.get("title"):
+                            ep_title = part_meta["title"]
+                            entry_copy["title"] = f"P{part_meta.get('index', idx)} · {ep_title}"
+                        elif parent_title:
+                            entry_copy["title"] = f"{parent_title} · #{idx}"
+                    if not entry_copy.get("duration") and part_meta and part_meta.get("duration"):
+                        entry_copy["duration"] = part_meta["duration"]
+                    if not pick_best_thumbnail_url(entry_copy, entry_url) and parent_thumb:
+                        entry_copy["thumbnail"] = parent_thumb
                     items.append(_build_parsed_item(entry_copy, entry_url, is_flat=is_collection))
                     count += 1
                     if count >= max_items:
