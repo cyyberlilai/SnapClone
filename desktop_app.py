@@ -17,7 +17,7 @@ from typing import Optional
 
 import uvicorn
 
-from main import DATA_DIR, FFMPEG_BIN, app
+from main import DATA_DIR, FFMPEG_BIN, app, desktop_updater
 
 
 def set_windows_app_id() -> None:
@@ -123,6 +123,16 @@ def run_pywebview(desktop_url: str, server: uvicorn.Server) -> bool:
         def on_closed() -> None:
             server.should_exit = True
 
+        def shutdown_webview() -> None:
+            server.should_exit = True
+            if window is not None:
+                try:
+                    window.destroy()
+                except Exception:
+                    pass
+
+        desktop_updater.register_shutdown_callback(shutdown_webview)
+
         if window is not None and hasattr(window, "events") and hasattr(window.events, "closed"):
             window.events.closed += on_closed
 
@@ -154,6 +164,16 @@ def run_browser_app_mode(desktop_url: str, server: uvicorn.Server) -> bool:
     try:
         started = time.monotonic()
         proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+        def shutdown_browser_app() -> None:
+            server.should_exit = True
+            try:
+                if proc.poll() is None:
+                    proc.terminate()
+            except Exception:
+                pass
+
+        desktop_updater.register_shutdown_callback(shutdown_browser_app)
         rc = proc.wait()
         elapsed = time.monotonic() - started
         # If Chrome handed off to an already-running instance and exited immediately,
@@ -230,6 +250,15 @@ def run_gui(desktop_url: str, server: uvicorn.Server) -> None:
         server.should_exit = True
         root.destroy()
 
+    def shutdown_tk() -> None:
+        server.should_exit = True
+        try:
+            root.after(0, shutdown)
+        except Exception:
+            pass
+
+    desktop_updater.register_shutdown_callback(shutdown_tk)
+
     quit_btn = tk.Button(
         frame,
         text="退出 SnapClone 服务",
@@ -275,6 +304,12 @@ def run_smoke_test(base_url: str) -> int:
             if not settings_body.get("success"):
                 raise RuntimeError(f"Unexpected /api/desktop/settings body: {settings_body}")
 
+        with urllib.request.urlopen(f"{base_url}/api/desktop/update/status", timeout=5.0) as resp:
+            checks["update_status"] = resp.status
+            update_body = json.loads(resp.read().decode("utf-8"))
+            if not update_body.get("success"):
+                raise RuntimeError(f"Unexpected /api/desktop/update/status body: {update_body}")
+
         with urllib.request.urlopen(f"{base_url}/api/extension/download", timeout=5.0) as resp:
             checks["extension_zip"] = resp.status
             zip_ct = resp.headers.get("Content-Type", "")
@@ -300,6 +335,9 @@ def main() -> None:
     parser.add_argument("--smoke-test", action="store_true")
     parser.add_argument("--browser-app", action="store_true")
     args, _ = parser.parse_known_args()
+
+    if args.smoke_test:
+        os.environ["SNAPCLONE_DISABLE_UPDATER"] = "1"
 
     host = "127.0.0.1"
     port = choose_port(host, args.port)

@@ -18,6 +18,8 @@
         },
         queue: [], // Download queue items
         channelItems: [],
+        channelExtractToken: 0,
+        completedHistoryByUrl: new Map(),
         pollTimer: null,
         activeMenuRowId: null,
         subtitles: {
@@ -38,6 +40,19 @@
             mergeVideo: null,
             mergeAudio: null,
             cookies: null,
+        },
+        update: {
+            enabled: true,
+            status: 'idle',
+            ready: false,
+            available: false,
+            can_auto_restart: false,
+            install_mode: 'none',
+            release_notes: '',
+            release_url: '',
+            active_tasks: 0,
+            applying: false,
+            pollTimer: null,
         },
     };
 
@@ -176,6 +191,8 @@
         renderChannelTable();
         renderCookiesUI();
         refreshSubtitleLabels();
+        renderUpdateUI();
+        syncSidebarToggleUI();
     }
 
     function applySaveDir(dirPath) {
@@ -296,6 +313,9 @@
         document.querySelectorAll('.view-panel').forEach((panel) => {
             panel.classList.toggle('is-active', panel.id === `view-${viewName}`);
         });
+        if (viewName === 'channel' && state.channelItems.length) {
+            renderChannelTable();
+        }
     }
 
     function openModal(modalId) {
@@ -308,14 +328,24 @@
         if (el) el.classList.add('hidden');
     }
 
+    function syncSidebarToggleUI() {
+        const collapsed = Boolean(state.sidebarCollapsed);
+        const toggleBtn = $('sidebarToggleBtn');
+        const collapseIcon = $('sidebarIconCollapse');
+        const expandIcon = $('sidebarIconExpand');
+        if (collapseIcon) collapseIcon.classList.toggle('hidden', collapsed);
+        if (expandIcon) expandIcon.classList.toggle('hidden', !collapsed);
+        if (toggleBtn) {
+            toggleBtn.title = t(collapsed ? 'expandSidebar' : 'collapseSidebar');
+            toggleBtn.setAttribute('aria-expanded', String(!collapsed));
+        }
+    }
+
     function toggleSidebar() {
         state.sidebarCollapsed = !state.sidebarCollapsed;
         const sidebar = $('sidebar');
-        const toggleBtn = $('sidebarToggleBtn');
         if (sidebar) sidebar.classList.toggle('is-collapsed', state.sidebarCollapsed);
-        if (toggleBtn) {
-            toggleBtn.title = t(state.sidebarCollapsed ? 'expandSidebar' : 'collapseSidebar');
-        }
+        syncSidebarToggleUI();
     }
 
     // --- PARSE ITEMS & QUEUE MANAGEMENT ---
@@ -326,6 +356,10 @@
             ? raw.formats.map((f) => ({
                 id: String(f.id ?? f.format_id ?? f.value ?? 'best'),
                 label: String(f.label ?? f.name ?? f.id ?? 'Best'),
+                labelZh: f.label_zh ? String(f.label_zh) : (f.labelZh ? String(f.labelZh) : ''),
+                labelEn: f.label_en ? String(f.label_en) : (f.labelEn ? String(f.labelEn) : ''),
+                ext: f.ext ? String(f.ext).toUpperCase() : '',
+                sizeBytes: Number(f.size_bytes || f.filesize || 0),
             }))
             : defaultFormatsForType(sourceType);
         const selectedFormat = String(raw.default_format || (formats[0] && formats[0].id) || 'best');
@@ -338,6 +372,9 @@
             title: raw.title || url || 'Untitled Media',
             uploader: raw.uploader || '',
             duration: raw.duration || 0,
+            filesize: Number(raw.filesize || raw.estimated_bytes || 0),
+            finalBytes: Number(raw.total_bytes || raw.downloaded_bytes || 0),
+            fileExt: String(raw.file_ext || raw.format_ext || '').toUpperCase(),
             sourceType,
             thumbnail: raw.thumbnail || '',
             formats,
@@ -365,17 +402,99 @@
     }
 
     function defaultFormatsForType(sourceType) {
-        if (sourceType === 'audio') return [{ id: 'audio', label: 'Audio MP3' }];
-        if (sourceType === 'image') return [{ id: 'image', label: 'Image' }];
-        if (sourceType === 'live') return [{ id: 'live', label: 'Live' }];
-        if (sourceType === 'subtitle') return [{ id: 'subtitle', label: 'Subtitle' }];
-        if (sourceType === 'file') return [{ id: 'file', label: 'File' }];
+        if (sourceType === 'audio') {
+            return [
+                { id: 'audio:mp3', label: 'Audio MP3', labelZh: 'MP3 音频', labelEn: 'Audio MP3' },
+                { id: 'cover:image', label: 'Cover Image', labelZh: '封面图片', labelEn: 'Cover Image' },
+            ];
+        }
+        if (sourceType === 'image') return [{ id: 'image:original', label: 'Original Image', labelZh: '原图', labelEn: 'Original Image' }];
+        if (sourceType === 'live') {
+            return [
+                { id: 'best', label: 'Live Stream (MP4)', labelZh: '直播流 (MP4)', labelEn: 'Live Stream (MP4)' },
+                { id: 'audio:mp3', label: 'Live Audio (MP3)', labelZh: '直播音频 (MP3)', labelEn: 'Live Audio (MP3)' },
+                { id: 'cover:image', label: 'Cover Image', labelZh: '封面图片', labelEn: 'Cover Image' },
+            ];
+        }
+        if (sourceType === 'subtitle') return [{ id: 'subtitle:srt', label: 'SRT Subtitle', labelZh: 'SRT 字幕', labelEn: 'SRT Subtitle' }];
+        if (sourceType === 'file') return [{ id: 'file:original', label: 'Original File', labelZh: '原文件', labelEn: 'Original File' }];
         return [
-            { id: 'best', label: 'Best Quality' },
-            { id: '1080p', label: '1080P MP4' },
-            { id: '720p', label: '720P MP4' },
-            { id: 'audio', label: 'Audio MP3' },
+            { id: 'best', label: 'Best Quality (MP4)', labelZh: '最高画质 (MP4)', labelEn: 'Best Quality (MP4)' },
+            { id: 'height:1080', label: '1080P MP4' },
+            { id: 'height:720', label: '720P MP4' },
+            { id: 'audio:mp3', label: 'Audio MP3', labelZh: 'MP3 音频', labelEn: 'Audio MP3' },
+            { id: 'cover:image', label: 'Cover Image', labelZh: '封面图片', labelEn: 'Cover Image' },
         ];
+    }
+
+    function localizeFormatLabel(fmt, item) {
+        if (!fmt) return '';
+        const isZh = state.settings.lang === 'zh';
+        const id = String(fmt.id || '');
+        const sourceType = (item && item.sourceType) || 'video';
+        if (id.startsWith('height:') && String(fmt.label || '') === id) {
+            const parts = id.split(':');
+            const h = Number(parts[1] || 0);
+            const ext = (parts[2] || 'mp4').toUpperCase();
+            const resLabel = h >= 4320 ? '8K' : (h >= 2160 ? '4K' : (h >= 1440 ? '2K' : `${h}P`));
+            return ext === 'WEBM' ? `${resLabel}-WEBM` : `${resLabel} ${ext}`;
+        }
+
+        if (isZh) {
+            if (fmt.labelZh) return fmt.labelZh;
+            if (id === 'best' || id === 'best_mp4') {
+                return sourceType === 'live' ? '直播流 (MP4)' : '最高画质 (MP4)';
+            }
+            if (id === 'audio:mp3' || id === 'audio') {
+                return sourceType === 'live' ? '直播音频 (MP3)' : 'MP3 音频';
+            }
+            if (id === 'audio:m4a') return 'M4A 音频';
+            if (id === 'audio:best') return '原音质音频';
+            if (id === 'cover:image' || id === 'cover') return '封面图片';
+            if (id === 'image:original' || id === 'image') return '原图';
+            if (id === 'file:original' || id === 'file') return '原文件';
+            if (id === 'live') return '直播流';
+            if (id === 'subtitle' || id === 'subtitle:srt') return 'SRT 字幕';
+            if (id === 'subtitle:vtt') return 'VTT 字幕';
+            if (id === 'subtitle:txt') return 'TXT 文稿';
+            if (id.startsWith('subtitle:track:')) {
+                const trackLang = id.split(':')[2] || '';
+                const tr = (item && item.subtitleTracks || []).find((t) => t.lang === trackLang);
+                if (tr && (tr.label_zh || tr.label)) {
+                    return `字幕 · ${tr.label_zh || tr.label}`;
+                }
+            }
+            const raw = String(fmt.label || '');
+            if (raw.startsWith('Subtitle · ')) {
+                return raw.replace(/^Subtitle · /, '字幕 · ').replace(/\s*·\s*Auto-Translate$/, ' · 自动翻译');
+            }
+            return raw;
+        }
+
+        if (fmt.labelEn) return fmt.labelEn;
+        if (id === 'best' || id === 'best_mp4') {
+            return sourceType === 'live' ? 'Live Stream (MP4)' : 'Best Quality (MP4)';
+        }
+        if (id === 'audio:mp3' || id === 'audio') {
+            return sourceType === 'live' ? 'Live Audio (MP3)' : 'Audio MP3';
+        }
+        if (id === 'audio:m4a') return 'Audio M4A';
+        if (id === 'audio:best') return 'Original Audio';
+        if (id === 'cover:image' || id === 'cover') return 'Cover Image';
+        if (id === 'image:original' || id === 'image') return 'Original Image';
+        if (id === 'file:original' || id === 'file') return 'Original File';
+        if (id === 'live') return 'Live Stream';
+        if (id === 'subtitle:srt' || id === 'subtitle') return 'SRT Subtitle';
+        if (id === 'subtitle:vtt') return 'VTT Subtitle';
+        if (id === 'subtitle:txt') return 'TXT Transcript';
+        if (id.startsWith('subtitle:track:')) {
+            const trackLang = id.split(':')[2] || '';
+            const tr = (item && item.subtitleTracks || []).find((t) => t.lang === trackLang);
+            if (tr && (tr.label_en || tr.label)) {
+                return `Subtitle · ${tr.label_en || tr.label}`;
+            }
+        }
+        return String(fmt.label || '');
     }
 
     function parseUrlLines(rawText) {
@@ -449,16 +568,62 @@
     }
 
     function applyBatchFormatChoice(item, batchFormat) {
-        if (!batchFormat || batchFormat === 'keep') return item.selectedFormat;
-        const match = item.formats.find((f) => f.id.toLowerCase() === batchFormat.toLowerCase());
-        if (match) return match.id;
-        return batchFormat;
+        if (!item || !batchFormat || batchFormat === 'keep') return item ? item.selectedFormat : 'best';
+        const fmts = Array.isArray(item.formats) ? item.formats : [];
+        const lowBatch = String(batchFormat).toLowerCase();
+
+        // Direct ID match
+        const exact = fmts.find((f) => f.id.toLowerCase() === lowBatch);
+        if (exact) return exact.id;
+
+        // Audio MP3 alias or exact
+        if (lowBatch === 'audio' || lowBatch === 'audio:mp3') {
+            const audioMatch = fmts.find((f) => f.id === 'audio:mp3' || f.id === 'audio');
+            if (audioMatch) return audioMatch.id;
+        }
+
+        // Cover image / original image alias
+        if (lowBatch === 'cover' || lowBatch === 'cover:image' || lowBatch === 'image' || lowBatch === 'image:original') {
+            if (item.sourceType === 'image') {
+                const imgMatch = fmts.find((f) => f.id === 'image:original' || f.id === 'image');
+                if (imgMatch) return imgMatch.id;
+            }
+            const coverMatch = fmts.find((f) => f.id === 'cover:image' || f.id === 'cover' || f.id === 'image:original' || f.id === 'image');
+            if (coverMatch) return coverMatch.id;
+            if (item.thumbnail) {
+                fmts.push({ id: 'cover:image', label: 'Cover Image', labelZh: '封面图片', labelEn: 'Cover Image', ext: 'JPG', sizeBytes: 0 });
+                return 'cover:image';
+            }
+        }
+
+        // Video resolution caps (e.g. height:1080 / 1080p / height:720 / 720p)
+        const resMatch = lowBatch.match(/^(?:height:)?(\d{3,4})p?(?::.*)?$/);
+        if (resMatch) {
+            const targetH = Number(resMatch[1]);
+            const heightFmts = fmts
+                .map((f) => {
+                    const m = String(f.id || '').match(/^height:(\d+)/i);
+                    return m ? { id: f.id, h: Number(m[1]) } : null;
+                })
+                .filter(Boolean)
+                .sort((a, b) => b.h - a.h);
+            const capped = heightFmts.find((hObj) => hObj.h <= targetH) || heightFmts[0];
+            if (capped) return capped.id;
+            const bestFallback = fmts.find((f) => f.id === 'best' || f.id === 'best_mp4');
+            if (bestFallback) return bestFallback.id;
+        }
+
+        return item.selectedFormat;
     }
 
     function buildDownloadPayload(item, formatOverride) {
         const formatId = formatOverride || item.selectedFormat || 'best';
+        const trackMatchLang = formatId.startsWith('subtitle:track:') ? formatId.split(':')[2] : '';
         const subMatch = (item.subtitleTracks || []).find(
-            (tr) => tr.id === formatId || `subtitle:${tr.id}` === formatId || tr.url === formatId
+            (tr) => tr.id === formatId
+                || `subtitle:${tr.id}` === formatId
+                || (trackMatchLang && tr.lang === trackMatchLang)
+                || tr.url === formatId
         );
         const payload = {
             url: item.originalUrl || item.url,
@@ -466,6 +631,9 @@
             format_id: formatId,
             source_type: item.sourceType,
             thumbnail: item.thumbnail || '',
+            duration: Number(item.duration || 0),
+            uploader: item.uploader || '',
+            filesize: Number(resolveItemFormatSize(item) || item.filesize || 0),
         };
         if (subMatch) {
             payload.subtitle_url = subMatch.url;
@@ -564,7 +732,22 @@
     }
 
     function applyTaskSnapshot(item, task) {
-        if (!task) return;
+        if (!task) return false;
+        const prevSig = [
+            item.status,
+            item.percent,
+            item.speed,
+            item.eta,
+            item.duration,
+            item.uploader,
+            item.filesize,
+            item.fileExt,
+            item.finalBytes,
+            item.bytesText,
+            item.outputPath,
+            item.error,
+        ].join('|');
+
         if (task.status) {
             const st = String(task.status).toLowerCase();
             if (['pending', 'queued', 'downloading', 'merging', 'completed', 'cancelled', 'error'].includes(st)) {
@@ -578,15 +761,129 @@
             }
         }
         if (typeof task.percent === 'number') item.percent = Math.max(0, Math.min(100, task.percent));
-        if (task.speed) item.speed = String(task.speed);
-        if (task.eta) item.eta = String(task.eta);
+        if (task.speed !== undefined) item.speed = String(task.speed || '');
+        if (task.eta !== undefined) item.eta = String(task.eta || '');
+        if (task.duration) item.duration = task.duration;
+        if (task.uploader && !item.uploader) item.uploader = String(task.uploader);
+        if (task.estimated_bytes && !item.filesize) item.filesize = Number(task.estimated_bytes);
+        if (task.file_ext) item.fileExt = String(task.file_ext).toUpperCase();
         if (task.downloaded_bytes || task.total_bytes || task.bytes) {
-            const dl = formatBytes(task.downloaded_bytes || task.bytes);
-            const tot = formatBytes(task.total_bytes);
+            const dlNum = Number(task.downloaded_bytes || task.bytes || 0);
+            const totNum = Number(task.total_bytes || 0);
+            if (item.status === 'completed' && (totNum || dlNum)) {
+                item.finalBytes = totNum || dlNum;
+            }
+            const dl = formatBytes(dlNum);
+            const tot = formatBytes(totNum);
             item.bytesText = tot ? `${dl} / ${tot}` : dl;
         }
         if (task.output_path || task.file_path) item.outputPath = String(task.output_path || task.file_path);
-        if (task.error) item.error = String(task.error);
+        if (task.error !== undefined) item.error = String(task.error || '');
+        if (item.status === 'completed') {
+            recordCompletedHistory(item);
+        }
+
+        const nextSig = [
+            item.status,
+            item.percent,
+            item.speed,
+            item.eta,
+            item.duration,
+            item.uploader,
+            item.filesize,
+            item.fileExt,
+            item.finalBytes,
+            item.bytesText,
+            item.outputPath,
+            item.error,
+        ].join('|');
+        return nextSig !== prevSig;
+    }
+
+    function normalizeMediaUrlKey(rawUrl) {
+        const str = String(rawUrl || '').trim();
+        if (!str) return '';
+        try {
+            const u = new URL(str);
+            const host = u.hostname.toLowerCase().replace(/^www\./, '');
+            const stripParams = ['spm_id_from', 'vd_source', 'from_spmid', 'seid', 'buvid', 'si', 'feature', 't'];
+            const params = new URLSearchParams(u.search);
+            stripParams.forEach((k) => params.delete(k));
+            Array.from(params.keys()).forEach((k) => {
+                if (k.toLowerCase().startsWith('utm_')) params.delete(k);
+            });
+            const qs = params.toString();
+            const path = u.pathname.replace(/\/+$/, '') || '/';
+            return `${host}${path}${qs ? `?${qs}` : ''}`;
+        } catch (_) {
+            return str.toLowerCase();
+        }
+    }
+
+    function recordCompletedHistory(item) {
+        if (!item) return;
+        const entry = {
+            status: 'completed',
+            finalBytes: Number(item.finalBytes || 0),
+            outputPath: item.outputPath || '',
+            percent: 100,
+            speed: '',
+            eta: '',
+            bytesText: item.bytesText || '',
+            error: '',
+        };
+        [item.url, item.originalUrl].forEach((u) => {
+            const key = normalizeMediaUrlKey(u);
+            if (key) state.completedHistoryByUrl.set(key, entry);
+        });
+    }
+
+    function findMatchingQueueItem(channelItem) {
+        if (!channelItem) return null;
+        const key = normalizeMediaUrlKey(channelItem.url) || normalizeMediaUrlKey(channelItem.originalUrl);
+        const matches = state.queue.filter((q) => {
+            if (q.channelItemId && q.channelItemId === channelItem.id) return true;
+            if (!key) return false;
+            return normalizeMediaUrlKey(q.url) === key || normalizeMediaUrlKey(q.originalUrl) === key;
+        });
+        if (!matches.length) return null;
+        const active = matches.find((q) => ['downloading', 'merging', 'queued'].includes(q.status));
+        if (active) return active;
+        const done = matches.find((q) => q.status === 'completed');
+        return done || matches[0];
+    }
+
+    function resolveChannelDisplayItem(channelItem) {
+        const qMatch = findMatchingQueueItem(channelItem);
+        if (qMatch) {
+            return {
+                ...channelItem,
+                status: qMatch.status || 'pending',
+                finalBytes: qMatch.finalBytes > 0 ? qMatch.finalBytes : channelItem.finalBytes,
+                percent: qMatch.percent || 0,
+                speed: qMatch.speed || '',
+                eta: qMatch.eta || '',
+                bytesText: qMatch.bytesText || '',
+                error: qMatch.error || '',
+                outputPath: qMatch.outputPath || '',
+                matchedQueueItem: qMatch,
+            };
+        }
+        const key = normalizeMediaUrlKey(channelItem.url) || normalizeMediaUrlKey(channelItem.originalUrl);
+        const hist = key ? state.completedHistoryByUrl.get(key) : null;
+        if (hist) {
+            return {
+                ...channelItem,
+                ...hist,
+                finalBytes: hist.finalBytes > 0 ? hist.finalBytes : channelItem.finalBytes,
+                matchedQueueItem: null,
+            };
+        }
+        return {
+            ...channelItem,
+            status: 'pending',
+            matchedQueueItem: null,
+        };
     }
 
     function ensurePolling() {
@@ -610,12 +907,14 @@
             tasks.forEach((task) => {
                 const tid = String(task.task_id || task.id || '');
                 const match = state.queue.find((q) => (tid && q.taskId === tid) || (task.item_id && q.id === task.item_id));
-                if (match) {
-                    applyTaskSnapshot(match, task);
+                if (match && applyTaskSnapshot(match, task)) {
                     changed = true;
                 }
             });
-            if (changed) renderQueue();
+            if (changed) {
+                renderQueue();
+                if (state.channelItems.length) renderChannelTable();
+            }
             stopPollingIfIdle();
         } catch (_) {
             stopPollingIfIdle();
@@ -683,65 +982,236 @@
             return;
         }
 
-        tbody.innerHTML = state.queue.map((item, idx) => renderQueueRowHtml(item, idx)).join('');
+        const specs = state.queue.map((item, idx) => buildTableRowSpec(item, idx, 'queue'));
+        reconcileTableRows(tbody, specs);
     }
 
-    function renderQueueRowHtml(item, idx) {
-        const thumbSrc = item.thumbnail ? `/api/proxy-image?url=${encodeURIComponent(item.thumbnail)}` : '';
-        const thumbHtml = thumbSrc
-            ? `<img class="item-thumb" src="${escapeHtml(thumbSrc)}" alt="" loading="lazy" onerror="this.style.display='none'">`
-            : `<div class="item-thumb-placeholder" aria-hidden="true">
+    function buildThumbPlaceholderHtml() {
+        return `<div class="item-thumb-placeholder" aria-hidden="true">
                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
                </div>`;
+    }
 
-        const formatOpts = item.formats.map((f) => {
-            const sel = f.id === item.selectedFormat ? ' selected' : '';
-            return `<option value="${escapeHtml(f.id)}"${sel}>${escapeHtml(f.label)}</option>`;
+    function buildTableRowSpec(rawItem, idx, tableMode) {
+        const displayItem = tableMode === 'channel' ? resolveChannelDisplayItem(rawItem) : rawItem;
+        const thumbSrc = displayItem.thumbnail ? `/api/proxy-image?url=${encodeURIComponent(displayItem.thumbnail)}` : '';
+        const formatOpts = displayItem.formats.map((f) => {
+            const sel = f.id === displayItem.selectedFormat ? ' selected' : '';
+            const optLabel = localizeFormatLabel(f, displayItem);
+            return `<option value="${escapeHtml(f.id)}"${sel}>${escapeHtml(optLabel)}</option>`;
         }).join('');
+        const isActive = ['queued', 'downloading', 'merging'].includes(displayItem.status);
+        const badgeHtml = buildTitleBadgeHtml(displayItem.sourceType);
+        const sublineHtml = buildRowSublineHtml(displayItem);
 
-        const isActive = ['queued', 'downloading', 'merging'].includes(item.status);
-        const sublineHtml = buildRowSublineHtml(item);
-        const actionHtml = buildRowActionsHtml(item, isActive);
+        let actionHtml = '';
+        if (tableMode === 'channel') {
+            if (isActive) {
+                actionHtml = `<span class="act-btn" title="${escapeHtml(t('statusDownloading'))}"><span class="act-spinner"></span></span>`;
+            } else if (displayItem.status === 'completed') {
+                actionHtml = `
+                    <button type="button" class="act-btn" data-ch-open="${escapeHtml(rawItem.id)}" title="${escapeHtml(t('actOpenFolder'))}">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
+                    </button>
+                    <button type="button" class="act-btn act-btn-primary" data-ch-dl="${escapeHtml(rawItem.id)}" title="${escapeHtml(t('actDownload'))}">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                    </button>
+                `;
+            } else {
+                const titleKey = displayItem.status === 'error' ? 'actRetry' : 'actDownload';
+                actionHtml = `
+                    <button type="button" class="act-btn act-btn-primary" data-ch-dl="${escapeHtml(rawItem.id)}" title="${escapeHtml(t(titleKey))}">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                    </button>
+                `;
+            }
+        } else {
+            actionHtml = buildRowActionsHtml(rawItem, isActive);
+        }
 
-        return `
-            <tr data-row-id="${escapeHtml(item.id)}">
-                <td>
-                    <div class="row-index-cell">
-                        <label class="checkbox-wrap">
-                            <input type="checkbox" class="row-checkbox" data-id="${escapeHtml(item.id)}"${item.selected ? ' checked' : ''}>
-                        </label>
-                        <span class="row-num">${idx + 1}</span>
-                    </div>
-                </td>
-                <td>
-                    <div class="title-cell-wrap">
-                        ${thumbHtml}
-                        <div class="item-meta">
-                            <div class="item-title-line">
-                                <span class="item-title" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</span>
-                                <span class="source-badge">${escapeHtml(item.sourceType)}</span>
-                            </div>
-                            <div class="item-subline">${sublineHtml}</div>
+        return {
+            id: String(rawItem.id),
+            indexNum: String(idx + 1),
+            selected: Boolean(rawItem.selected),
+            checkboxClass: tableMode === 'channel' ? 'ch-checkbox' : 'row-checkbox',
+            thumbSrc,
+            title: String(displayItem.title || ''),
+            badgeHtml,
+            sublineHtml,
+            selectClass: tableMode === 'channel' ? 'type-select ch-format-select' : 'type-select',
+            selectAttrName: tableMode === 'channel' ? 'data-id' : 'data-format-id',
+            formatOpts,
+            selectedFormat: String(displayItem.selectedFormat || ''),
+            isActive,
+            actionHtml,
+        };
+    }
+
+    function createTableRowElement(spec) {
+        const tr = document.createElement('tr');
+        tr.dataset.rowId = spec.id;
+
+        const thumbHtml = spec.thumbSrc
+            ? `<img class="item-thumb" src="${escapeHtml(spec.thumbSrc)}" alt="" onerror="this.style.display='none'">`
+            : buildThumbPlaceholderHtml();
+
+        tr.innerHTML = `
+            <td>
+                <div class="row-index-cell">
+                    <label class="checkbox-wrap">
+                        <input type="checkbox" class="${spec.checkboxClass}" data-id="${escapeHtml(spec.id)}"${spec.selected ? ' checked' : ''}>
+                    </label>
+                    <span class="row-num">${spec.indexNum}</span>
+                </div>
+            </td>
+            <td>
+                <div class="title-cell-wrap">
+                    ${thumbHtml}
+                    <div class="item-meta">
+                        <div class="item-title-line">
+                            <span class="item-title" title="${escapeHtml(spec.title)}">${escapeHtml(spec.title)}</span>
+                            ${spec.badgeHtml}
                         </div>
+                        <div class="item-subline">${spec.sublineHtml}</div>
                     </div>
-                </td>
-                <td>
-                    <select class="type-select" data-format-id="${escapeHtml(item.id)}"${isActive ? ' disabled' : ''}>
-                        ${formatOpts}
-                    </select>
-                </td>
-                <td class="col-action">
-                    <div class="action-cell-group">${actionHtml}</div>
-                </td>
-            </tr>
+                </div>
+            </td>
+            <td>
+                <select class="${spec.selectClass}" ${spec.selectAttrName}="${escapeHtml(spec.id)}"${spec.isActive ? ' disabled' : ''}>
+                    ${spec.formatOpts}
+                </select>
+            </td>
+            <td class="col-action">
+                <div class="action-cell-group">${spec.actionHtml}</div>
+            </td>
         `;
+
+        tr._thumbSrc = spec.thumbSrc;
+        tr._title = spec.title;
+        tr._badgeHtml = spec.badgeHtml;
+        tr._sublineHtml = spec.sublineHtml;
+        tr._formatOpts = spec.formatOpts;
+        tr._actionHtml = spec.actionHtml;
+        return tr;
+    }
+
+    function patchTableRowElement(tr, spec) {
+        const cb = tr.querySelector(`.${spec.checkboxClass}`);
+        if (cb && cb.checked !== spec.selected) cb.checked = spec.selected;
+
+        const numEl = tr.querySelector('.row-num');
+        if (numEl && numEl.textContent !== spec.indexNum) numEl.textContent = spec.indexNum;
+
+        if (tr._thumbSrc !== spec.thumbSrc) {
+            const titleWrap = tr.querySelector('.title-cell-wrap');
+            if (titleWrap) {
+                const oldThumb = titleWrap.querySelector('.item-thumb, .item-thumb-placeholder');
+                const holder = document.createElement('div');
+                holder.innerHTML = spec.thumbSrc
+                    ? `<img class="item-thumb" src="${escapeHtml(spec.thumbSrc)}" alt="" onerror="this.style.display='none'">`
+                    : buildThumbPlaceholderHtml();
+                const newThumb = holder.firstElementChild;
+                if (oldThumb && newThumb) titleWrap.replaceChild(newThumb, oldThumb);
+            }
+            tr._thumbSrc = spec.thumbSrc;
+        }
+
+        if (tr._title !== spec.title) {
+            const titleEl = tr.querySelector('.item-title');
+            if (titleEl) {
+                titleEl.textContent = spec.title;
+                titleEl.title = spec.title;
+            }
+            tr._title = spec.title;
+        }
+
+        if (tr._badgeHtml !== spec.badgeHtml) {
+            const titleLine = tr.querySelector('.item-title-line');
+            if (titleLine) {
+                const oldBadge = titleLine.querySelector('.source-badge');
+                if (oldBadge) oldBadge.remove();
+                if (spec.badgeHtml) titleLine.insertAdjacentHTML('beforeend', spec.badgeHtml);
+            }
+            tr._badgeHtml = spec.badgeHtml;
+        }
+
+        if (tr._sublineHtml !== spec.sublineHtml) {
+            const subEl = tr.querySelector('.item-subline');
+            if (subEl) subEl.innerHTML = spec.sublineHtml;
+            tr._sublineHtml = spec.sublineHtml;
+        }
+
+        const selEl = tr.querySelector('.type-select');
+        if (selEl) {
+            if (selEl.disabled !== spec.isActive) selEl.disabled = spec.isActive;
+            if (tr._formatOpts !== spec.formatOpts) {
+                selEl.innerHTML = spec.formatOpts;
+                tr._formatOpts = spec.formatOpts;
+            }
+            if (document.activeElement !== selEl && selEl.value !== spec.selectedFormat) {
+                selEl.value = spec.selectedFormat;
+            }
+        }
+
+        if (tr._actionHtml !== spec.actionHtml) {
+            const actEl = tr.querySelector('.action-cell-group');
+            if (actEl) actEl.innerHTML = spec.actionHtml;
+            tr._actionHtml = spec.actionHtml;
+        }
+    }
+
+    function reconcileTableRows(tbody, specs) {
+        const existingById = new Map();
+        Array.from(tbody.children).forEach((el) => {
+            if (el.dataset && el.dataset.rowId) existingById.set(el.dataset.rowId, el);
+        });
+        const keepIds = new Set(specs.map((s) => s.id));
+        existingById.forEach((el, id) => {
+            if (!keepIds.has(id)) el.remove();
+        });
+
+        specs.forEach((spec, idx) => {
+            let row = existingById.get(spec.id);
+            if (!row) {
+                row = createTableRowElement(spec);
+            } else {
+                patchTableRowElement(row, spec);
+            }
+            const currentAtIdx = tbody.children[idx];
+            if (currentAtIdx !== row) {
+                tbody.insertBefore(row, currentAtIdx || null);
+            }
+        });
+    }
+
+    function buildTitleBadgeHtml(sourceType) {
+        return sourceType === 'live' ? '<span class="source-badge">LIVE</span>' : '';
+    }
+
+    function resolveItemFormatSize(item) {
+        if (item.status === 'completed' && item.finalBytes > 0) return item.finalBytes;
+        const sel = String(item.selectedFormat || '');
+        if (sel.startsWith('cover:') || sel === 'cover' || sel.startsWith('subtitle:')) return 0;
+        const fmtObj = (item.formats || []).find((f) => f.id === sel);
+        if (fmtObj && fmtObj.sizeBytes > 0) return fmtObj.sizeBytes;
+        return Number(item.filesize || 0);
     }
 
     function buildRowSublineHtml(item) {
-        const host = escapeHtml(extractHost(item.url));
         const dur = formatDuration(item.duration);
-        const metaParts = [item.uploader, dur, host].filter(Boolean).map(escapeHtml);
-        const metaSpan = metaParts.length ? `<span class="item-url-host">${metaParts.join(' · ')}</span>` : '';
+        const rawBytes = resolveItemFormatSize(item);
+        const sizeLabel = rawBytes > 0
+            ? (item.status === 'completed' ? formatBytes(rawBytes) : `~${formatBytes(rawBytes)}`)
+            : '';
+        const host = extractHost(item.url);
+        const originParts = [host, item.uploader].filter(Boolean);
+        const originLabel = originParts.join(' · ');
+
+        const detailParts = [dur, sizeLabel, originLabel].filter(Boolean).map(escapeHtml);
+        const detailHtml = detailParts.length
+            ? `<span class="item-url-host">${detailParts.join(' · ')}</span>`
+            : '';
+        const sepHtml = detailHtml ? '<span class="subline-sep" aria-hidden="true">·</span>' : '';
 
         if (item.status === 'downloading' || item.status === 'merging') {
             const pct = Math.round(item.percent || 0);
@@ -757,18 +1227,18 @@
             `;
         }
         if (item.status === 'queued') {
-            return `${metaSpan}<span class="status-text">${escapeHtml(t('statusQueued'))}</span>`;
+            return `${detailHtml}${sepHtml}<span class="status-text">${escapeHtml(t('statusQueued'))}</span>`;
         }
         if (item.status === 'completed') {
-            return `${metaSpan}<span class="status-text is-done">${escapeHtml(t('statusCompleted'))}</span>`;
+            return `${detailHtml}${sepHtml}<span class="status-text is-done">${escapeHtml(t('statusCompleted'))}</span>`;
         }
         if (item.status === 'error') {
             return `<span class="status-text is-error" title="${escapeHtml(item.error)}">${escapeHtml(t('statusError'))}: ${escapeHtml(item.error || t('errUnknown'))}</span>`;
         }
         if (item.status === 'cancelled') {
-            return `${metaSpan}<span class="status-text">${escapeHtml(t('statusCancelled'))}</span>`;
+            return `${detailHtml}${sepHtml}<span class="status-text">${escapeHtml(t('statusCancelled'))}</span>`;
         }
-        return `${metaSpan}<span class="status-text">${escapeHtml(t('statusPending'))}</span>`;
+        return `${detailHtml}${sepHtml}<span class="status-text">${escapeHtml(t('statusPending'))}</span>`;
     }
 
     function buildRowActionsHtml(item, isActive) {
@@ -844,19 +1314,75 @@
         }
 
         setButtonBusy($('chExtractBtn'), $('chSpinner'), $('chExtractBtnText'), true, 'channelExtractingBtn', 'channelExtractBtn');
+        const token = ++state.channelExtractToken;
         try {
             const data = await apiJson('/api/desktop/parse', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ urls: [url], mode: 'channel' }),
             });
+            if (token !== state.channelExtractToken) return;
             const rawItems = Array.isArray(data.items) ? data.items : (Array.isArray(data) ? data : []);
             state.channelItems = rawItems.map((it, idx) => normalizeParsedItem(it, idx));
             renderChannelTable();
+            enrichRemainingChannelItems(token);
         } catch (err) {
             showInlineAlert(errEl, t('errParseFail') + err.message, 'error');
         } finally {
             setButtonBusy($('chExtractBtn'), $('chSpinner'), $('chExtractBtnText'), false, 'channelExtractingBtn', 'channelExtractBtn');
+        }
+    }
+
+    async function enrichRemainingChannelItems(token) {
+        const pendingEnrich = state.channelItems.filter((it) => {
+            const hasFmtSize = Array.isArray(it.formats) && it.formats.some((f) => f.sizeBytes > 0);
+            return !it.filesize && !hasFmtSize && it.url;
+        });
+        if (!pendingEnrich.length) return;
+
+        for (let i = 0; i < pendingEnrich.length; i += 6) {
+            if (token !== state.channelExtractToken) return;
+            const chunk = pendingEnrich.slice(i, i + 6);
+            try {
+                const data = await apiJson('/api/desktop/parse', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ urls: chunk.map((c) => c.url), mode: 'download' }),
+                });
+                if (token !== state.channelExtractToken) return;
+                const rawList = Array.isArray(data.items) ? data.items : [];
+                let updated = false;
+                rawList.forEach((raw) => {
+                    const normalized = normalizeParsedItem(raw, 0);
+                    const nKey = normalizeMediaUrlKey(normalized.url) || normalizeMediaUrlKey(normalized.originalUrl);
+                    const target = state.channelItems.find((c) => {
+                        const cKey = normalizeMediaUrlKey(c.url) || normalizeMediaUrlKey(c.originalUrl);
+                        return nKey && cKey === nKey;
+                    });
+                    if (!target) return;
+                    if (normalized.title) target.title = normalized.title;
+                    if (normalized.duration > 0) target.duration = normalized.duration;
+                    if (normalized.uploader) target.uploader = normalized.uploader;
+                    if (normalized.filesize > 0) target.filesize = normalized.filesize;
+                    if (normalized.thumbnail) target.thumbnail = normalized.thumbnail;
+                    if (normalized.formats && normalized.formats.length) {
+                        const prevFmt = target.selectedFormat;
+                        target.formats = normalized.formats;
+                        if (prevFmt && normalized.formats.some((f) => f.id === prevFmt)) {
+                            target.selectedFormat = prevFmt;
+                        } else {
+                            target.selectedFormat = normalized.selectedFormat;
+                        }
+                    }
+                    if (normalized.subtitleTracks && normalized.subtitleTracks.length) {
+                        target.subtitleTracks = normalized.subtitleTracks;
+                    }
+                    updated = true;
+                });
+                if (updated) renderChannelTable();
+            } catch (_) {
+                // Best-effort enrichment for tail items; ignore transient failures
+            }
         }
     }
 
@@ -880,56 +1406,21 @@
             selectAll.indeterminate = selectedCount > 0 && selectedCount < total;
         }
 
-        tbody.innerHTML = state.channelItems.map((item, idx) => {
-            const thumbSrc = item.thumbnail ? `/api/proxy-image?url=${encodeURIComponent(item.thumbnail)}` : '';
-            const thumbHtml = thumbSrc
-                ? `<img class="item-thumb" src="${escapeHtml(thumbSrc)}" alt="" loading="lazy" onerror="this.style.display='none'">`
-                : `<div class="item-thumb-placeholder" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg></div>`;
-            const formatOpts = item.formats.map((f) => `<option value="${escapeHtml(f.id)}"${f.id === item.selectedFormat ? ' selected' : ''}>${escapeHtml(f.label)}</option>`).join('');
-
-            return `
-                <tr>
-                    <td>
-                        <div class="row-index-cell">
-                            <label class="checkbox-wrap">
-                                <input type="checkbox" class="ch-checkbox" data-id="${escapeHtml(item.id)}"${item.selected ? ' checked' : ''}>
-                            </label>
-                            <span class="row-num">${idx + 1}</span>
-                        </div>
-                    </td>
-                    <td>
-                        <div class="title-cell-wrap">
-                            ${thumbHtml}
-                            <div class="item-meta">
-                                <div class="item-title-line">
-                                    <span class="item-title" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</span>
-                                    <span class="source-badge">${escapeHtml(item.sourceType)}</span>
-                                </div>
-                                <div class="item-subline"><span class="item-url-host">${escapeHtml(extractHost(item.url))}</span></div>
-                            </div>
-                        </div>
-                    </td>
-                    <td>
-                        <select class="type-select ch-format-select" data-id="${escapeHtml(item.id)}">${formatOpts}</select>
-                    </td>
-                    <td class="col-action">
-                        <div class="action-cell-group">
-                            <button type="button" class="act-btn act-btn-primary" data-ch-dl="${escapeHtml(item.id)}" title="${escapeHtml(t('actDownload'))}">
-                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-                            </button>
-                        </div>
-                    </td>
-                </tr>
-            `;
-        }).join('');
+        if (total === 0) {
+            tbody.innerHTML = '';
+            return;
+        }
+        const specs = state.channelItems.map((item, idx) => buildTableRowSpec(item, idx, 'channel'));
+        reconcileTableRows(tbody, specs);
     }
 
     async function sendChannelItemsToQueue(downloadNow) {
         const picked = state.channelItems.filter((c) => c.selected);
         if (!picked.length) return;
-        const cloned = picked.map((c) => ({ ...c, id: `ch_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`, selected: true }));
+        const cloned = picked.map((c) => ({ ...c, channelItemId: c.id, id: `ch_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`, selected: true }));
         state.queue.unshift(...cloned);
         renderQueue();
+        renderChannelTable();
         switchView('download');
         showToast(t('toastAddedToQueue', { count: cloned.length }));
         if (downloadNow) {
@@ -1860,7 +2351,10 @@
                 const sel = e.target.closest('.type-select');
                 if (sel && sel.dataset.formatId) {
                     const item = state.queue.find((q) => q.id === sel.dataset.formatId);
-                    if (item) item.selectedFormat = sel.value;
+                    if (item) {
+                        item.selectedFormat = sel.value;
+                        renderQueue();
+                    }
                 }
             });
 
@@ -1927,6 +2421,18 @@
                 renderChannelTable();
             });
         }
+        if ($('chBatchFormatSelect')) {
+            $('chBatchFormatSelect').addEventListener('change', (e) => {
+                const fmt = e.target.value;
+                if (fmt === 'keep') return;
+                state.channelItems.forEach((c) => {
+                    if (c.selected) {
+                        c.selectedFormat = applyBatchFormatChoice(c, fmt);
+                    }
+                });
+                renderChannelTable();
+            });
+        }
         if ($('chAddQueueBtn')) $('chAddQueueBtn').addEventListener('click', () => sendChannelItemsToQueue(false));
         if ($('chDownloadSelectedBtn')) $('chDownloadSelectedBtn').addEventListener('click', () => sendChannelItemsToQueue(true));
         if ($('chTableBody')) {
@@ -1940,17 +2446,30 @@
                 const sel = e.target.closest('.ch-format-select');
                 if (sel) {
                     const item = state.channelItems.find((c) => c.id === sel.dataset.id);
-                    if (item) item.selectedFormat = sel.value;
+                    if (item) {
+                        item.selectedFormat = sel.value;
+                        renderChannelTable();
+                    }
                 }
             });
             $('chTableBody').addEventListener('click', (e) => {
+                const openBtn = e.target.closest('[data-ch-open]');
+                if (openBtn) {
+                    const item = state.channelItems.find((c) => c.id === openBtn.dataset.chOpen);
+                    if (item) {
+                        const displayItem = resolveChannelDisplayItem(item);
+                        openFolder(displayItem.outputPath || state.settings.save_dir);
+                    }
+                    return;
+                }
                 const btn = e.target.closest('[data-ch-dl]');
                 if (!btn) return;
                 const item = state.channelItems.find((c) => c.id === btn.dataset.chDl);
                 if (!item) return;
-                const cloned = { ...item, id: `ch_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`, selected: true };
+                const cloned = { ...item, channelItemId: item.id, id: `ch_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`, selected: true };
                 state.queue.unshift(cloned);
                 renderQueue();
+                renderChannelTable();
                 switchView('download');
                 startSingleDownload(cloned);
             });
@@ -2215,6 +2734,9 @@
         if ($('mergeOpenFolderBtn')) $('mergeOpenFolderBtn').addEventListener('click', () => openFolder(lastMergedPath || state.settings.save_dir));
         if ($('cookiesUploadBtn')) $('cookiesUploadBtn').addEventListener('click', uploadCookies);
         if ($('cookiesDeleteBtn')) $('cookiesDeleteBtn').addEventListener('click', deleteCookies);
+        if ($('updateActionBtn')) $('updateActionBtn').addEventListener('click', handleUpdateActionClick);
+        if ($('updateModalConfirmBtn')) $('updateModalConfirmBtn').addEventListener('click', applyDesktopUpdate);
+        if ($('settingsCheckUpdateBtn')) $('settingsCheckUpdateBtn').addEventListener('click', checkUpdatesManually);
 
         // Global outside-click & Escape handling
         document.addEventListener('click', (e) => {
@@ -2231,8 +2753,180 @@
                 closeRowMoreMenu();
                 closeModal('settingsModal');
                 closeModal('communityModal');
+                closeModal('updateModal');
             }
         });
+    }
+
+    // --- DESKTOP AUTO-UPDATER ---
+    function getLocalActiveTaskCount() {
+        const localCount = state.queue.filter((q) => ['queued', 'downloading', 'merging', 'processing'].includes(q.status)).length;
+        const backendCount = Number(state.update.active_tasks || 0);
+        return Math.max(localCount, backendCount);
+    }
+
+    function applyUpdateStatusPayload(data) {
+        if (!data || typeof data !== 'object') return;
+        state.update.enabled = data.enabled !== false;
+        state.update.status = String(data.status || 'idle');
+        state.update.ready = Boolean(data.ready);
+        state.update.available = Boolean(data.available);
+        state.update.can_auto_restart = Boolean(data.can_auto_restart);
+        state.update.install_mode = String(data.install_mode || 'none');
+        state.update.release_notes = String(data.release_notes || '');
+        state.update.release_url = String(data.release_url || '');
+        state.update.active_tasks = Number(data.active_tasks || 0);
+
+        const updateRow = $('settingsUpdateRow');
+        if (updateRow) updateRow.classList.toggle('hidden', !state.update.enabled);
+
+        renderUpdateUI();
+        scheduleUpdatePolling();
+    }
+
+    function renderUpdateUI() {
+        const btn = $('updateActionBtn');
+        const lbl = $('updateActionLabel');
+        if (!btn || !lbl) return;
+
+        if (!state.update.enabled || (!state.update.ready && !state.update.available)) {
+            btn.classList.add('hidden');
+            btn.disabled = false;
+            return;
+        }
+
+        btn.classList.remove('hidden');
+        if (state.update.applying) {
+            btn.classList.remove('is-available');
+            btn.disabled = true;
+            lbl.textContent = t('restartingToUpdate');
+            return;
+        }
+
+        btn.disabled = false;
+        if (state.update.ready) {
+            btn.classList.remove('is-available');
+            lbl.textContent = t('restartToUpdate');
+        } else {
+            btn.classList.add('is-available');
+            lbl.textContent = t('updateAvailableBtn');
+        }
+    }
+
+    function scheduleUpdatePolling() {
+        if (state.update.pollTimer) {
+            clearTimeout(state.update.pollTimer);
+            state.update.pollTimer = null;
+        }
+        if (!state.update.enabled || state.update.ready) return;
+        const intervalMs = ['checking', 'downloading'].includes(state.update.status) ? 5000 : 300000;
+        state.update.pollTimer = setTimeout(refreshUpdateStatus, intervalMs);
+    }
+
+    async function refreshUpdateStatus() {
+        try {
+            const data = await apiJson('/api/desktop/update/status');
+            applyUpdateStatusPayload(data);
+        } catch (_) {
+            scheduleUpdatePolling();
+        }
+    }
+
+    function openUpdateModal(isReady) {
+        const titleEl = $('updateModalTitle');
+        const descEl = $('updateModalDesc');
+        const warnEl = $('updateActiveWarn');
+        const notesEl = $('updateNotesBody');
+        const confirmBtn = $('updateModalConfirmBtn');
+
+        if (titleEl) titleEl.textContent = t(isReady ? 'updateModalTitleReady' : 'updateModalTitleAvailable');
+        if (descEl) descEl.textContent = t(isReady ? 'updateReadyDesc' : 'updateAvailableDesc');
+        if (notesEl) notesEl.textContent = state.update.release_notes || t('updateNoNotes');
+
+        const activeCount = getLocalActiveTaskCount();
+        if (warnEl) {
+            if (isReady && activeCount > 0) {
+                warnEl.textContent = t('updateActiveTasksWarn', { count: activeCount });
+                warnEl.classList.remove('hidden');
+            } else {
+                warnEl.classList.add('hidden');
+                warnEl.textContent = '';
+            }
+        }
+        if (confirmBtn) {
+            confirmBtn.textContent = t(isReady ? 'restartToUpdate' : 'updateOpenReleaseBtn');
+        }
+        openModal('updateModal');
+    }
+
+    function handleUpdateActionClick() {
+        if (state.update.applying) return;
+        if (state.update.ready) {
+            if (getLocalActiveTaskCount() > 0) {
+                openUpdateModal(true);
+            } else {
+                applyDesktopUpdate();
+            }
+            return;
+        }
+        if (state.update.available) {
+            openUpdateModal(false);
+        }
+    }
+
+    async function applyDesktopUpdate() {
+        if (state.update.applying) return;
+        state.update.applying = true;
+        renderUpdateUI();
+        closeModal('updateModal');
+
+        try {
+            const data = await apiJson('/api/desktop/update/apply', { method: 'POST' });
+            if (data.restarting) {
+                return;
+            }
+            state.update.applying = false;
+            renderUpdateUI();
+            if (data.action === 'opened_installer') {
+                showToast(t('updateOpenedInstallerToast'));
+            } else if (data.action === 'opened_release') {
+                showToast(t('updateOpenedReleaseToast'));
+            }
+        } catch (err) {
+            state.update.applying = false;
+            renderUpdateUI();
+            showToast(t('errUnknown') + ': ' + err.message);
+        }
+    }
+
+    async function checkUpdatesManually() {
+        const btn = $('settingsCheckUpdateBtn');
+        if (btn) {
+            btn.disabled = true;
+            btn.textContent = t('settingsCheckingUpdateBtn');
+        }
+        try {
+            const data = await apiJson('/api/desktop/update/check?force=true', { method: 'POST' });
+            applyUpdateStatusPayload(data);
+            if (data.ready) {
+                showToast(t('updateReadyToast'));
+            } else if (data.status === 'downloading') {
+                showToast(t('updateBgDownloadingToast'));
+            } else if (data.available) {
+                openUpdateModal(false);
+            } else if (data.error) {
+                showToast(t('updateCheckFailToast') + data.error);
+            } else {
+                showToast(t('updateUpToDateToast'));
+            }
+        } catch (err) {
+            showToast(t('updateCheckFailToast') + err.message);
+        } finally {
+            if (btn) {
+                btn.disabled = false;
+                btn.textContent = t('settingsCheckUpdateBtn');
+            }
+        }
     }
 
     async function loadExistingTasks() {
@@ -2250,6 +2944,11 @@
                     title: task.title || task.filename || task.url,
                     source_type: task.source_type || 'video',
                     thumbnail: task.thumbnail || '',
+                    duration: task.duration || 0,
+                    uploader: task.uploader || '',
+                    filesize: task.estimated_bytes || 0,
+                    total_bytes: task.total_bytes || task.downloaded_bytes || 0,
+                    file_ext: task.file_ext || '',
                     formats: [{ id: task.format_id || 'best', label: task.format_id || 'Best' }],
                     default_format: task.format_id || 'best',
                 }, 0);
@@ -2257,6 +2956,7 @@
                 state.queue.push(item);
             });
             renderQueue();
+            if (state.channelItems.length) renderChannelTable();
             if (state.queue.some((q) => ['queued', 'downloading', 'merging'].includes(q.status))) {
                 ensurePolling();
             }
@@ -2267,6 +2967,6 @@
     document.addEventListener('DOMContentLoaded', async () => {
         bindEvents();
         renderQueue();
-        await Promise.all([loadDesktopSettings(), refreshCookiesStatus(), loadExistingTasks()]);
+        await Promise.all([loadDesktopSettings(), refreshCookiesStatus(), loadExistingTasks(), refreshUpdateStatus()]);
     });
 })();

@@ -1,0 +1,96 @@
+import unittest
+
+import main
+
+
+class TestSubtitleTrackLanguageAndErrors(unittest.TestCase):
+    def test_english_video_puts_english_first_and_marks_translated_chinese(self):
+        info = {
+            "title": "Why Type Systems Matter",
+            "language": "en",
+            "subtitles": {},
+            "automatic_captions": {
+                "en": [{"ext": "vtt", "url": "https://manifest.googlevideo.com/api/manifest/hls_timedtext_playlist/1"}],
+                "zh-Hans-de": [{"ext": "srt", "name": "Chinese (Simplified) from German", "url": "https://www.youtube.com/api/timedtext?v=1&lang=de&tlang=zh-Hans"}],
+                "zh-Hans-en": [{"ext": "srt", "name": "Chinese (Simplified) from English", "url": "https://www.youtube.com/api/timedtext?v=1&lang=en&tlang=zh-Hans"}],
+            },
+        }
+        tracks = main._extract_subtitle_tracks(info)
+        self.assertGreaterEqual(len(tracks), 2)
+        self.assertEqual(tracks[0]["lang"], "en")
+        self.assertFalse(tracks[0]["is_translated"])
+        self.assertEqual(tracks[0]["label"], "English")
+
+        zh_tracks = [t for t in tracks if t["lang_family"] == "zh"]
+        self.assertEqual(len(zh_tracks), 1)
+        self.assertEqual(zh_tracks[0]["lang"], "zh-Hans-en")
+        self.assertTrue(zh_tracks[0]["is_translated"])
+        self.assertEqual(zh_tracks[0]["label"], "中文（简体） · 自动翻译")
+
+    def test_chinese_video_keeps_chinese_first_and_english_translated_after(self):
+        info = {
+            "title": "深入理解异步编程",
+            "language": "zh-Hans",
+            "subtitles": {},
+            "automatic_captions": {
+                "zh-Hans": [{"ext": "vtt", "url": "https://www.youtube.com/api/timedtext?v=2&lang=zh-Hans"}],
+                "en": [{"ext": "srt", "name": "English from Chinese (Simplified)", "url": "https://www.youtube.com/api/timedtext?v=2&lang=zh-Hans&tlang=en"}],
+            },
+        }
+        tracks = main._extract_subtitle_tracks(info)
+        self.assertEqual(tracks[0]["lang"], "zh-Hans")
+        self.assertFalse(tracks[0]["is_translated"])
+        self.assertEqual(tracks[0]["label"], "中文（简体）")
+        self.assertEqual(tracks[1]["lang"], "en")
+        self.assertTrue(tracks[1]["is_translated"])
+        self.assertEqual(tracks[1]["label"], "English · 自动翻译")
+
+    def test_bilingual_manual_video_keeps_both_native_tracks(self):
+        info = {
+            "title": "中文双语教程",
+            "language": "zh-CN",
+            "subtitles": {
+                "en": [{"ext": "srt", "name": "English", "url": "https://www.youtube.com/api/timedtext?v=3&lang=en"}],
+                "zh-CN": [{"ext": "srt", "name": "中文（简体）", "url": "https://www.youtube.com/api/timedtext?v=3&lang=zh-CN"}],
+            },
+            "automatic_captions": {},
+        }
+        tracks = main._extract_subtitle_tracks(info)
+        self.assertEqual([t["lang"] for t in tracks], ["zh-CN", "en"])
+        self.assertFalse(tracks[0]["is_translated"])
+        self.assertFalse(tracks[1]["is_translated"])
+
+    def test_format_subtitle_download_error_explains_mismatch_and_429(self):
+        native = {"lang": "en", "lang_family": "en", "label": "English", "is_translated": False}
+        chosen = {"lang": "zh-Hans-en", "lang_family": "zh", "label": "中文（简体） · 自动翻译", "is_translated": True}
+        msg = main._format_subtitle_download_error(
+            RuntimeError("429 Client Error: Too Many Requests for url: https://www.youtube.com/api/timedtext"),
+            chosen_track=chosen,
+            native_track=native,
+        )
+        self.assertIn("429", msg)
+        self.assertIn("English", msg)
+        self.assertIn("中文（简体） · 自动翻译", msg)
+        self.assertIn("改选原语言字幕", msg)
+
+    def test_formats_include_bilingual_subtitle_labels(self):
+        info = {
+            "title": "Why Type Systems Matter",
+            "language": "en",
+            "subtitles": {},
+            "automatic_captions": {
+                "en": [{"ext": "vtt", "url": "https://manifest.googlevideo.com/api/manifest/hls_timedtext_playlist/1"}],
+                "zh-Hans-en": [{"ext": "srt", "name": "Chinese (Simplified) from English", "url": "https://www.youtube.com/api/timedtext?v=1&lang=en&tlang=zh-Hans"}],
+            },
+        }
+        tracks = main._extract_subtitle_tracks(info)
+        formats, _ = main._formats_for_source_type("video", info=info, subtitle_tracks=tracks)
+        sub_fmts = [f for f in formats if f["id"].startswith("subtitle:track:")]
+        self.assertEqual(sub_fmts[0]["label_zh"], "字幕 · 英文")
+        self.assertEqual(sub_fmts[0]["label_en"], "Subtitle · English")
+        self.assertEqual(sub_fmts[1]["label_zh"], "字幕 · 中文（简体） · 自动翻译")
+        self.assertEqual(sub_fmts[1]["label_en"], "Subtitle · Chinese (Simplified) · Auto-Translate")
+
+
+if __name__ == "__main__":
+    unittest.main()

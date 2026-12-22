@@ -1,0 +1,38 @@
+- generic [ref=e2]:
+  - complementary "Primary Navigation" [ref=e3]:
+    - generic [ref=e4]: SnapClone
+    - tablist [ref=e12]:
+      - tab "下载" [ref=e13] [cursor=pointer]
+      - tab "频道" [active] [selected] [ref=e19] [cursor=pointer]
+      - tab "字幕" [ref=e25] [cursor=pointer]
+      - tab "转换" [ref=e31] [cursor=pointer]
+      - tab "合并" [ref=e38] [cursor=pointer]
+      - tab "扩展" [ref=e45] [cursor=pointer]
+    - generic [ref=e50]:
+      - 'button "Cookies: 2 域名" [ref=e51] [cursor=pointer]'
+      - button "社区 / 反馈" [ref=e54] [cursor=pointer]
+      - button "设置" [ref=e59] [cursor=pointer]
+  - generic [ref=e65]:
+    - generic [ref=e66]:
+      - button "Toggle sidebar" [expanded] [ref=e68] [cursor=pointer]
+      - generic [ref=e72]:
+        - button "中" [ref=e73] [cursor=pointer]
+        - button "Toggle theme" [ref=e75] [cursor=pointer]
+    - main [ref=e82]:
+      - tabpanel [ref=e184]:
+        - generic [ref=e186]:
+          - heading "频道 / 播放列表批量提取" [level=1] [ref=e187]
+          - paragraph [ref=e188]: 输入频道主页、UP 主空间或播放列表链接，批量解析所有条目并导入下载队列
+        - generic [ref=e189]:
+          - textbox "粘贴频道、主页或播放列表链接 (如 youtube.com/@channel, space.bilibili.com/...)" [ref=e190]
+          - button "提取频道列表" [ref=e191] [cursor=pointer]
+        - generic [ref=e194]:
+          - heading "尚未提取频道内容" [level=3] [ref=e199]
+          - paragraph [ref=e200]: 输入频道或播放列表链接后，这里将列出所有可下载视频供勾选或批量下载。
+    - contentinfo [ref=e133]:
+      - generic [ref=e134]:
+        - generic [ref=e135]: "保存至:"
+        - code [ref=e136]: /var/folders/vr/xgrm_n251_v_xld88pp5rx9w0000gn/T/tmp.5f29ENAOrq
+        - button "更改目录" [ref=e137] [cursor=pointer]
+        - button "Open Save Folder" [ref=e138] [cursor=pointer]
+      - generic [ref=e141]: 本地引擎就绪 · FFmpeg + yt-dlp

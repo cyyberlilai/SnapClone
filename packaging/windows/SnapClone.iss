@@ -1,7 +1,9 @@
 ; SnapClone Windows 11 Installer Script (Inno Setup 6)
 
 #define MyAppName "SnapClone"
-#define MyAppVersion "1.0.0"
+#ifndef MyAppVersion
+  #define MyAppVersion "1.0.0"
+#endif
 #define MyAppPublisher "SnapClone"
 #define MyAppExeName "SnapClone.exe"
 #define MyAppUserModelID "com.snapclone.app"

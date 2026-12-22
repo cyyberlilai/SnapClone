@@ -46,9 +46,11 @@ jobs:
           & "dist/SnapClone/SnapClone.exe" --smoke-test --port 0
 
       - name: Build Windows 11 EXE Installer (Inno Setup)
+        shell: pwsh
         run: |
           choco install innosetup -y --no-progress
-          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" packaging\windows\SnapClone.iss
+          $appVer = python -c "import app_version; print(app_version.APP_VERSION)"
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DMyAppVersion=$appVer" packaging\windows\SnapClone.iss
 
       - name: Upload Windows Installer Artifact
         uses: actions/upload-artifact@v4

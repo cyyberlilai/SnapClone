@@ -3,6 +3,8 @@
 import argparse
 import os
 import platform
+import plistlib
+import re
 import shutil
 import subprocess
 import sys
@@ -273,6 +275,51 @@ def build_pyinstaller(ffmpeg_bin: str | None, ico_path: str, icns_path: str, tar
     subprocess.run(cmd, check=True)
 
 
+def resolve_and_sync_version(explicit_version: str | None) -> str:
+    """Resolve build version from --version, GITHUB_REF_NAME (v* tag), or app_version.py."""
+    version_file = os.path.join(ROOT_DIR, "app_version.py")
+    raw = (explicit_version or "").strip()
+    if not raw:
+        ref = os.environ.get("GITHUB_REF_NAME", "").strip()
+        if re.match(r"^[vV]?\d+\.\d+(?:\.\d+)?", ref):
+            raw = ref
+    if raw:
+        cleaned = raw.lstrip("vV").strip()
+        if os.path.isfile(version_file):
+            with open(version_file, "r", encoding="utf-8") as fh:
+                content = fh.read()
+            new_content = re.sub(
+                r'APP_VERSION\s*=\s*"[^"]*"',
+                f'APP_VERSION = "{cleaned}"',
+                content,
+                count=1,
+            )
+            if new_content != content:
+                with open(version_file, "w", encoding="utf-8") as fh:
+                    fh.write(new_content)
+        return cleaned
+
+    if os.path.isfile(version_file):
+        with open(version_file, "r", encoding="utf-8") as fh:
+            m = re.search(r'APP_VERSION\s*=\s*"([^"]+)"', fh.read())
+            if m:
+                return m.group(1).strip()
+    return "1.0.0"
+
+
+def stamp_macos_bundle_version(version: str) -> None:
+    """Stamp CFBundleShortVersionString / CFBundleVersion on SnapClone.app Info.plist."""
+    plist_path = os.path.join(DIST_DIR, "SnapClone.app", "Contents", "Info.plist")
+    if not os.path.isfile(plist_path):
+        return
+    with open(plist_path, "rb") as fh:
+        plist = plistlib.load(fh)
+    plist["CFBundleShortVersionString"] = version
+    plist["CFBundleVersion"] = version
+    with open(plist_path, "wb") as fh:
+        plistlib.dump(plist, fh)
+
+
 def create_macos_dmg(arch_label: str) -> str:
     app_path = os.path.join(DIST_DIR, "SnapClone.app")
     if not os.path.isdir(app_path):
@@ -315,9 +362,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Build SnapClone desktop installers")
     parser.add_argument("--ffmpeg", help="Explicit path to static ffmpeg binary", default=None)
     parser.add_argument("--target-arch", help="macOS target architecture (arm64 or x86_64)", default=None)
+    parser.add_argument("--version", help="Override build version (e.g. 1.1.0)", default=None)
     parser.add_argument("--skip-dmg", action="store_true", help="Skip macOS DMG generation")
     args = parser.parse_args()
 
+    build_version = resolve_and_sync_version(args.version)
+    print("Building version:", build_version)
     verify_python_arch_for_macos(args.target_arch)
     ico_path, icns_path = ensure_icons()
     ffmpeg_bin = find_ffmpeg_for_bundle(args.ffmpeg, args.target_arch)
@@ -325,10 +375,12 @@ def main() -> None:
 
     build_pyinstaller(ffmpeg_bin, ico_path, icns_path, args.target_arch)
 
-    if sys.platform == "darwin" and not args.skip_dmg:
-        machine = args.target_arch or platform.machine().lower()
-        arch_label = "AppleSilicon" if machine in ("arm64", "aarch64") else "Intel"
-        create_macos_dmg(arch_label)
+    if sys.platform == "darwin":
+        stamp_macos_bundle_version(build_version)
+        if not args.skip_dmg:
+            machine = args.target_arch or platform.machine().lower()
+            arch_label = "AppleSilicon" if machine in ("arm64", "aarch64") else "Intel"
+            create_macos_dmg(arch_label)
 
 
 if __name__ == "__main__":

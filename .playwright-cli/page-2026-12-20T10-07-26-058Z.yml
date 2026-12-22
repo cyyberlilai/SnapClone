@@ -1,0 +1,122 @@
+- generic [ref=e2]:
+  - complementary "Primary Navigation" [ref=e3]:
+    - generic [ref=e4]: SnapClone
+    - tablist [ref=e12]:
+      - tab "下载" [selected] [ref=e13] [cursor=pointer]
+      - tab "频道" [ref=e19] [cursor=pointer]
+      - tab "字幕" [ref=e25] [cursor=pointer]
+      - tab "转换" [ref=e31] [cursor=pointer]
+      - tab "合并" [ref=e38] [cursor=pointer]
+      - tab "扩展" [ref=e45] [cursor=pointer]
+    - generic [ref=e50]:
+      - 'button "Cookies: 2 域名" [ref=e51] [cursor=pointer]'
+      - button "社区 / 反馈" [ref=e54] [cursor=pointer]
+      - button "设置" [ref=e59] [cursor=pointer]
+  - generic [ref=e65]:
+    - generic [ref=e66]:
+      - button "Toggle sidebar" [expanded] [ref=e68] [cursor=pointer]
+      - generic [ref=e73]:
+        - button "中" [ref=e74] [cursor=pointer]
+        - button "Toggle theme" [ref=e76] [cursor=pointer]
+    - main [ref=e79]:
+      - tabpanel [ref=e80]:
+        - generic [ref=e81]:
+          - generic [ref=e82]:
+            - heading "视频 / 图片 / 音频 / 直播下载器" [level=1] [ref=e83]
+            - paragraph [ref=e84]: 粘贴单个或多个链接，自动识别平台并保留原画质与无损音画合流
+          - generic [ref=e86]:
+            - generic [ref=e87]: "自动下载:"
+            - combobox "自动下载:" [ref=e88] [cursor=pointer]:
+              - option "全部"
+              - option "仅视频"
+              - option "仅音频"
+              - option "关闭" [selected]
+        - generic [ref=e89]:
+          - textbox "在此粘贴视频、音频、图片或直播链接（每行一个，支持 YouTube、B 站、TikTok、Instagram 等）..." [ref=e90]: https://www.youtube.com/watch?v=jNQXAC9IVRw https://www.bilibili.com/video/BV1SmT96sEg3
+          - generic [ref=e91]:
+            - generic [ref=e92]:
+              - button "粘贴" [ref=e93] [cursor=pointer]
+              - button "清空" [ref=e98] [cursor=pointer]
+            - button "解析链接" [ref=e103] [cursor=pointer]
+        - generic [ref=e108]:
+          - generic [ref=e109]:
+            - generic "Select all" [ref=e110] [cursor=pointer]:
+              - checkbox [checked] [ref=e111]
+            - generic [ref=e112]: 共 2 项（2 视频 · 0 音频 · 0 图片）
+          - generic [ref=e113]:
+            - generic [ref=e114]:
+              - generic [ref=e115]: "批量格式:"
+              - combobox "批量格式:" [ref=e116] [cursor=pointer]:
+                - option "保持每行所选" [selected]
+                - option "最高画质视频"
+                - option "1080P MP4"
+                - option "720P MP4"
+                - option "仅音频 (MP3)"
+                - option "原始图片"
+            - button "全部下载" [ref=e117] [cursor=pointer]
+        - table [ref=e141]:
+          - rowgroup [ref=e142]:
+            - row [ref=e143]:
+              - columnheader "#" [ref=e144]
+              - columnheader "标题" [ref=e145]
+              - columnheader "类型" [ref=e146]
+              - columnheader "操作" [ref=e147]
+          - rowgroup [ref=e148]:
+            - row [ref=e149]:
+              - cell "1" [ref=e150]:
+                - generic [ref=e151]:
+                  - checkbox [checked] [ref=e153] [cursor=pointer]
+                  - generic [ref=e154]: "1"
+              - cell "Me at the zoo 00:19 · ~986.2 KB · youtube.com · jawed 待下载" [ref=e155]:
+                - generic [ref=e157]:
+                  - generic "Me at the zoo" [ref=e159]
+                  - generic [ref=e160]:
+                    - generic [ref=e161]: 00:19 · ~986.2 KB · youtube.com · jawed
+                    - generic [aria-hidden] [ref=e162]: ·
+                    - generic [ref=e163]: 待下载
+              - cell "最高画质 (MP4)" [ref=e164]:
+                - combobox [ref=e165]:
+                  - option "最高画质 (MP4)" [selected]
+                  - option "240P MP4"
+                  - option "MP3 音频"
+                  - option "字幕 · 英文"
+                  - option "字幕 · 德语"
+                  - option "字幕 · 中文（简体） · 自动翻译"
+              - cell [ref=e166]:
+                - generic [ref=e167]:
+                  - button "下载" [ref=e168] [cursor=pointer]
+                  - button "移除" [ref=e172] [cursor=pointer]
+                  - button "更多操作" [ref=e176] [cursor=pointer]
+            - row [ref=e181]:
+              - cell "2" [ref=e182]:
+                - generic [ref=e183]:
+                  - checkbox [checked] [ref=e185] [cursor=pointer]
+                  - generic [ref=e186]: "2"
+              - cell "杀戮尖塔 2 开发两年弃 Unity！这套架构拯救无数独立游戏制作人 02:40 · ~20.9 MB · bilibili.com · RepinSky 待下载" [ref=e187]:
+                - generic [ref=e189]:
+                  - generic "杀戮尖塔 2 开发两年弃 Unity！这套架构拯救无数独立游戏制作人" [ref=e191]
+                  - generic [ref=e192]:
+                    - generic [ref=e193]: 02:40 · ~20.9 MB · bilibili.com · RepinSky
+                    - generic [aria-hidden] [ref=e194]: ·
+                    - generic [ref=e195]: 待下载
+              - cell "最高画质 (MP4)" [ref=e196]:
+                - combobox [ref=e197]:
+                  - option "最高画质 (MP4)" [selected]
+                  - option "1080P MP4"
+                  - option "720P MP4"
+                  - option "480P MP4"
+                  - option "360P MP4"
+                  - option "MP3 音频"
+                  - option "字幕 · 中文 · AI"
+              - cell [ref=e198]:
+                - generic [ref=e199]:
+                  - button "下载" [ref=e200] [cursor=pointer]
+                  - button "移除" [ref=e204] [cursor=pointer]
+                  - button "更多操作" [ref=e208] [cursor=pointer]
+    - contentinfo [ref=e130]:
+      - generic [ref=e131]:
+        - generic [ref=e132]: "保存至:"
+        - code [ref=e133]: /var/folders/vr/xgrm_n251_v_xld88pp5rx9w0000gn/T/tmp.aoew7Ymofv
+        - button "更改目录" [ref=e134] [cursor=pointer]
+        - button "Open Save Folder" [ref=e135] [cursor=pointer]
+      - generic [ref=e138]: 本地引擎就绪 · FFmpeg + yt-dlp

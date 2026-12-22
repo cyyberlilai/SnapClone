@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>SnapClone Desktop</title>
     <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-    <link rel="stylesheet" href="/static/desktop.css?v=7">
+    <link rel="stylesheet" href="/static/desktop.css?v=11">
     <script>
         (function () {
             try {
@@ -38,13 +38,6 @@
                     </svg>
                     <span class="brand-name" data-i18n="brandName">SnapClone</span>
                 </div>
-                <button type="button" id="sidebarToggleBtn" class="icon-btn sidebar-collapse-btn" data-i18n-title="collapseSidebar" title="Collapse sidebar" aria-label="Toggle sidebar">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
-                        <line x1="9" y1="3" x2="9" y2="21"></line>
-                        <polyline points="15 9 12 12 15 15"></polyline>
-                    </svg>
-                </button>
             </div>
 
             <nav class="sidebar-nav" role="tablist" aria-orientation="vertical">
@@ -142,6 +135,43 @@
 
         <!-- Main Workspace Shell -->
         <div class="main-shell">
+            <!-- Global Top Utility Bar -->
+            <div class="global-topbar">
+                <div class="global-topbar-left">
+                    <button type="button" id="sidebarToggleBtn" class="icon-pill-btn sidebar-toggle-pill" data-i18n-title="collapseSidebar" title="Collapse sidebar" aria-label="Toggle sidebar" aria-expanded="true">
+                        <svg id="sidebarIconCollapse" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <rect x="3" y="4" width="5" height="16" rx="1.5" fill="currentColor" fill-opacity="0.22"></rect>
+                            <line x1="21" y1="12" x2="11" y2="12"></line>
+                            <polyline points="15 8 11 12 15 16"></polyline>
+                        </svg>
+                        <svg id="sidebarIconExpand" class="hidden" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <line x1="4" y1="4" x2="4" y2="20"></line>
+                            <line x1="8" y1="12" x2="20" y2="12"></line>
+                            <polyline points="15 7 20 12 15 17"></polyline>
+                        </svg>
+                    </button>
+                </div>
+                <div class="global-topbar-right">
+                    <button type="button" id="updateActionBtn" class="update-pill-btn hidden" aria-live="polite">
+                        <span class="update-pill-dot" aria-hidden="true"></span>
+                        <svg class="update-pill-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M21 2v6h-6"></path>
+                            <path d="M3 12a9 9 0 0 1 15-6.7L21 8"></path>
+                            <path d="M3 22v-6h6"></path>
+                            <path d="M21 12a9 9 0 0 1-15 6.7L3 16"></path>
+                        </svg>
+                        <span id="updateActionLabel" data-i18n="restartToUpdate">Restart to Update</span>
+                    </button>
+                    <button type="button" id="quickLangBtn" class="icon-pill-btn" title="Switch Language">
+                        <span id="quickLangText">EN</span>
+                    </button>
+                    <button type="button" id="quickThemeBtn" class="icon-pill-btn" title="Toggle Theme" aria-label="Toggle theme">
+                        <svg id="themeIconSun" class="hidden" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>
+                        <svg id="themeIconMoon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
+                    </button>
+                </div>
+            </div>
+
             <main class="workspace">
 
                 <!-- 1. DOWNLOAD PANEL -->
@@ -161,13 +191,6 @@
                                     <option value="off" data-i18n="autoDlOff">Off</option>
                                 </select>
                             </div>
-                            <button type="button" id="quickLangBtn" class="icon-pill-btn" title="Switch Language">
-                                <span id="quickLangText">EN</span>
-                            </button>
-                            <button type="button" id="quickThemeBtn" class="icon-pill-btn" title="Toggle Theme" aria-label="Toggle theme">
-                                <svg id="themeIconSun" class="hidden" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>
-                                <svg id="themeIconMoon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
-                            </button>
                         </div>
                     </header>
 
@@ -210,10 +233,10 @@
                                 <select id="dlBatchFormatSelect" class="select-compact">
                                     <option value="keep" data-i18n="batchFormatKeep">Keep per row</option>
                                     <option value="best" data-i18n="batchFormatBest">Best Quality</option>
-                                    <option value="1080p" data-i18n="batchFormat1080">1080P MP4</option>
-                                    <option value="720p" data-i18n="batchFormat720">720P MP4</option>
-                                    <option value="audio" data-i18n="batchFormatAudio">Audio (MP3)</option>
-                                    <option value="image" data-i18n="batchFormatImage">Original Image</option>
+                                    <option value="height:1080" data-i18n="batchFormat1080">1080P MP4</option>
+                                    <option value="height:720" data-i18n="batchFormat720">720P MP4</option>
+                                    <option value="audio:mp3" data-i18n="batchFormatAudio">Audio (MP3)</option>
+                                    <option value="cover:image" data-i18n="batchFormatImage">Cover / Original Image</option>
                                 </select>
                             </div>
                             <button type="button" id="dlClearCompletedBtn" class="btn-secondary-sm hidden" data-i18n="clearCompletedBtn">Clear Completed</button>
@@ -279,6 +302,17 @@
                             <span id="chSummaryText" class="summary-text">0 items</span>
                         </div>
                         <div class="queue-toolbar-right">
+                            <div class="batch-format-wrap">
+                                <label for="chBatchFormatSelect" class="control-label" data-i18n="batchFormatLabel">Format:</label>
+                                <select id="chBatchFormatSelect" class="select-compact">
+                                    <option value="keep" data-i18n="batchFormatKeep">Keep per row</option>
+                                    <option value="best" data-i18n="batchFormatBest">Best Quality</option>
+                                    <option value="height:1080" data-i18n="batchFormat1080">1080P MP4</option>
+                                    <option value="height:720" data-i18n="batchFormat720">720P MP4</option>
+                                    <option value="audio:mp3" data-i18n="batchFormatAudio">Audio (MP3)</option>
+                                    <option value="cover:image" data-i18n="batchFormatImage">Cover / Original Image</option>
+                                </select>
+                            </div>
                             <button type="button" id="chAddQueueBtn" class="btn-secondary-sm" data-i18n="channelAddQueueBtn">Add to Queue</button>
                             <button type="button" id="chDownloadSelectedBtn" class="btn-dark-sm" data-i18n="channelDlSelectedBtn">Download Selected</button>
                         </div>
@@ -740,6 +774,16 @@
                             </select>
                         </div>
                     </div>
+
+                    <div class="setting-row" id="settingsUpdateRow">
+                        <div class="setting-info">
+                            <span class="setting-label" data-i18n="settingsUpdateLabel">Software Updates</span>
+                            <span class="setting-desc" data-i18n="settingsUpdateHint">Silently downloads new GitHub releases in the background</span>
+                        </div>
+                        <div class="setting-control">
+                            <button type="button" id="settingsCheckUpdateBtn" class="btn-secondary-sm" data-i18n="settingsCheckUpdateBtn">Check for Updates</button>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- Cookies Manager -->
@@ -810,9 +854,33 @@
         </div>
     </div>
 
+    <!-- Update Confirmation / Release Notes Modal -->
+    <div id="updateModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="updateModalTitle">
+        <div class="modal-dialog">
+            <div class="modal-header">
+                <h2 id="updateModalTitle" data-i18n="updateModalTitleReady">Restart to Update</h2>
+                <button type="button" class="icon-btn modal-close-btn" data-close-modal="updateModal" aria-label="Close">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                </button>
+            </div>
+            <div class="modal-body">
+                <p id="updateModalDesc" class="settings-desc"></p>
+                <div id="updateActiveWarn" class="inline-alert inline-alert-warn hidden"></div>
+                <div class="settings-section" id="updateNotesSection">
+                    <h3 class="settings-section-title" data-i18n="updateNotesLabel">Release Notes</h3>
+                    <pre id="updateNotesBody" class="update-notes-box"></pre>
+                </div>
+            </div>
+            <div class="modal-footer update-modal-footer">
+                <button type="button" class="btn-secondary-sm" data-close-modal="updateModal" data-i18n="updateCancelBtn">Later</button>
+                <button type="button" id="updateModalConfirmBtn" class="btn-brand-primary btn-sm" data-i18n="restartToUpdate">Restart to Update</button>
+            </div>
+        </div>
+    </div>
+
     <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
-    <script src="/static/desktop-i18n.js?v=5"></script>
-    <script src="/static/desktop.js?v=5"></script>
+    <script src="/static/desktop-i18n.js?v=6"></script>
+    <script src="/static/desktop.js?v=10"></script>
 </body>
 </html>

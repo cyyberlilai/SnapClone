@@ -30,6 +30,8 @@ import re
 import threading
 from collections import OrderedDict
 
+from updater import DesktopUpdater
+
 app = FastAPI(title="SnapClone Professional API")
 
 
@@ -530,6 +532,22 @@ def detect_js_runtimes() -> dict:
     return runtimes
 
 
+def _sanitize_http_referer(referer: Optional[str]) -> Optional[str]:
+    """Validate and clean an optional HTTP(S) Referer header value."""
+    if not referer or not isinstance(referer, str):
+        return None
+    cleaned = referer.replace("\r", "").replace("\n", "").strip()
+    if not cleaned:
+        return None
+    try:
+        parsed = urlparse(cleaned)
+    except ValueError:
+        return None
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+        return None
+    return cleaned
+
+
 def build_video_ydl_opts(
     *,
     download: bool,
@@ -538,6 +556,7 @@ def build_video_ydl_opts(
     restrict_filenames: bool = False,
     force_ffmpeg: bool = False,
     chunk_http: bool = False,
+    referer: Optional[str] = None,
 ) -> dict:
     opts = {
         "quiet": True,
@@ -564,14 +583,24 @@ def build_video_ydl_opts(
         opts["js_runtimes"] = js_runtimes
         opts["remote_components"] = ["ejs:github"]
 
+    headers: dict[str, str] = {}
+    safe_referer = _sanitize_http_referer(referer)
+    if safe_referer:
+        headers["Referer"] = safe_referer
+        ref_parsed = urlparse(safe_referer)
+        headers["Origin"] = f"{ref_parsed.scheme}://{ref_parsed.netloc}"
+
     if force_ffmpeg:
         # Bilibili CDNs may reject FFmpeg requests without a Range header (403/567).
         opts["external_downloader"] = {"http": "ffmpeg"}
-        opts["http_headers"] = {"Range": "bytes=0-"}
+        headers["Range"] = "bytes=0-"
     elif chunk_http:
         # Chunked native HTTP download sends proper Range requests with Referer/cookies
         # and avoids FFmpeg HTTP seeking errors (e.g. exit code 8 / 403) on Bilibili CDNs.
         opts["http_chunk_size"] = 4 * 1024 * 1024
+
+    if headers:
+        opts["http_headers"] = headers
 
     if download:
         if not outtmpl:
@@ -650,7 +679,7 @@ def build_download_name(title: str, ext: str) -> str:
 
 def resolve_download_filename(requested_name: Optional[str], fallback_title: str, final_ext: str) -> str:
     """Resolve user-supplied download name safely while keeping the actual output extension."""
-    raw = (requested_name or "").strip()
+    raw = requested_name.strip() if isinstance(requested_name, str) else ""
     if raw:
         base = os.path.basename(raw.replace("\\", "/"))
         stem, ext = os.path.splitext(base)
@@ -782,6 +811,8 @@ async def proxy_image(url: str, download: bool = False):
         
         content_type = resp.headers.get('Content-Type', 'image/jpeg')
         headers_to_return = {'Content-Type': content_type}
+        if not download:
+            headers_to_return['Cache-Control'] = 'public, max-age=3600'
         
         if download:
             ext = mimetypes.guess_extension(content_type) or ".jpg"
@@ -968,6 +999,48 @@ def download_extension_zip():
 class URLRequest(BaseModel):
     url: str
 
+def _stream_bytes(entry: dict, duration: float = 0) -> int:
+    val = entry.get("filesize") or entry.get("filesize_approx") or 0
+    if val and val > 0:
+        return int(val)
+    tbr = entry.get("tbr") or 0
+    if tbr and duration:
+        return int((float(tbr) * 1000.0 / 8.0) * float(duration))
+    return 0
+
+
+def _estimate_variant_bytes(info: dict, *, height: Optional[int] = None, audio_only: bool = False) -> int:
+    """Estimate output byte size for a selected resolution or audio-only preset."""
+    if not info:
+        return 0
+    duration = float(info.get("duration") or 0)
+    formats = info.get("formats") or []
+    audio_formats = [f for f in formats if f.get("vcodec") == "none" and f.get("acodec") != "none"]
+    best_a_bytes = _stream_bytes(max(audio_formats, key=media_quality_key), duration) if audio_formats else 0
+
+    if audio_only:
+        if best_a_bytes > 0:
+            return best_a_bytes
+        return int((192.0 * 1000.0 / 8.0) * duration) if duration > 0 else 0
+
+    video_formats = [f for f in formats if f.get("vcodec") != "none"]
+    if height is not None:
+        capped = [f for f in video_formats if 0 < int(f.get("height") or 0) <= height]
+        target_pool = capped or video_formats
+    else:
+        target_pool = video_formats
+
+    if not target_pool:
+        return _stream_bytes(info, duration)
+
+    best_v = max(target_pool, key=media_quality_key)
+    v_bytes = _stream_bytes(best_v, duration)
+    if v_bytes <= 0:
+        return 0
+    need_audio = best_v.get("acodec") == "none"
+    return v_bytes + (best_a_bytes if need_audio else 0)
+
+
 def extract_media_format_and_size(info_dict: dict) -> tuple[str, int]:
     """Return output container format (e.g. MP4) and estimated total byte size."""
     requested = info_dict.get("requested_formats") or []
@@ -979,33 +1052,18 @@ def extract_media_format_and_size(info_dict: dict) -> tuple[str, int]:
 
     duration = info_dict.get("duration") or 0
 
-    def stream_bytes(entry: dict) -> int:
-        val = entry.get("filesize") or entry.get("filesize_approx") or 0
-        if val and val > 0:
-            return int(val)
-        tbr = entry.get("tbr") or 0
-        if tbr and duration:
-            return int((float(tbr) * 1000.0 / 8.0) * float(duration))
-        return 0
-
     if requested:
-        total = sum(stream_bytes(f) for f in requested)
+        total = sum(_stream_bytes(f, duration) for f in requested)
         if total > 0:
             return fmt, total
 
-    direct_size = stream_bytes(info_dict)
+    direct_size = _stream_bytes(info_dict, duration)
     if direct_size > 0:
         return fmt, direct_size
 
-    formats = info_dict.get("formats") or []
-    video_formats = [f for f in formats if f.get("vcodec") != "none"]
-    if video_formats:
-        best_v = max(video_formats, key=media_quality_key)
-        v_bytes = stream_bytes(best_v)
-        audio_formats = [f for f in formats if f.get("vcodec") == "none" and f.get("acodec") != "none"]
-        a_bytes = stream_bytes(max(audio_formats, key=media_quality_key)) if audio_formats and best_v.get("acodec") == "none" else 0
-        if v_bytes + a_bytes > 0:
-            return fmt, v_bytes + a_bytes
+    est_total = _estimate_variant_bytes(info_dict)
+    if est_total > 0:
+        return fmt, est_total
 
     direct_url = pick_best_stream_url(info_dict)
     if direct_url and ".m3u8" not in direct_url.lower() and ".mpd" not in direct_url.lower():
@@ -1134,6 +1192,7 @@ def extract_media_info(request: URLRequest):
                 "url": direct_url,
                 "format": media_format,
                 "filesize": media_filesize,
+                "duration": info_dict.get("duration") or 0,
                 "original_url": request.url,
                 "parts": parts_info,
             }
@@ -1339,6 +1398,29 @@ def store_inline_subtitle(raw_text: str, ext: str) -> str:
     return f"inline://{token}"
 
 
+def _merge_parsed_subtitle_dicts(parts: list[dict]) -> dict:
+    cues: list[dict] = []
+    seen = set()
+    for part in parts:
+        for cue in part.get("cues") or []:
+            text = (cue.get("text") or "").strip()
+            if not text:
+                continue
+            start_raw = cue.get("start")
+            end_raw = cue.get("end")
+            start_s = float(start_raw) if isinstance(start_raw, (int, float)) else parse_timestamp_to_seconds(str(start_raw or "0"))
+            end_s = float(end_raw) if isinstance(end_raw, (int, float)) else parse_timestamp_to_seconds(str(end_raw or "0"))
+            if end_s <= start_s:
+                end_s = start_s + 2.0
+            key = (round(start_s, 2), text)
+            if key in seen:
+                continue
+            seen.add(key)
+            cues.append({"start": start_s, "end": end_s, "text": text})
+    cues.sort(key=lambda c: c["start"])
+    return build_subtitle_outputs(cues)
+
+
 def fetch_subtitle_text(track_url: str, ext: str) -> dict:
     if track_url.startswith("inline://"):
         token = track_url[len("inline://"):]
@@ -1367,6 +1449,24 @@ def fetch_subtitle_text(track_url: str, ext: str) -> dict:
             text_payload = resp.text
     else:
         text_payload = resp.text
+
+    # Handle YouTube HLS timedtext M3U8 playlists (e.g. auto:en vtt manifest)
+    if text_payload.lstrip().startswith("#EXTM3U") or "hls_timedtext_playlist" in track_url:
+        seg_urls = [
+            ln.strip()
+            for ln in text_payload.splitlines()
+            if ln.strip() and not ln.strip().startswith("#") and is_safe_subtitle_url(ln.strip())
+        ]
+        if seg_urls:
+            merged_parts = []
+            for seg_u in seg_urls[:40]:
+                seg_resp = requests.get(seg_u, headers=headers, cookies=get_requests_cookies(), timeout=20)
+                seg_resp.raise_for_status()
+                seg_resp.encoding = "utf-8"
+                seg_ext = "vtt" if "fmt=vtt" in seg_u or seg_resp.text.lstrip().startswith("WEBVTT") else ext
+                merged_parts.append(parse_subtitle_payload(seg_resp.text, seg_ext))
+            return _merge_parsed_subtitle_dicts(merged_parts)
+
     return parse_subtitle_payload(text_payload, ext)
 
 
@@ -1384,6 +1484,30 @@ def pick_preferred_subtitle_format(entries: list[dict]) -> Optional[dict]:
     return None
 
 
+SUBTITLE_LANG_NAMES_ZH = {
+    "zh": "中文",
+    "zh-cn": "中文（简体）",
+    "zh-hans": "中文（简体）",
+    "zh-hant": "中文（繁體）",
+    "zh-tw": "中文（繁體）",
+    "zh-hk": "中文（香港）",
+    "zh-sg": "中文（简体）",
+    "en": "英文",
+    "en-us": "英文",
+    "en-gb": "英文",
+    "en-orig": "英文",
+    "ja": "日语",
+    "ko": "韩语",
+    "ar": "阿拉伯语",
+    "es": "西班牙语",
+    "fr": "法语",
+    "de": "德语",
+    "pt": "葡萄牙语",
+    "ru": "俄语",
+    "id": "印尼语",
+    "th": "泰语",
+}
+
 SUBTITLE_LANG_NAMES = {
     "zh": "中文",
     "zh-cn": "中文（简体）",
@@ -1391,7 +1515,11 @@ SUBTITLE_LANG_NAMES = {
     "zh-hant": "中文（繁體）",
     "zh-tw": "中文（繁體）",
     "zh-hk": "中文（香港）",
+    "zh-sg": "中文（简体）",
     "en": "English",
+    "en-us": "English",
+    "en-gb": "English",
+    "en-orig": "English",
     "ja": "日本語",
     "ko": "한국어",
     "ar": "العربية",
@@ -1404,31 +1532,168 @@ SUBTITLE_LANG_NAMES = {
     "th": "ภาษาไทย",
 }
 
+SUBTITLE_LANG_NAMES_EN = {
+    "zh": "Chinese",
+    "zh-cn": "Chinese (Simplified)",
+    "zh-hans": "Chinese (Simplified)",
+    "zh-hant": "Chinese (Traditional)",
+    "zh-tw": "Chinese (Traditional)",
+    "zh-hk": "Chinese (Hong Kong)",
+    "zh-sg": "Chinese (Simplified)",
+    "en": "English",
+    "en-us": "English",
+    "en-gb": "English",
+    "en-orig": "English",
+    "ja": "Japanese",
+    "ko": "Korean",
+    "ar": "Arabic",
+    "es": "Spanish",
+    "fr": "French",
+    "de": "German",
+    "pt": "Portuguese",
+    "ru": "Russian",
+    "id": "Indonesian",
+    "th": "Thai",
+}
 
-def format_subtitle_lang_label(lang: str, raw_name: Optional[str], is_ai_prefixed: bool) -> str:
-    if raw_name:
-        return raw_name
-    low = lang.lower()
+_PRESERVED_REGIONAL_SUBTAGS = {
+    "zh-cn", "zh-tw", "zh-hk", "zh-sg", "zh-hans", "zh-hant",
+    "en-us", "en-gb", "en-au", "en-ca", "en-in", "en-orig",
+    "pt-br", "pt-pt", "es-419", "es-es", "de-de", "fr-fr",
+}
+
+
+def _normalize_subtitle_lang_family(lang: Optional[str]) -> str:
+    low = (lang or "").strip().lower()
+    if low.startswith("ai-"):
+        low = low[3:]
+    if not low:
+        return ""
+    if low.startswith("zh") or low.startswith("cmn"):
+        return "zh"
+    if low == "en" or low.startswith("en-"):
+        return "en"
+    return low.split("-")[0]
+
+
+def _extract_translated_target_code(lang: str) -> str:
+    low = (lang or "").strip().lower()
+    if low.startswith("ai-"):
+        low = low[3:]
+    for prefix in ("zh-hans-", "zh-hant-", "zh-cn-", "zh-tw-", "zh-hk-", "zh-sg-"):
+        if low.startswith(prefix):
+            return prefix[:-1]
+    if low not in _PRESERVED_REGIONAL_SUBTAGS and "-" in low and not low.endswith("-orig"):
+        parts = low.split("-")
+        if len(parts) == 2 and 2 <= len(parts[0]) <= 3 and 2 <= len(parts[1]) <= 4:
+            return parts[0]
+    return low
+
+
+def _detect_subtitle_track_translation(
+    lang: str,
+    raw_name: Optional[str],
+    track_url: Optional[str],
+    kind: str,
+) -> bool:
+    url_str = str(track_url or "")
+    if url_str.startswith(("http://", "https://")):
+        qs = parse_qs(urlparse(url_str).query)
+        if qs.get("tlang"):
+            return True
+    if raw_name and " from " in raw_name.lower():
+        return True
+    low = (lang or "").strip().lower()
+    if low.startswith("ai-"):
+        low = low[3:]
+    if kind == "auto" and low not in _PRESERVED_REGIONAL_SUBTAGS and not low.endswith("-orig"):
+        if any(low.startswith(p) for p in ("zh-hans-", "zh-hant-", "zh-cn-", "zh-tw-", "zh-hk-", "zh-sg-")):
+            return True
+        if "-" in low:
+            parts = low.split("-")
+            if len(parts) == 2 and 2 <= len(parts[0]) <= 3 and 2 <= len(parts[1]) <= 4:
+                return True
+    return False
+
+
+def format_subtitle_lang_label(
+    lang: str,
+    raw_name: Optional[str],
+    is_ai_prefixed: bool,
+    *,
+    is_translated: bool = False,
+    ui_lang: Optional[str] = None,
+) -> str:
+    low = (lang or "").strip().lower()
     base = low[3:] if is_ai_prefixed else low
-    friendly = SUBTITLE_LANG_NAMES.get(base, lang)
+    if ui_lang == "zh":
+        lang_map = SUBTITLE_LANG_NAMES_ZH
+        trans_suffix = "自动翻译"
+    elif ui_lang == "en":
+        lang_map = SUBTITLE_LANG_NAMES_EN
+        trans_suffix = "Auto-Translate"
+    else:
+        lang_map = SUBTITLE_LANG_NAMES
+        trans_suffix = "自动翻译"
+
+    if is_translated:
+        target_code = _extract_translated_target_code(base)
+        friendly = lang_map.get(target_code) or lang_map.get(_normalize_subtitle_lang_family(target_code)) or (raw_name or lang)
+        return f"{friendly} · {trans_suffix}"
+
+    clean_base = base[:-5] if base.endswith("-orig") else base
+    friendly = lang_map.get(base) or lang_map.get(clean_base)
+    if not friendly:
+        fallback = SUBTITLE_LANG_NAMES_EN.get(clean_base) if ui_lang == "en" else (raw_name or SUBTITLE_LANG_NAMES.get(_normalize_subtitle_lang_family(clean_base)))
+        friendly = lang_map.get(_normalize_subtitle_lang_family(clean_base)) or fallback or lang
     return f"{friendly} · AI" if is_ai_prefixed else friendly
 
 
-def subtitle_lang_sort_key(track: dict) -> tuple:
+def _infer_video_primary_lang_family(info_dict: dict, tracks: list[dict]) -> str:
+    explicit = _normalize_subtitle_lang_family(info_dict.get("language"))
+    if explicit:
+        return explicit
+    native_tracks = [t for t in tracks if not t.get("is_translated")]
+    for t in native_tracks:
+        if (t.get("lang") or "").lower().endswith("-orig"):
+            fam = t.get("lang_family") or _normalize_subtitle_lang_family(t.get("lang"))
+            if fam:
+                return fam
+    manual_tracks = [t for t in native_tracks if t.get("kind") != "auto"]
+    manual_fams = []
+    for t in manual_tracks:
+        f = t.get("lang_family") or _normalize_subtitle_lang_family(t.get("lang"))
+        if f and f not in manual_fams:
+            manual_fams.append(f)
+    title_str = str(info_dict.get("title") or "")
+    has_cjk_title = bool(re.search(r"[\u4e00-\u9fff]", title_str))
+    if len(manual_fams) == 1:
+        return manual_fams[0]
+    if has_cjk_title and "zh" in manual_fams:
+        return "zh"
+    if manual_fams:
+        return manual_fams[0]
+    auto_native = [t for t in native_tracks if t.get("kind") == "auto"]
+    if has_cjk_title and any(t.get("lang_family") == "zh" for t in auto_native):
+        return "zh"
+    if auto_native:
+        return auto_native[0].get("lang_family") or ""
+    return "zh" if has_cjk_title else ""
+
+
+def subtitle_lang_sort_key(track: dict, video_family: str = "") -> tuple:
     raw_lang = (track.get("lang") or "").lower()
-    lang = raw_lang[3:] if raw_lang.startswith("ai-") else raw_lang
+    fam = track.get("lang_family") or _normalize_subtitle_lang_family(raw_lang)
+    is_translated = 1 if track.get("is_translated") else 0
     is_auto = 1 if track.get("kind") == "auto" else 0
-    if lang in ("zh-hans", "zh-cn", "zh", "zh-sg"):
-        pref = 0
-    elif lang.startswith("zh"):
-        pref = 1
-    elif lang in ("en", "en-us", "en-gb"):
-        pref = 2
-    elif lang.startswith("en"):
-        pref = 3
+    matches_video = 0 if (video_family and fam == video_family) else 1
+
+    if video_family == "en":
+        lang_order = {"en": 0, "zh": 1}
     else:
-        pref = 4
-    return (is_auto, pref, raw_lang)
+        lang_order = {"zh": 0, "en": 1}
+    pref = lang_order.get(fam, 2)
+    return (is_translated, is_auto, matches_video, pref, raw_lang)
 
 
 class SubtitleContentRequest(BaseModel):
@@ -1767,7 +2032,7 @@ def transcribe_url_via_asr(
 
 
 @app.get("/api/download-audio")
-def download_audio_mp3(url: str, background_tasks: BackgroundTasks, filename: Optional[str] = Query(None)):
+def download_audio_mp3(url: str, background_tasks: BackgroundTasks, filename: Optional[str] = None):
     url = _validate_http_url(url)
     dl_dir = DOWNLOADS_DIR
     os.makedirs(dl_dir, exist_ok=True)
@@ -1926,8 +2191,8 @@ class _SubtitleWarnLogger:
 
 
 def _extract_subtitle_tracks(info_dict: dict) -> list[dict]:
-    """Extract and sort manual + auto subtitle tracks from a yt-dlp info_dict."""
-    tracks = []
+    """Extract, label, deduplicate, and sort manual + auto subtitle tracks from a yt-dlp info_dict."""
+    raw_tracks = []
     for kind, source_key in (("manual", "subtitles"), ("auto", "automatic_captions")):
         sub_map = info_dict.get(source_key) or {}
         for lang, entries in sub_map.items():
@@ -1944,17 +2209,67 @@ def _extract_subtitle_tracks(info_dict: dict) -> list[dict]:
                 continue
             is_ai_prefixed = lang.lower().startswith("ai-")
             effective_kind = "auto" if is_ai_prefixed else kind
-            lang_name = format_subtitle_lang_label(lang, chosen.get("name"), is_ai_prefixed)
-            tracks.append({
+            is_translated = _detect_subtitle_track_translation(lang, chosen.get("name"), track_url, effective_kind)
+            lang_family = _normalize_subtitle_lang_family(lang)
+            lang_name = format_subtitle_lang_label(
+                lang,
+                chosen.get("name"),
+                is_ai_prefixed,
+                is_translated=is_translated,
+            )
+            lang_name_zh = format_subtitle_lang_label(
+                lang,
+                chosen.get("name"),
+                is_ai_prefixed,
+                is_translated=is_translated,
+                ui_lang="zh",
+            )
+            lang_name_en = format_subtitle_lang_label(
+                lang,
+                chosen.get("name"),
+                is_ai_prefixed,
+                is_translated=is_translated,
+                ui_lang="en",
+            )
+            src_hint = ""
+            if is_translated and "-" in lang:
+                src_hint = _normalize_subtitle_lang_family(lang.rsplit("-", 1)[-1])
+            raw_tracks.append({
                 "id": f"{effective_kind}:{lang}",
                 "lang": lang,
+                "lang_family": lang_family,
                 "label": lang_name,
+                "label_zh": lang_name_zh,
+                "label_en": lang_name_en,
                 "kind": effective_kind,
+                "is_translated": is_translated,
+                "source_family": src_hint,
                 "ext": ext,
                 "url": track_url,
             })
-    tracks.sort(key=subtitle_lang_sort_key)
-    return tracks
+
+    video_family = _infer_video_primary_lang_family(info_dict, raw_tracks)
+
+    # Collapse duplicate auto-translated tracks targeting the same language (e.g. zh-Hans-de vs zh-Hans-en),
+    # preferring translations sourced from the video's primary language.
+    deduped_tracks: list[dict] = []
+    seen_translated_keys: dict[str, int] = {}
+    for tr in raw_tracks:
+        tr["video_lang"] = video_family
+        if not tr["is_translated"]:
+            deduped_tracks.append(tr)
+            continue
+        target_key = _extract_translated_target_code(tr["lang"]) or tr["lang_family"]
+        existing_idx = seen_translated_keys.get(target_key)
+        matches_src = bool(video_family and tr.get("source_family") == video_family)
+        if existing_idx is None:
+            seen_translated_keys[target_key] = len(deduped_tracks)
+            deduped_tracks.append(tr)
+        elif matches_src and deduped_tracks[existing_idx].get("source_family") != video_family:
+            deduped_tracks[existing_idx] = tr
+
+    deduped_tracks.sort(key=lambda t: subtitle_lang_sort_key(t, video_family=video_family))
+    return deduped_tracks
 
 
 def _asr_payload_fields(asr_info: dict) -> dict:
@@ -2344,16 +2659,25 @@ def remove_dir(path: str):
         pass
 
 @app.get("/api/download")
-def download_best_quality(url: str, background_tasks: BackgroundTasks, filename: Optional[str] = Query(None)):
+def download_best_quality(
+    url: str,
+    background_tasks: BackgroundTasks,
+    filename: Optional[str] = None,
+    referer: Optional[str] = None,
+):
     url = _validate_http_url(url)
     dl_dir = DOWNLOADS_DIR
     os.makedirs(dl_dir, exist_ok=True)
     file_id = str(uuid.uuid4())
     outtmpl = os.path.join(dl_dir, f"{file_id}.%(ext)s")
 
-    def do_download(force_ffmpeg: bool = False):
+    def do_download(force_ffmpeg: bool = False, chunk_http: bool = False):
         ydl_opts = build_video_ydl_opts(
-            download=True, outtmpl=outtmpl, force_ffmpeg=force_ffmpeg
+            download=True,
+            outtmpl=outtmpl,
+            force_ffmpeg=force_ffmpeg,
+            chunk_http=chunk_http,
+            referer=referer,
         )
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(url, download=True)
@@ -2375,7 +2699,7 @@ def download_best_quality(url: str, background_tasks: BackgroundTasks, filename:
             )
 
     try:
-        return do_download()
+        return do_download(chunk_http=is_bilibili_url(url))
     except BaseException as e:
         # Catch SystemExit too: sandbox/guard hooks may raise it during
         # yt-dlp fragment cleanup, which would otherwise become a bare 500.
@@ -2478,21 +2802,21 @@ def run_batch_video_download(batch_id: str, urls: list):
                 "msg": f"Downloading video {current_idx}/{total_urls}"
             })
 
-    base_opts = build_video_ydl_opts(
-        download=True,
-        outtmpl=os.path.join(batch_dir, '%(title)s_%(id)s.%(ext)s'),
-        progress_hooks=[progress_hook],
-        restrict_filenames=True,
-    )
-
     try:
         for index, url in enumerate(urls):
             if cancel_ev.is_set():
                 break
             progress_data[batch_id]['current_item'] = index + 1
             progress_data[batch_id]['msg'] = f"Processing {index+1}/{len(urls)}..."
+            item_opts = build_video_ydl_opts(
+                download=True,
+                outtmpl=os.path.join(batch_dir, '%(title)s_%(id)s.%(ext)s'),
+                progress_hooks=[progress_hook],
+                restrict_filenames=True,
+                chunk_http=is_bilibili_url(url),
+            )
             try:
-                with yt_dlp.YoutubeDL(base_opts) as ydl:
+                with yt_dlp.YoutubeDL(item_opts) as ydl:
                     ydl.download([url])
                 succeeded += 1
             except BatchCancelledError:
@@ -2741,6 +3065,27 @@ _desktop_executor = concurrent.futures.ThreadPoolExecutor(max_workers=3, thread_
 _ANSI_ESCAPE_RE = re.compile(r"\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])")
 
 
+def _count_active_desktop_tasks() -> int:
+    with _desktop_tasks_lock:
+        return sum(
+            1
+            for t in _desktop_tasks.values()
+            if t.get("status") in ("queued", "downloading", "processing", "merging")
+        )
+
+
+desktop_updater = DesktopUpdater(
+    data_dir=DATA_DIR,
+    cloud_check=is_cloud_deployment,
+    active_tasks_check=_count_active_desktop_tasks,
+)
+
+
+@app.on_event("startup")
+def _start_desktop_updater_on_startup() -> None:
+    desktop_updater.start_background_loop()
+
+
 class _DesktopDownloadCancelled(Exception):
     """Raised inside progress hooks or stream loops when a task is cancelled."""
 
@@ -2868,6 +3213,24 @@ def get_desktop_settings():
 def update_desktop_settings(payload: DesktopSettingsUpdate):
     updated = _save_desktop_settings(payload.model_dump(exclude_none=True))
     return _settings_response_payload(updated)
+
+
+@app.get("/api/desktop/update/status")
+def desktop_update_status():
+    return desktop_updater.get_status()
+
+
+@app.post("/api/desktop/update/check")
+def desktop_update_check(force: bool = False):
+    if force:
+        return desktop_updater.check_and_stage_sync(force=True)
+    desktop_updater.trigger_check_async(force=False)
+    return desktop_updater.get_status()
+
+
+@app.post("/api/desktop/update/apply")
+def desktop_update_apply():
+    return desktop_updater.apply_update()
 
 
 def _pick_native_folder(initial_dir: str) -> tuple[Optional[str], bool, Optional[str]]:
@@ -3149,31 +3512,76 @@ def _source_type_from_content_type(content_type: str) -> Optional[str]:
     return None
 
 
+def _select_display_subtitle_tracks(subtitle_tracks: Optional[list], limit: int = 3) -> list[dict]:
+    tracks = list(subtitle_tracks or [])
+    if len(tracks) <= limit:
+        return tracks
+    chosen: list[dict] = []
+    chosen_ids: set[str] = set()
+    chosen_families: set[str] = set()
+
+    def _pick(predicate, *, allow_dup_family: bool = False) -> None:
+        for tr in tracks:
+            if len(chosen) >= limit:
+                return
+            tid = str(tr.get("id") or tr.get("lang") or "")
+            fam = tr.get("lang_family") or _normalize_subtitle_lang_family(tr.get("lang"))
+            if not tid or tid in chosen_ids:
+                continue
+            if not allow_dup_family and fam and fam in chosen_families:
+                continue
+            if predicate(tr):
+                chosen.append(tr)
+                chosen_ids.add(tid)
+                if fam:
+                    chosen_families.add(fam)
+
+    # 1) Always surface the top-ranked native / primary subtitle first
+    _pick(lambda _tr: True)
+    # 2) Ensure native zh and native en appear if available (different family from #1)
+    _pick(lambda tr: not tr.get("is_translated") and tr.get("lang_family") == "zh")
+    _pick(lambda tr: not tr.get("is_translated") and tr.get("lang_family") == "en")
+    # 3) Surface translated zh / en fallback if slots remain
+    _pick(lambda tr: tr.get("lang_family") == "zh")
+    _pick(lambda tr: tr.get("lang_family") == "en")
+    # 4) Fill remaining slots with other languages first, then allow same-family fallback if needed
+    _pick(lambda _tr: True)
+    _pick(lambda _tr: True, allow_dup_family=True)
+    return chosen
+
+
 def _formats_for_source_type(source_type: str, info: Optional[dict] = None, subtitle_tracks: Optional[list] = None) -> tuple[list[dict], str]:
+    info_dict = info or {}
     if source_type == "image":
-        return [{"id": "image:original", "label": "Original Image"}], "image:original"
+        return [{"id": "image:original", "label": "Original Image", "ext": "IMG", "size_bytes": int(info_dict.get("filesize") or 0)}], "image:original"
     if source_type == "subtitle":
         return [
-            {"id": "subtitle:srt", "label": "SRT Subtitle"},
-            {"id": "subtitle:vtt", "label": "VTT Subtitle"},
-            {"id": "subtitle:txt", "label": "TXT Transcript"},
+            {"id": "subtitle:srt", "label": "SRT Subtitle", "ext": "SRT", "size_bytes": 0},
+            {"id": "subtitle:vtt", "label": "VTT Subtitle", "ext": "VTT", "size_bytes": 0},
+            {"id": "subtitle:txt", "label": "TXT Transcript", "ext": "TXT", "size_bytes": 0},
         ], "subtitle:srt"
     if source_type == "file":
-        return [{"id": "file:original", "label": "Original File"}], "file:original"
+        return [{"id": "file:original", "label": "Original File", "ext": str(info_dict.get("ext") or "FILE").upper(), "size_bytes": int(info_dict.get("filesize") or 0)}], "file:original"
     if source_type == "audio":
-        return [
-            {"id": "audio:mp3", "label": "Audio MP3"},
-            {"id": "audio:m4a", "label": "Audio M4A"},
-            {"id": "audio:best", "label": "Original Audio"},
-        ], "audio:mp3"
+        a_est = _estimate_variant_bytes(info_dict, audio_only=True)
+        out = [
+            {"id": "audio:mp3", "label": "Audio MP3", "label_zh": "MP3 音频", "label_en": "Audio MP3", "ext": "MP3", "size_bytes": a_est},
+            {"id": "audio:m4a", "label": "Audio M4A", "label_zh": "M4A 音频", "label_en": "Audio M4A", "ext": "M4A", "size_bytes": a_est},
+            {"id": "audio:best", "label": "Original Audio", "label_zh": "原音质音频", "label_en": "Original Audio", "ext": str(info_dict.get("ext") or "AUDIO").upper(), "size_bytes": a_est},
+        ]
+        if info_dict.get("thumbnail") or info_dict.get("thumbnails") or not info_dict.get("formats"):
+            out.append({"id": "cover:image", "label": "Cover Image", "label_zh": "封面图片", "label_en": "Cover Image", "ext": "JPG", "size_bytes": 0})
+        return out, "audio:mp3"
     if source_type == "live":
         return [
-            {"id": "best", "label": "Live Stream (MP4)"},
-            {"id": "audio:mp3", "label": "Live Audio (MP3)"},
+            {"id": "best", "label": "Live Stream (MP4)", "label_zh": "直播流 (MP4)", "label_en": "Live Stream (MP4)", "ext": "MP4", "size_bytes": 0},
+            {"id": "audio:mp3", "label": "Live Audio (MP3)", "label_zh": "直播音频 (MP3)", "label_en": "Live Audio (MP3)", "ext": "MP3", "size_bytes": 0},
+            {"id": "cover:image", "label": "Cover Image", "label_zh": "封面图片", "label_en": "Cover Image", "ext": "JPG", "size_bytes": 0},
         ], "best"
 
-    formats_out: list[dict] = [{"id": "best", "label": "Best Quality (MP4)"}]
-    raw_formats = (info or {}).get("formats") or []
+    best_est = _estimate_variant_bytes(info_dict)
+    formats_out: list[dict] = [{"id": "best", "label": "Best Quality (MP4)", "ext": "MP4", "size_bytes": best_est}]
+    raw_formats = info_dict.get("formats") or []
     res_map: dict[int, set[str]] = {}
     for fmt in raw_formats:
         if fmt.get("vcodec") == "none":
@@ -3209,23 +3617,34 @@ def _formats_for_source_type(source_type: str, info: Optional[dict] = None, subt
             if matched_h in added_buckets:
                 continue
             added_buckets.add(matched_h)
+            bucket_est = _estimate_variant_bytes(info_dict, height=matched_h)
             if "webm" in exts and "mp4" not in exts:
-                formats_out.append({"id": f"height:{matched_h}:webm", "label": f"{matched_label}-WEBM"})
+                formats_out.append({"id": f"height:{matched_h}:webm", "label": f"{matched_label}-WEBM", "ext": "WEBM", "size_bytes": bucket_est})
             else:
-                formats_out.append({"id": f"height:{matched_h}", "label": f"{matched_label} MP4"})
+                formats_out.append({"id": f"height:{matched_h}", "label": f"{matched_label} MP4", "ext": "MP4", "size_bytes": bucket_est})
                 if matched_h >= 2160 and "webm" in exts:
-                    formats_out.append({"id": f"height:{matched_h}:webm", "label": f"{matched_label}-WEBM"})
+                    formats_out.append({"id": f"height:{matched_h}:webm", "label": f"{matched_label}-WEBM", "ext": "WEBM", "size_bytes": bucket_est})
     else:
         formats_out.extend([
-            {"id": "height:1080", "label": "1080P MP4"},
-            {"id": "height:720", "label": "720P MP4"},
+            {"id": "height:1080", "label": "1080P MP4", "ext": "MP4", "size_bytes": best_est},
+            {"id": "height:720", "label": "720P MP4", "ext": "MP4", "size_bytes": 0},
         ])
 
-    formats_out.append({"id": "audio:mp3", "label": "Audio MP3"})
-    for tr in (subtitle_tracks or [])[:3]:
+    mp3_est = _estimate_variant_bytes(info_dict, audio_only=True)
+    formats_out.append({"id": "audio:mp3", "label": "Audio MP3", "label_zh": "MP3 音频", "label_en": "Audio MP3", "ext": "MP3", "size_bytes": mp3_est})
+    if info_dict.get("thumbnail") or info_dict.get("thumbnails") or not raw_formats:
+        formats_out.append({"id": "cover:image", "label": "Cover Image", "label_zh": "封面图片", "label_en": "Cover Image", "ext": "JPG", "size_bytes": 0})
+    for tr in _select_display_subtitle_tracks(subtitle_tracks, limit=3):
+        sub_ext = str(tr.get("ext", "vtt")).upper()
+        zh_sub = tr.get("label_zh") or tr.get("label") or tr["lang"]
+        en_sub = tr.get("label_en") or tr.get("label") or tr["lang"]
         formats_out.append({
             "id": f"subtitle:track:{tr['lang']}:{tr.get('ext', 'vtt')}",
             "label": f"Subtitle · {tr.get('label') or tr['lang']}",
+            "label_zh": f"字幕 · {zh_sub}",
+            "label_en": f"Subtitle · {en_sub}",
+            "ext": sub_ext,
+            "size_bytes": 0,
         })
     return formats_out, "best"
 
@@ -3270,6 +3689,81 @@ def _resolve_entry_url(entry: dict, parent_url: str) -> str:
     return raw_url or parent_url
 
 
+_desktop_subtitle_tracks_cache: "OrderedDict[str, tuple[float, list[dict], str]]" = OrderedDict()
+_desktop_subtitle_cache_lock = threading.Lock()
+
+
+def _cache_desktop_subtitle_tracks(urls: list[str], tracks: list[dict], title: str) -> None:
+    if not tracks:
+        return
+    now = time.monotonic()
+    with _desktop_subtitle_cache_lock:
+        for raw in urls:
+            key = str(raw or "").strip()
+            if not key:
+                continue
+            _desktop_subtitle_tracks_cache[key] = (now, tracks, title)
+            _desktop_subtitle_tracks_cache.move_to_end(key)
+        while len(_desktop_subtitle_tracks_cache) > 120:
+            _desktop_subtitle_tracks_cache.popitem(last=False)
+
+
+def _get_cached_desktop_subtitle_tracks(url: str) -> tuple[list[dict], str]:
+    key = str(url or "").strip()
+    if not key:
+        return [], ""
+    now = time.monotonic()
+    with _desktop_subtitle_cache_lock:
+        entry = _desktop_subtitle_tracks_cache.get(key)
+        if not entry:
+            return [], ""
+        ts, tracks, title = entry
+        if now - ts > 600:
+            _desktop_subtitle_tracks_cache.pop(key, None)
+            return [], ""
+        return tracks, title
+
+
+def _format_subtitle_download_error(
+    exc: Exception,
+    *,
+    chosen_track: Optional[dict],
+    native_track: Optional[dict],
+) -> str:
+    raw = str(exc or "").strip()
+    low = raw.lower()
+    is_429 = "429" in low or "too many requests" in low
+
+    native_fam = (native_track or {}).get("lang_family") or _normalize_subtitle_lang_family((native_track or {}).get("lang"))
+    chosen_fam = (chosen_track or {}).get("lang_family") or _normalize_subtitle_lang_family((chosen_track or {}).get("lang"))
+    is_mismatch = bool(
+        chosen_track
+        and native_track
+        and (
+            chosen_track.get("is_translated")
+            or (native_fam and chosen_fam and native_fam != chosen_fam and not native_track.get("is_translated"))
+        )
+    )
+    native_label = (native_track or {}).get("label") or "原语言"
+    chosen_label = (chosen_track or {}).get("label") or "所选字幕"
+
+    if is_mismatch and is_429:
+        return (
+            f"字幕语言不匹配且触发限流 (429)：当前视频原语言字幕为「{native_label}」，"
+            f"你选择的「{chosen_label}」属于跨语言翻译字幕，易被平台接口拦截。"
+            f"建议改选原语言字幕「{native_label}」下载，或使用「字幕」页本地 AI 识别"
+        )
+    if is_mismatch:
+        return (
+            f"字幕下载失败：当前视频原语言字幕为「{native_label}」，"
+            f"所选跨语言字幕「{chosen_label}」获取受限（{raw or '无法提取'}）。"
+            f"建议改选原语言字幕「{native_label}」下载"
+        )
+    if is_429:
+        return "平台字幕接口触发限流 (429)：请求过于频繁，建议稍后重试或同步登录 Cookies 后再试"
+    return raw or "Subtitle download failed"
+
+
 def _build_parsed_item(info: dict, original_url: str, *, is_flat: bool = False) -> dict:
     item_url = info.get("webpage_url") or original_url
     source_type = _detect_source_type(info)
@@ -3277,6 +3771,12 @@ def _build_parsed_item(info: dict, original_url: str, *, is_flat: bool = False) 
     formats, default_format = _formats_for_source_type(source_type, info=info, subtitle_tracks=subtitle_tracks)
     thumbnail = pick_best_thumbnail_url(info, item_url)
     title = info.get("title") or info.get("id") or _filename_from_url(item_url)[0]
+    if subtitle_tracks:
+        _cache_desktop_subtitle_tracks([item_url, original_url], subtitle_tracks, str(title))
+    default_entry = next((f for f in formats if f["id"] == default_format), formats[0] if formats else {})
+    est_size = int(default_entry.get("size_bytes") or 0)
+    if est_size <= 0 and not is_flat:
+        _, est_size = extract_media_format_and_size(info)
     return {
         "id": str(uuid.uuid4()),
         "media_id": str(info.get("id") or ""),
@@ -3284,6 +3784,8 @@ def _build_parsed_item(info: dict, original_url: str, *, is_flat: bool = False) 
         "url": item_url,
         "original_url": original_url,
         "source_type": source_type,
+        "format_ext": str(default_entry.get("ext") or source_type.upper()),
+        "filesize": est_size,
         "thumbnail": thumbnail,
         "duration": info.get("duration") or 0,
         "uploader": info.get("uploader") or info.get("channel") or "",
@@ -3338,11 +3840,306 @@ def _try_direct_url_item(url: str, *, require_known_ext: bool = False) -> Option
     }
 
 
+def _normalize_bili_pic(pic: Optional[str]) -> str:
+    val = str(pic or "").strip()
+    if val.startswith("//"):
+        return "https:" + val
+    if val.startswith("http://"):
+        return "https://" + val[len("http://"):]
+    return val
+
+
+def _fetch_bilibili_uploader_name(mid: str, headers: dict, cookies: Optional[dict]) -> str:
+    try:
+        resp = requests.get(
+            "https://api.bilibili.com/x/web-interface/card",
+            params={"mid": mid},
+            headers=headers,
+            cookies=cookies,
+            timeout=4,
+        )
+        if resp.status_code == 200:
+            card = ((resp.json() or {}).get("data") or {}).get("card") or {}
+            return str(card.get("name") or "").strip()
+    except Exception:
+        pass
+    return ""
+
+
+def _fetch_bilibili_space_list(url: str, max_items: int) -> Optional[dict]:
+    """Fetch Bilibili space season/series archive list with real titles, durations, covers, and uploader."""
+    m = re.search(r"space\.bilibili\.com/(\d+)/lists/(\d+)", url or "", re.IGNORECASE)
+    if not m:
+        return None
+    mid, list_id = m.group(1), m.group(2)
+    qs = parse_qs(urlparse(url).query)
+    list_type = str((qs.get("type") or ["season"])[-1]).strip().lower()
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36",
+        "Referer": f"https://space.bilibili.com/{mid}/lists/{list_id}",
+    }
+    cookies = get_requests_cookies() if os.path.isfile(COOKIE_FILE) else None
+
+    def _call_archives(kind: str) -> tuple[list[dict], dict]:
+        if kind == "series":
+            api_url = "https://api.bilibili.com/x/series/archives"
+            params = {"mid": mid, "series_id": list_id, "pn": 1, "ps": min(max_items, 100)}
+        else:
+            api_url = "https://api.bilibili.com/x/polymer/web-space/seasons_archives_list"
+            params = {"mid": mid, "season_id": list_id, "page_num": 1, "page_size": min(max_items, 100)}
+        r = requests.get(api_url, params=params, headers=headers, cookies=cookies, timeout=6)
+        if r.status_code != 200:
+            return [], {}
+        data = (r.json() or {}).get("data") or {}
+        return list(data.get("archives") or []), dict(data.get("meta") or {})
+
+    order = ["series", "season"] if list_type == "series" else ["season", "series"]
+    archives: list[dict] = []
+    meta: dict = {}
+    for kind in order:
+        try:
+            archives, meta = _call_archives(kind)
+            if archives:
+                break
+        except Exception:
+            continue
+    if not archives:
+        return None
+
+    uploader = _fetch_bilibili_uploader_name(mid, headers, cookies)
+    entries = []
+    for arc in archives[:max_items]:
+        bvid = str(arc.get("bvid") or "").strip()
+        if not bvid:
+            continue
+        vid_url = f"https://www.bilibili.com/video/{bvid}"
+        entries.append({
+            "id": bvid,
+            "bvid": bvid,
+            "webpage_url": vid_url,
+            "url": vid_url,
+            "title": str(arc.get("title") or "").strip(),
+            "duration": int(arc.get("duration") or 0),
+            "thumbnail": _normalize_bili_pic(arc.get("pic")),
+            "uploader": uploader,
+            "ie_key": "BiliBili",
+        })
+    if not entries:
+        return None
+    return {
+        "title": str(meta.get("name") or meta.get("title") or "").strip(),
+        "uploader": uploader,
+        "thumbnail": _normalize_bili_pic(meta.get("cover")) or entries[0].get("thumbnail") or "",
+        "entries": entries,
+    }
+
+
+def _apply_clean_entry_fallbacks(
+    entry_copy: dict,
+    *,
+    entry_url: str,
+    part_meta: Optional[dict],
+    parent_title: str,
+    parent_uploader: str,
+    parent_thumb: str,
+    bili_meta_by_id: dict[str, dict],
+    idx: int,
+) -> None:
+    vid_id = str(entry_copy.get("bvid") or entry_copy.get("id") or "").strip()
+    bili_entry = bili_meta_by_id.get(vid_id) if vid_id else None
+    raw_title = str(entry_copy.get("title") or "").strip()
+    is_placeholder_title = not raw_title or bool(re.fullmatch(r"Part\s+\d+", raw_title, re.IGNORECASE))
+    if bili_entry:
+        if is_placeholder_title and bili_entry.get("title"):
+            entry_copy["title"] = bili_entry["title"]
+            is_placeholder_title = False
+        if not entry_copy.get("duration") and bili_entry.get("duration"):
+            entry_copy["duration"] = bili_entry["duration"]
+        if not entry_copy.get("thumbnail") and bili_entry.get("thumbnail"):
+            entry_copy["thumbnail"] = bili_entry["thumbnail"]
+        if not entry_copy.get("uploader") and bili_entry.get("uploader"):
+            entry_copy["uploader"] = bili_entry["uploader"]
+
+    if is_placeholder_title:
+        resolved_title = ""
+        if part_meta and part_meta.get("title"):
+            ep_title = str(part_meta["title"]).strip()
+            if ep_title and not re.fullmatch(r"Part\s+\d+", ep_title, re.IGNORECASE):
+                resolved_title = ep_title
+        if not resolved_title and parent_title:
+            resolved_title = f"{parent_title} · #{idx}"
+        if resolved_title:
+            entry_copy["title"] = resolved_title
+
+    if not entry_copy.get("duration") and part_meta and part_meta.get("duration"):
+        entry_copy["duration"] = part_meta["duration"]
+    if not entry_copy.get("uploader") and not entry_copy.get("channel") and parent_uploader:
+        entry_copy["uploader"] = parent_uploader
+    if not pick_best_thumbnail_url(entry_copy, entry_url) and parent_thumb:
+        entry_copy["thumbnail"] = parent_thumb
+
+
+def _probe_entry_detail_item(entry_copy: dict, entry_url: str) -> dict:
+    """Fetch full per-video metadata so channel rows carry exact titles, durations, sizes, and uploader."""
+    opts = build_video_ydl_opts(download=False)
+    opts["noplaylist"] = True
+    opts["writesubtitles"] = True
+    opts["writeautomaticsub"] = True
+    opts["socket_timeout"] = 8
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            detail = ydl.extract_info(entry_url, download=False)
+        if detail and isinstance(detail, dict):
+            merged = dict(detail)
+            for key in ("title", "duration", "uploader", "channel", "thumbnail"):
+                if not merged.get(key) and entry_copy.get(key):
+                    merged[key] = entry_copy[key]
+            merged["webpage_url"] = detail.get("webpage_url") or entry_url
+            return _build_parsed_item(merged, entry_url, is_flat=False)
+    except Exception:
+        pass
+    return _build_parsed_item(entry_copy, entry_url, is_flat=True)
+
+
+def _enrich_collection_entries(entry_pairs: list[tuple[dict, str]], enrich_limit: int = 12) -> list[dict]:
+    """Concurrently enrich the leading entries of a playlist/channel without stalling large lists."""
+    head = entry_pairs[:enrich_limit]
+    tail = entry_pairs[enrich_limit:]
+    results: list[dict] = []
+    if head:
+        workers = min(6, len(head))
+        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = [pool.submit(_probe_entry_detail_item, ec, eu) for ec, eu in head]
+            for fut, (ec, eu) in zip(futures, head):
+                try:
+                    results.append(fut.result())
+                except Exception:
+                    results.append(_build_parsed_item(ec, eu, is_flat=True))
+    for ec, eu in tail:
+        results.append(_build_parsed_item(ec, eu, is_flat=True))
+    return results
+
+
 class DesktopParseRequest(BaseModel):
     urls: list[str] = Field(default_factory=list)
     url: Optional[str] = None
     mode: str = "download"
     max_items: int = 50
+
+
+def _parse_single_desktop_url(raw_url: str, mode: str, max_items: int) -> tuple[list[dict], list[dict]]:
+    url_items: list[dict] = []
+    url_errors: list[dict] = []
+    try:
+        url = _validate_http_url(raw_url)
+    except HTTPException as exc:
+        return [], [{"url": raw_url, "error": str(exc.detail)}]
+
+    if mode == "download":
+        direct_item = _try_direct_url_item(url, require_known_ext=True)
+        if direct_item:
+            return [direct_item], []
+
+    is_collection = (mode == "channel") or _is_collection_url(url)
+    ydl_opts = build_video_ydl_opts(download=False)
+    ydl_opts["writesubtitles"] = True
+    ydl_opts["writeautomaticsub"] = True
+    if is_collection:
+        ydl_opts["noplaylist"] = False
+        ydl_opts["extract_flat"] = "in_playlist"
+        ydl_opts["playlistend"] = max_items
+    else:
+        ydl_opts["noplaylist"] = True
+
+    bili_space_data = _fetch_bilibili_space_list(url, max_items) if is_collection else None
+
+    try:
+        info_dict = None
+        yt_err = None
+        try:
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                info_dict = ydl.extract_info(url, download=False)
+        except Exception as exc:
+            yt_err = exc
+
+        if not info_dict:
+            if bili_space_data:
+                info_dict = bili_space_data
+            elif yt_err:
+                raise yt_err
+            else:
+                raise ValueError("No media metadata returned")
+
+        entries = info_dict.get("entries")
+        if entries is not None:
+            entries_list = [e for e in entries if e]
+            if not entries_list and bili_space_data:
+                entries_list = list(bili_space_data.get("entries") or [])
+            multi_parts = extract_multi_part_info(url, {**info_dict, "entries": entries_list})
+            part_meta_by_url = {
+                p["url"]: p for p in (multi_parts or {}).get("items", []) if p.get("url")
+            }
+            bili_meta_by_id = {
+                str(e.get("id") or ""): e
+                for e in ((bili_space_data or {}).get("entries") or [])
+                if e.get("id")
+            }
+            parent_title = str(info_dict.get("title") or (bili_space_data or {}).get("title") or "").strip()
+            parent_uploader = str(
+                info_dict.get("uploader")
+                or info_dict.get("channel")
+                or (bili_space_data or {}).get("uploader")
+                or ""
+            ).strip()
+            parent_thumb = pick_best_thumbnail_url(info_dict, url) or str((bili_space_data or {}).get("thumbnail") or "")
+            if not parent_thumb and is_bilibili_url(url):
+                bvid = extract_bilibili_bvid(url, info_dict)
+                if bvid:
+                    try:
+                        view_resp = requests.get(
+                            "https://api.bilibili.com/x/web-interface/view",
+                            params={"bvid": bvid},
+                            headers={"User-Agent": "Mozilla/5.0", "Referer": "https://www.bilibili.com/"},
+                            cookies=get_requests_cookies() if os.path.isfile(COOKIE_FILE) else None,
+                            timeout=4,
+                        )
+                        if view_resp.status_code == 200:
+                            pic = ((view_resp.json() or {}).get("data") or {}).get("pic") or ""
+                            parent_thumb = _normalize_bili_pic(pic)
+                    except Exception:
+                        pass
+
+            prepared_entries: list[tuple[dict, str]] = []
+            for idx, entry in enumerate(entries_list[:max_items], start=1):
+                entry_url = _resolve_entry_url(entry, url)
+                entry_copy = dict(entry)
+                entry_copy["webpage_url"] = entry_url
+                part_meta = part_meta_by_url.get(entry_url)
+                _apply_clean_entry_fallbacks(
+                    entry_copy,
+                    entry_url=entry_url,
+                    part_meta=part_meta,
+                    parent_title=parent_title,
+                    parent_uploader=parent_uploader,
+                    parent_thumb=parent_thumb,
+                    bili_meta_by_id=bili_meta_by_id,
+                    idx=idx,
+                )
+                prepared_entries.append((entry_copy, entry_url))
+
+            if not prepared_entries:
+                url_errors.append({"url": url, "error": "No entries found in playlist/channel"})
+            else:
+                url_items.extend(_enrich_collection_entries(prepared_entries, enrich_limit=12))
+        else:
+            url_items.append(_build_parsed_item(info_dict, url, is_flat=False))
+    except Exception as exc:
+        fallback_item = _try_direct_url_item(url, require_known_ext=False)
+        if fallback_item:
+            url_items.append(fallback_item)
+        else:
+            url_errors.append({"url": url, "error": str(exc)})
+    return url_items, url_errors
 
 
 @app.post("/api/desktop/parse")
@@ -3359,94 +4156,17 @@ def desktop_parse_urls(payload: DesktopParseRequest):
     items: list[dict] = []
     errors: list[dict] = []
 
-    for raw_url in urls:
-        try:
-            url = _validate_http_url(raw_url)
-        except HTTPException as exc:
-            errors.append({"url": raw_url, "error": str(exc.detail)})
-            continue
-
-        if mode == "download":
-            direct_item = _try_direct_url_item(url, require_known_ext=True)
-            if direct_item:
-                items.append(direct_item)
-                continue
-
-        is_collection = (mode == "channel") or _is_collection_url(url)
-        ydl_opts = build_video_ydl_opts(download=False)
-        ydl_opts["writesubtitles"] = True
-        ydl_opts["writeautomaticsub"] = True
-        if is_collection:
-            ydl_opts["noplaylist"] = False
-            ydl_opts["extract_flat"] = "in_playlist"
-            ydl_opts["playlistend"] = max_items
-        else:
-            ydl_opts["noplaylist"] = True
-
-        try:
-            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                info_dict = ydl.extract_info(url, download=False)
-            if not info_dict:
-                raise ValueError("No media metadata returned")
-
-            entries = info_dict.get("entries")
-            if entries is not None:
-                entries_list = [e for e in entries if e]
-                multi_parts = extract_multi_part_info(url, {**info_dict, "entries": entries_list})
-                part_meta_by_url = {
-                    p["url"]: p for p in (multi_parts or {}).get("items", []) if p.get("url")
-                }
-                parent_title = str(info_dict.get("title") or "").strip()
-                parent_thumb = pick_best_thumbnail_url(info_dict, url)
-                if not parent_thumb and is_bilibili_url(url):
-                    bvid = extract_bilibili_bvid(url, info_dict)
-                    if bvid:
-                        try:
-                            view_resp = requests.get(
-                                "https://api.bilibili.com/x/web-interface/view",
-                                params={"bvid": bvid},
-                                headers={"User-Agent": "Mozilla/5.0", "Referer": "https://www.bilibili.com/"},
-                                cookies=get_requests_cookies() if os.path.isfile(COOKIE_FILE) else None,
-                                timeout=4,
-                            )
-                            if view_resp.status_code == 200:
-                                pic = ((view_resp.json() or {}).get("data") or {}).get("pic") or ""
-                                if pic.startswith("//"):
-                                    pic = "https:" + pic
-                                parent_thumb = pic
-                        except Exception:
-                            pass
-
-                count = 0
-                for idx, entry in enumerate(entries_list, start=1):
-                    entry_url = _resolve_entry_url(entry, url)
-                    entry_copy = dict(entry)
-                    entry_copy["webpage_url"] = entry_url
-                    part_meta = part_meta_by_url.get(entry_url)
-                    if not entry_copy.get("title"):
-                        if part_meta and part_meta.get("title"):
-                            ep_title = part_meta["title"]
-                            entry_copy["title"] = f"P{part_meta.get('index', idx)} · {ep_title}"
-                        elif parent_title:
-                            entry_copy["title"] = f"{parent_title} · #{idx}"
-                    if not entry_copy.get("duration") and part_meta and part_meta.get("duration"):
-                        entry_copy["duration"] = part_meta["duration"]
-                    if not pick_best_thumbnail_url(entry_copy, entry_url) and parent_thumb:
-                        entry_copy["thumbnail"] = parent_thumb
-                    items.append(_build_parsed_item(entry_copy, entry_url, is_flat=is_collection))
-                    count += 1
-                    if count >= max_items:
-                        break
-                if count == 0:
-                    errors.append({"url": url, "error": "No entries found in playlist/channel"})
-            else:
-                items.append(_build_parsed_item(info_dict, url, is_flat=False))
-        except Exception as exc:
-            fallback_item = _try_direct_url_item(url, require_known_ext=False)
-            if fallback_item:
-                items.append(fallback_item)
-            else:
-                errors.append({"url": url, "error": str(exc)})
+    if len(urls) > 1 and mode == "download":
+        workers = min(4, len(urls))
+        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+            for u_items, u_errs in pool.map(lambda u: _parse_single_desktop_url(u, mode, max_items), urls):
+                items.extend(u_items)
+                errors.extend(u_errs)
+    else:
+        for raw_url in urls:
+            u_items, u_errs = _parse_single_desktop_url(raw_url, mode, max_items)
+            items.extend(u_items)
+            errors.extend(u_errs)
 
     summary = {
         "total": len(items),
@@ -3507,10 +4227,29 @@ def _update_task(task_id: str, **fields) -> Optional[dict]:
         return _snapshot_task(task)
 
 
-def _download_direct_http(url: str, dest_dir: str, title: str, cancel_event: threading.Event, task_id: Optional[str] = None) -> str:
+def _download_direct_http(
+    url: str,
+    dest_dir: str,
+    title: str,
+    cancel_event: threading.Event,
+    task_id: Optional[str] = None,
+    referer_url: Optional[str] = None,
+) -> str:
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36",
+    }
+    low_u = (url or "").lower()
+    low_ref = (referer_url or "").lower()
+    if "hdslb.com" in low_u or "bilibili.com" in low_u or "bilibili.com" in low_ref:
+        headers["Referer"] = "https://www.bilibili.com/"
+    elif "instagram.com" in low_u or "cdninstagram.com" in low_u:
+        headers["Referer"] = "https://www.instagram.com/"
+    elif referer_url and "youtube.com" not in low_u and "ytimg.com" not in low_u:
+        headers["Referer"] = referer_url
+
     resp = requests.get(
         url,
-        headers={"User-Agent": "Mozilla/5.0"},
+        headers=headers,
         cookies=get_requests_cookies(),
         stream=True,
         timeout=30,
@@ -3560,6 +4299,10 @@ def _build_desktop_ydl_opts(
     chunk_http: bool = False,
 ) -> dict:
     fmt = (format_id or "best").strip()
+    if fmt == "audio":
+        fmt = "audio:mp3"
+    elif fmt.lower() in ("1080p", "720p", "480p", "360p", "2160p", "1440p"):
+        fmt = f"height:{fmt[:-1]}"
     if fmt == "audio:mp3":
         return build_audio_ydl_opts(
             outtmpl=outtmpl,
@@ -3618,6 +4361,7 @@ def _run_desktop_download_task(task_id: str) -> None:
         source_type = task["source_type"]
         save_dir = task["save_dir"]
         preset_title = task["title"]
+        preset_thumbnail = task.get("thumbnail") or ""
         subtitle_url = task.get("subtitle_url") or ""
         subtitle_ext = task.get("subtitle_ext") or "vtt"
 
@@ -3671,31 +4415,71 @@ def _run_desktop_download_task(task_id: str) -> None:
             out_fmt = parts[1] if len(parts) >= 2 and parts[1] in ("srt", "vtt", "txt") else "srt"
             target_sub_url = subtitle_url or url
             target_sub_ext = subtitle_ext
+            chosen_track = None
+            native_track = None
             if len(parts) >= 3 and parts[1] == "track":
                 lang = parts[2]
-                info_opts = build_video_ydl_opts(download=False)
-                info_opts["writesubtitles"] = True
-                info_opts["writeautomaticsub"] = True
-                with yt_dlp.YoutubeDL(info_opts) as ydl:
-                    info = ydl.extract_info(url, download=False)
-                resolved_title = info.get("title") or resolved_title
-                tracks = _extract_subtitle_tracks(info)
+                tracks, cached_title = _get_cached_desktop_subtitle_tracks(url)
+                if tracks and cached_title:
+                    resolved_title = cached_title or resolved_title
+                if not tracks:
+                    info_opts = build_video_ydl_opts(download=False)
+                    info_opts["writesubtitles"] = True
+                    info_opts["writeautomaticsub"] = True
+                    with yt_dlp.YoutubeDL(info_opts) as ydl:
+                        info = ydl.extract_info(url, download=False)
+                    resolved_title = info.get("title") or resolved_title
+                    tracks = _extract_subtitle_tracks(info)
+                    if tracks:
+                        _cache_desktop_subtitle_tracks([url], tracks, resolved_title)
+                native_track = next((t for t in tracks if not t.get("is_translated")), tracks[0] if tracks else None)
                 match = next((t for t in tracks if t["lang"] == lang), tracks[0] if tracks else None)
                 if not match:
                     raise ValueError(f"Subtitle track '{lang}' not found")
+                chosen_track = match
                 target_sub_url = match["url"]
                 target_sub_ext = match["ext"]
                 out_fmt = "srt"
-            parsed_sub = fetch_subtitle_text(target_sub_url, target_sub_ext)
+            try:
+                parsed_sub = fetch_subtitle_text(target_sub_url, target_sub_ext)
+                if not parsed_sub.get("cues") and not (parsed_sub.get("plain_text") or "").strip():
+                    raise ValueError("Empty subtitle payload returned")
+            except Exception as sub_exc:
+                raise ValueError(
+                    _format_subtitle_download_error(
+                        sub_exc,
+                        chosen_track=chosen_track,
+                        native_track=native_track,
+                    )
+                ) from sub_exc
             text_key = {"srt": "srt_text", "vtt": "vtt_text", "txt": "plain_text"}[out_fmt]
             sub_tmp = os.path.join(staging_dir, f"{file_id}.{out_fmt}")
             with open(sub_tmp, "w", encoding="utf-8") as fh:
                 fh.write(parsed_sub[text_key])
             final_src = sub_tmp
 
-        elif source_type in ("image", "file") or format_id in ("image:original", "file:original"):
+        elif format_id in ("cover:image", "cover") or (format_id in ("image:original", "image") and source_type != "image"):
+            cover_url = _normalize_bili_pic(preset_thumbnail) if is_bilibili_url(url) or "hdslb.com" in preset_thumbnail else preset_thumbnail
+            if not cover_url:
+                info_opts = build_video_ydl_opts(download=False)
+                with yt_dlp.YoutubeDL(info_opts) as ydl:
+                    info = ydl.extract_info(url, download=False)
+                resolved_title = info.get("title") or resolved_title
+                cover_url = pick_best_thumbnail_url(info, url)
+            if not cover_url:
+                raise ValueError("未检测到可用封面图片")
+            final_src = _download_direct_http(
+                cover_url,
+                staging_dir,
+                resolved_title,
+                cancel_event,
+                task_id=task_id,
+                referer_url=url,
+            )
+
+        elif source_type in ("image", "file") or format_id in ("image:original", "image", "file:original", "file"):
             try:
-                final_src = _download_direct_http(url, staging_dir, resolved_title, cancel_event, task_id=task_id)
+                final_src = _download_direct_http(url, staging_dir, resolved_title, cancel_event, task_id=task_id, referer_url=url)
             except _DesktopDownloadCancelled:
                 raise
             except Exception:
@@ -3755,6 +4539,7 @@ def _run_desktop_download_task(task_id: str) -> None:
             percent=100.0,
             downloaded_bytes=size_bytes,
             total_bytes=size_bytes,
+            file_ext=final_ext.lstrip(".").upper(),
             speed="",
             speed_bytes=0,
             eta="00:00",
@@ -3783,6 +4568,9 @@ def _enqueue_desktop_task(
     save_dir: Optional[str],
     subtitle_url: Optional[str] = None,
     subtitle_ext: Optional[str] = None,
+    duration: float = 0,
+    uploader: Optional[str] = None,
+    filesize: int = 0,
 ) -> dict:
     clean_url = _validate_http_url(url)
     settings = _load_desktop_settings()
@@ -3797,6 +4585,10 @@ def _enqueue_desktop_task(
         "source_type": (source_type or "video").strip().lower(),
         "format_id": (format_id or "best").strip(),
         "thumbnail": thumbnail or "",
+        "duration": duration or 0,
+        "uploader": (uploader or "").strip(),
+        "estimated_bytes": int(filesize or 0),
+        "file_ext": "",
         "subtitle_url": subtitle_url or "",
         "subtitle_ext": subtitle_ext or "vtt",
         "status": "queued",
@@ -3833,6 +4625,9 @@ class DesktopDownloadStartRequest(BaseModel):
     save_dir: Optional[str] = None
     subtitle_url: Optional[str] = None
     subtitle_ext: Optional[str] = None
+    duration: float = 0
+    uploader: Optional[str] = None
+    filesize: int = 0
 
 
 class DesktopDownloadBatchItem(BaseModel):
@@ -3844,6 +4639,9 @@ class DesktopDownloadBatchItem(BaseModel):
     thumbnail: Optional[str] = None
     subtitle_url: Optional[str] = None
     subtitle_ext: Optional[str] = None
+    duration: float = 0
+    uploader: Optional[str] = None
+    filesize: int = 0
 
 
 class DesktopDownloadBatchRequest(BaseModel):
@@ -3864,6 +4662,9 @@ def desktop_download_start(payload: DesktopDownloadStartRequest):
         save_dir=payload.save_dir,
         subtitle_url=payload.subtitle_url,
         subtitle_ext=payload.subtitle_ext,
+        duration=payload.duration,
+        uploader=payload.uploader,
+        filesize=payload.filesize,
     )
     return {"success": True, "task": task}
 
@@ -3884,6 +4685,9 @@ def desktop_download_batch(payload: DesktopDownloadBatchRequest):
             save_dir=payload.save_dir,
             subtitle_url=item.subtitle_url,
             subtitle_ext=item.subtitle_ext,
+            duration=item.duration,
+            uploader=item.uploader,
+            filesize=item.filesize,
         )
         tasks.append(task)
     return {"success": True, "tasks": tasks, "count": len(tasks)}
@@ -3953,6 +4757,31 @@ def _fetch_merge_source(url: str, tmp_dir: str, kind: str) -> tuple[str, str]:
     if not path or not os.path.isfile(path):
         raise FileNotFoundError(f"Failed to download {kind} URL")
     return path, str(info.get("title") or kind)
+
+
+_STREAM_VIDEO_RE = re.compile(r"Stream\s+#\d+:\d+[^:]*:\s*Video:\s*([a-zA-Z0-9_]+)", re.IGNORECASE)
+_STREAM_AUDIO_RE = re.compile(r"Stream\s+#\d+:\d+[^:]*:\s*Audio:\s*([a-zA-Z0-9_]+)", re.IGNORECASE)
+
+
+def _probe_media_stream_codecs(ffmpeg_bin: str, media_path: str) -> dict[str, str]:
+    """Detect primary video and audio codec names using bundled ffmpeg."""
+    try:
+        proc = subprocess.run(
+            [ffmpeg_bin, "-hide_banner", "-i", media_path],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        info = (proc.stderr or "") + "\n" + (proc.stdout or "")
+    except Exception:
+        return {"video": "", "audio": ""}
+
+    v_match = _STREAM_VIDEO_RE.search(info)
+    a_match = _STREAM_AUDIO_RE.search(info)
+    return {
+        "video": v_match.group(1).lower() if v_match else "",
+        "audio": a_match.group(1).lower() if a_match else "",
+    }
 
 
 @app.post("/api/desktop/merge")
@@ -4030,12 +4859,32 @@ async def desktop_merge_media(request: Request):
         else:
             audio_path, _ = _fetch_merge_source(audio_url, tmp_dir, "audio")
 
+        v_codecs = _probe_media_stream_codecs(ffmpeg_bin, video_path)
+        a_codecs = _probe_media_stream_codecs(ffmpeg_bin, audio_path)
+        if not v_codecs["video"]:
+            raise HTTPException(status_code=400, detail="所选视频文件中未检测到有效视频流")
+        if not a_codecs["audio"]:
+            raise HTTPException(status_code=400, detail="所选音频文件中未检测到有效音轨")
+
+        v_tag_args = ["-tag:v", "hvc1"] if v_codecs["video"] == "hevc" else []
         out_tmp = os.path.join(tmp_dir, "merged.mp4")
-        merge_attempts = [
-            ("copy", [ffmpeg_bin, "-y", "-i", video_path, "-i", audio_path, "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "copy", "-movflags", "+faststart", "-shortest", out_tmp]),
-            ("copy-video-aac", [ffmpeg_bin, "-y", "-i", video_path, "-i", audio_path, "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-shortest", out_tmp]),
-            ("transcode", [ffmpeg_bin, "-y", "-i", video_path, "-i", audio_path, "-map", "0:v:0", "-map", "1:a:0", "-c:v", "libx264", "-preset", "veryfast", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-shortest", out_tmp]),
-        ]
+
+        merge_attempts = []
+        # Only raw-copy audio into MP4 when it is already AAC; MP3/Opus/WAV/FLAC copied into MP4
+        # play silently on macOS QuickTime / AVFoundation / Safari, so keep video copy and encode audio to AAC.
+        if a_codecs["audio"] == "aac":
+            merge_attempts.append((
+                "copy",
+                [ffmpeg_bin, "-y", "-i", video_path, "-i", audio_path, "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", *v_tag_args, "-c:a", "copy", "-avoid_negative_ts", "make_zero", "-movflags", "+faststart", "-shortest", out_tmp],
+            ))
+        merge_attempts.append((
+            "copy-video-aac",
+            [ffmpeg_bin, "-y", "-i", video_path, "-i", audio_path, "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", *v_tag_args, "-c:a", "aac", "-b:a", "192k", "-avoid_negative_ts", "make_zero", "-movflags", "+faststart", "-shortest", out_tmp],
+        ))
+        merge_attempts.append((
+            "transcode",
+            [ffmpeg_bin, "-y", "-i", video_path, "-i", audio_path, "-map", "0:v:0", "-map", "1:a:0", "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-avoid_negative_ts", "make_zero", "-movflags", "+faststart", "-shortest", out_tmp],
+        ))
 
         codec_mode = ""
         last_err = ""
@@ -4044,8 +4893,12 @@ async def desktop_merge_media(request: Request):
                 os.remove(out_tmp)
             proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
             if proc.returncode == 0 and os.path.exists(out_tmp) and os.path.getsize(out_tmp) > 0:
-                codec_mode = mode_label
-                break
+                out_codecs = _probe_media_stream_codecs(ffmpeg_bin, out_tmp)
+                if out_codecs["video"] and out_codecs["audio"]:
+                    codec_mode = mode_label
+                    break
+                last_err = "合并结果缺少有效视频或音频流"
+                continue
             lines = (proc.stderr or "").strip().splitlines()
             last_err = lines[-1] if lines else "FFmpeg merge failed"
 

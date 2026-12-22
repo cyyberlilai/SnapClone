@@ -60,7 +60,7 @@ const I18N = {
     video: 'Video',
     audio: 'Audio',
     orderNewest: 'Newest',
-    orderSize: 'Size ↓',
+    orderSize: 'Size',
     rescanTooltip: 'Rescan page',
     snapExtract: 'SnapClone Extract',
     snapExtracting: 'Extracting...',
@@ -232,6 +232,19 @@ function applyTheme(theme) {
   document.documentElement.classList.toggle('dark-mode', theme === 'dark');
 }
 
+function updateOrderButton() {
+  const labelEl = document.getElementById('orderLabel');
+  const iconEl = document.getElementById('orderIcon');
+  if (labelEl) {
+    labelEl.textContent = sortMode === 'size' ? t('orderSize') : t('orderNewest');
+  }
+  if (iconEl) {
+    iconEl.innerHTML = sortMode === 'size'
+      ? '<path d="M3 6h13"></path><path d="M3 12h9"></path><path d="M3 18h5"></path><path d="M18 8v12"></path><path d="m15 17 3 3 3-3"></path>'
+      : '<circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15.5 14"></polyline>';
+  }
+}
+
 function applyTranslations() {
   document.getElementById('rescanBtn').setAttribute('data-tooltip', t('rescanTooltip'));
   document.getElementById('snapExtractText').textContent = t('snapExtract');
@@ -269,7 +282,7 @@ function applyTranslations() {
   document.getElementById('syncCookiesBtn').setAttribute('data-tooltip', t('syncCookiesTooltip'));
   document.getElementById('settingsBtn').setAttribute('data-tooltip', t('settingsTooltip'));
   document.getElementById('clearBtn').setAttribute('data-tooltip', t('clearTooltip'));
-  document.getElementById('orderLabel').textContent = sortMode === 'size' ? t('orderSize') : t('orderNewest');
+  updateOrderButton();
 }
 
 let toastTimer = null;
@@ -391,6 +404,7 @@ function getHistoryItems() {
       kind: h.kind || 'video',
       format: h.format || 'MP4',
       sizeBytes: Number(h.sizeBytes) || 0,
+      duration: Number(h.duration) || 0,
       filename: h.filename || h.title || targetUrl,
       poster: h.thumbnail || '',
       source: 'snapclone',
@@ -441,13 +455,17 @@ async function downloadItem(item) {
     return;
   }
 
+  const pageReferer = (item.pageUrl || activeTab?.url || '').trim();
+  const refererParam = /^https?:/i.test(pageReferer) ? { referer: pageReferer } : {};
+
   const isStream = item.format === 'M3U8' || item.format === 'MPD';
   if (isStream) {
     await openSnapCloneTabDownload(
       '/api/download',
       {
         url: item.url,
-        ...(customFilename ? { filename: customFilename } : {})
+        ...(customFilename ? { filename: customFilename } : {}),
+        ...refererParam
       },
       'hlsSentToast'
     );
@@ -466,7 +484,8 @@ async function downloadItem(item) {
       '/api/download',
       {
         url: item.url,
-        ...(customFilename ? { filename: customFilename } : {})
+        ...(customFilename ? { filename: customFilename } : {}),
+        ...refererParam
       },
       'hlsSentToast'
     );
@@ -544,25 +563,20 @@ async function renderExtractedCard(data) {
   resultEl.classList.remove('hidden');
 }
 
-function formatMediaLocationTag(rawUrl, filename) {
-  if (!rawUrl || !/^https?:/i.test(rawUrl)) return '';
-  try {
-    const parsed = new URL(rawUrl);
-    const host = parsed.hostname.replace(/^www\./i, '');
-    const hintKey = ['itag', 'quality', 'res', 'fmt', 'label'].find((k) => parsed.searchParams.get(k));
-    if (hintKey) {
-      return `${hintKey}=${parsed.searchParams.get(hintKey)} · ${host}`;
-    }
-    const segs = parsed.pathname.split('/').filter(Boolean);
-    const baseName = (filename || '').trim().toLowerCase();
-    const usable = segs.length > 0 && baseName && segs[segs.length - 1].toLowerCase() === baseName
-      ? segs.slice(0, -1)
-      : segs;
-    const tail = usable.slice(-2).join('/');
-    return tail ? `${tail} · ${host}` : host;
-  } catch {
-    return '';
-  }
+function formatDuration(sec) {
+  const s = Math.floor(Number(sec) || 0);
+  if (!Number.isFinite(s) || s <= 0) return '';
+  const hrs = Math.floor(s / 3600);
+  const mins = Math.floor((s % 3600) / 60);
+  const secs = s % 60;
+  const pad = (n) => String(n).padStart(2, '0');
+  return hrs > 0 ? `${hrs}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
+}
+
+function buildMediaMetaText(item) {
+  const durStr = formatDuration(item.duration);
+  const sizeStr = formatBytes(item.sizeBytes);
+  return [item.format, durStr, sizeStr].filter(Boolean).join(' · ');
 }
 
 function revealThumbMedia(thumbBtn, mediaEl) {
@@ -630,6 +644,11 @@ function createMediaCard(item) {
           revealThumbMedia(thumbBtn, vid);
         } else if (thumbBtn.contains(vid)) {
           vid.remove();
+        }
+        if (Number.isFinite(vid.duration) && vid.duration > 0 && !item.duration) {
+          item.duration = Math.floor(vid.duration);
+          const metaEl = card.querySelector('.media-meta');
+          if (metaEl) metaEl.textContent = buildMediaMetaText(item);
         }
       }, { once: true });
       vid.addEventListener('error', () => {
@@ -713,12 +732,7 @@ function createMediaCard(item) {
 
     const metaText = document.createElement('span');
     metaText.className = 'media-meta';
-    const sizeStr = formatBytes(item.sizeBytes);
-    const locTag = formatMediaLocationTag(item.url, item.filename);
-    const metaParts = [item.format];
-    if (sizeStr) metaParts.push(sizeStr);
-    if (locTag) metaParts.push(locTag);
-    metaText.textContent = metaParts.join(' · ');
+    metaText.textContent = buildMediaMetaText(item);
     metaText.title = item.url || '';
 
     const actions = document.createElement('div');
@@ -884,6 +898,7 @@ async function extractWithSnapClone() {
       kind: 'video',
       format: data.format || 'MP4',
       sizeBytes: Number(data.filesize) || 0,
+      duration: Number(data.duration) || 0,
       source: 'snapclone',
       timestamp: Date.now()
     };
@@ -1090,7 +1105,7 @@ async function init() {
 
   document.getElementById('orderBtn').addEventListener('click', () => {
     sortMode = sortMode === 'newest' ? 'size' : 'newest';
-    document.getElementById('orderLabel').textContent = sortMode === 'size' ? t('orderSize') : t('orderNewest');
+    updateOrderButton();
     renderList();
   });
 
