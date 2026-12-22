@@ -24,7 +24,6 @@
     <div class="desktop-app" id="desktopApp">
         <!-- Left Sidebar -->
         <aside class="sidebar" id="sidebar" aria-label="Primary Navigation">
-            <div class="sidebar-titlebar-strip pywebview-drag-region" aria-hidden="true"></div>
             <div class="sidebar-top">
                 <div class="brand-wrap">
                     <svg class="brand-logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" aria-hidden="true">
@@ -141,6 +140,7 @@
         <div class="main-shell">
             <!-- Global Top Utility Bar -->
             <div class="global-topbar">
+                <div class="topbar-drag-left pywebview-drag-region" aria-hidden="true"></div>
                 <div class="global-topbar-left">
                     <button type="button" id="sidebarToggleBtn" class="icon-pill-btn sidebar-toggle-pill" data-i18n-title="collapseSidebar" title="Collapse sidebar" aria-label="Toggle sidebar" aria-expanded="true">
                         <svg id="sidebarIconCollapse" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -153,6 +153,22 @@
                             <line x1="9" y1="4" x2="9" y2="20"></line>
                         </svg>
                     </button>
+                    <div class="topbar-brand pywebview-drag-region" aria-hidden="true">
+                        <svg class="topbar-brand-logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+                            <defs>
+                                <linearGradient id="topbarLogoGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                                    <stop offset="0%" stop-color="#fde047" />
+                                    <stop offset="100%" stop-color="#f59e0b" />
+                                </linearGradient>
+                            </defs>
+                            <g transform="translate(50, 50) scale(1.2) translate(-50, -50)">
+                                <path d="M 20 35 L 35 35 L 40 20 L 60 20 L 65 35 L 80 35 A 5 5 0 0 1 85 40 L 85 75 A 5 5 0 0 1 80 80 L 20 80 A 5 5 0 0 1 15 75 L 15 40 A 5 5 0 0 1 20 35 Z" fill="url(#topbarLogoGrad)" />
+                                <path d="M 50 43 L 50 67 M 38 55 L 50 67 L 62 55" fill="none" stroke="#18181b" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
+                                <circle cx="75" cy="48" r="4" fill="#18181b" />
+                            </g>
+                        </svg>
+                        <span class="topbar-brand-name" data-i18n="brandName">SnapClone</span>
+                    </div>
                 </div>
                 <div class="topbar-drag-spacer pywebview-drag-region" aria-hidden="true"></div>
                 <div class="global-topbar-right">
