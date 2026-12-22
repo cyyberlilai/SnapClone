@@ -29,6 +29,7 @@ from typing import Any, Dict, Optional
 import re
 import threading
 from collections import OrderedDict
+from contextlib import contextmanager
 
 from updater import DesktopUpdater
 
@@ -1506,6 +1507,34 @@ SUBTITLE_LANG_NAMES_ZH = {
     "ru": "俄语",
     "id": "印尼语",
     "th": "泰语",
+    "vi": "越南语",
+    "it": "意大利语",
+    "tr": "土耳其语",
+    "pl": "波兰语",
+    "nl": "荷兰语",
+    "uk": "乌克兰语",
+    "hi": "印地语",
+    "ms": "马来语",
+    "fil": "菲律宾语",
+    "tl": "菲律宾语",
+    "sv": "瑞典语",
+    "no": "挪威语",
+    "nb": "挪威语",
+    "da": "丹麦语",
+    "fi": "芬兰语",
+    "cs": "捷克语",
+    "el": "希腊语",
+    "he": "希伯来语",
+    "iw": "希伯来语",
+    "ro": "罗马尼亚语",
+    "hu": "匈牙利语",
+    "fa": "波斯语",
+    "bn": "孟加拉语",
+    "ta": "泰米尔语",
+    "ur": "乌尔都语",
+    "yue": "粤语",
+    "und": "未指定语言",
+    "unknown": "未指定语言",
 }
 
 SUBTITLE_LANG_NAMES = {
@@ -1530,6 +1559,34 @@ SUBTITLE_LANG_NAMES = {
     "ru": "Русский",
     "id": "Bahasa Indonesia",
     "th": "ภาษาไทย",
+    "vi": "Tiếng Việt",
+    "it": "Italiano",
+    "tr": "Türkçe",
+    "pl": "Polski",
+    "nl": "Nederlands",
+    "uk": "Українська",
+    "hi": "हिन्दी",
+    "ms": "Bahasa Melayu",
+    "fil": "Filipino",
+    "tl": "Filipino",
+    "sv": "Svenska",
+    "no": "Norsk",
+    "nb": "Norsk",
+    "da": "Dansk",
+    "fi": "Suomi",
+    "cs": "Čeština",
+    "el": "Ελληνικά",
+    "he": "עברית",
+    "iw": "עברית",
+    "ro": "Română",
+    "hu": "Magyar",
+    "fa": "فارسی",
+    "bn": "বাংলা",
+    "ta": "தமிழ்",
+    "ur": "اردو",
+    "yue": "粵語",
+    "und": "未指定语言",
+    "unknown": "未指定语言",
 }
 
 SUBTITLE_LANG_NAMES_EN = {
@@ -1554,6 +1611,34 @@ SUBTITLE_LANG_NAMES_EN = {
     "ru": "Russian",
     "id": "Indonesian",
     "th": "Thai",
+    "vi": "Vietnamese",
+    "it": "Italian",
+    "tr": "Turkish",
+    "pl": "Polish",
+    "nl": "Dutch",
+    "uk": "Ukrainian",
+    "hi": "Hindi",
+    "ms": "Malay",
+    "fil": "Filipino",
+    "tl": "Filipino",
+    "sv": "Swedish",
+    "no": "Norwegian",
+    "nb": "Norwegian",
+    "da": "Danish",
+    "fi": "Finnish",
+    "cs": "Czech",
+    "el": "Greek",
+    "he": "Hebrew",
+    "iw": "Hebrew",
+    "ro": "Romanian",
+    "hu": "Hungarian",
+    "fa": "Persian",
+    "bn": "Bengali",
+    "ta": "Tamil",
+    "ur": "Urdu",
+    "yue": "Cantonese",
+    "und": "Unspecified",
+    "unknown": "Unspecified",
 }
 
 _PRESERVED_REGIONAL_SUBTAGS = {
@@ -3047,7 +3132,7 @@ def download_audio_mp3_post_alias(request: URLRequest, background_tasks: Backgro
     return download_audio_mp3(url=request.url, background_tasks=background_tasks)
 
 
-_VALID_AUTO_DOWNLOAD = ("all", "video", "audio", "off")
+_VALID_AUTO_DOWNLOAD = ("all", "video", "audio", "cover", "off")
 _VALID_THEMES = ("light", "dark")
 _VALID_LANGS = ("zh", "en")
 
@@ -3063,6 +3148,141 @@ _desktop_tasks: "OrderedDict[str, dict]" = OrderedDict()
 _desktop_task_events: Dict[str, threading.Event] = {}
 _desktop_executor = concurrent.futures.ThreadPoolExecutor(max_workers=3, thread_name_prefix="snapclone-dl")
 _ANSI_ESCAPE_RE = re.compile(r"\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])")
+
+RATE_SENSITIVE_COOLDOWN_SECONDS = 1.8
+_PLATFORM_PACE_LOCKS: Dict[str, threading.Lock] = {
+    "instagram.com": threading.Lock(),
+    "threads.com": threading.Lock(),
+    "tiktok.com": threading.Lock(),
+}
+_PLATFORM_LAST_TS: Dict[str, float] = {}
+_PLATFORM_TS_LOCK = threading.Lock()
+
+
+def _detect_rate_sensitive_platform(url: str) -> str:
+    try:
+        host = (urlparse(url).hostname or "").lower()
+    except Exception:
+        host = ""
+    if not host:
+        return ""
+    if host == "threads.net" or host.endswith(".threads.net") or host == "threads.com" or host.endswith(".threads.com"):
+        return "threads.com"
+    for dom in ("instagram.com", "tiktok.com"):
+        if host == dom or host.endswith(f".{dom}"):
+            return dom
+    return ""
+
+
+@contextmanager
+def _paced_platform_guard(
+    url: str,
+    cancel_event: Optional[threading.Event] = None,
+    min_interval: float = RATE_SENSITIVE_COOLDOWN_SECONDS,
+):
+    """Serialize & pace requests to rate-sensitive platforms (Instagram/Threads/TikTok) to prevent batch bursts."""
+    platform_key = _detect_rate_sensitive_platform(url)
+    lock = _PLATFORM_PACE_LOCKS.get(platform_key)
+    if not lock:
+        yield
+        return
+
+    acquired = False
+    try:
+        while not acquired:
+            if cancel_event and cancel_event.is_set():
+                raise _DesktopDownloadCancelled("Cancelled by user")
+            acquired = lock.acquire(timeout=0.3)
+
+        if min_interval > 0:
+            with _PLATFORM_TS_LOCK:
+                last_ts = _PLATFORM_LAST_TS.get(platform_key, 0.0)
+            wait_s = min_interval - (time.monotonic() - last_ts)
+            if wait_s > 0:
+                if cancel_event:
+                    if cancel_event.wait(wait_s):
+                        raise _DesktopDownloadCancelled("Cancelled by user")
+                else:
+                    time.sleep(wait_s)
+        yield
+    finally:
+        if acquired:
+            with _PLATFORM_TS_LOCK:
+                _PLATFORM_LAST_TS[platform_key] = time.monotonic()
+            lock.release()
+
+
+def _is_transient_rate_limit_error(exc: BaseException) -> bool:
+    low = str(exc or "").lower()
+    indicators = (
+        "empty media response",
+        "please wait a few minutes",
+        "too many requests",
+        "http error 429",
+        "rate limit",
+        "ratelimit",
+    )
+    return any(tok in low for tok in indicators)
+
+
+def _has_cookies_for_domain(domain: str) -> bool:
+    target = (domain or "").strip().lower()
+    if not target:
+        return False
+    return any(d == target or d.endswith(f".{target}") for d in cookie_file_domains())
+
+
+def _format_rate_limit_guidance(url: str, exc: BaseException) -> str:
+    raw = str(exc or "").strip()
+    platform_key = _detect_rate_sensitive_platform(url)
+    if not platform_key or not _is_transient_rate_limit_error(exc):
+        return raw
+    platform_names = {
+        "instagram.com": "Instagram",
+        "threads.com": "Threads",
+        "tiktok.com": "TikTok",
+    }
+    pname = platform_names.get(platform_key, platform_key)
+    has_cookie = _has_cookies_for_domain(platform_key)
+    if not has_cookie:
+        return (
+            f"{pname} 触发访问风控或请求过快（已自动排队并重试仍失败，且桌面端暂未导入 {platform_key} 登录 Cookies）。"
+            f"建议在浏览器登录 {pname} 后通过扩展同步 Cookies，再点击右侧按钮重试（原错误：{raw}）"
+        )
+    return (
+        f"{pname} 触发频率限制或返回空响应（已自动排队并重试仍失败），建议稍等几秒后点击右侧按钮重试，或刷新同步 {pname} Cookies（原错误：{raw}）"
+    )
+
+
+def _extract_info_with_rate_pacing(
+    ydl_opts: dict,
+    url: str,
+    *,
+    download: bool,
+    cancel_event: Optional[threading.Event] = None,
+    min_interval: float = RATE_SENSITIVE_COOLDOWN_SECONDS,
+    retry_delay: float = 3.2,
+    before_retry=None,
+) -> dict:
+    for attempt in (0, 1):
+        try:
+            with _paced_platform_guard(url, cancel_event=cancel_event, min_interval=min_interval):
+                with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                    return ydl.extract_info(url, download=download)
+        except _DesktopDownloadCancelled:
+            raise
+        except Exception as exc:
+            if attempt == 0 and _detect_rate_sensitive_platform(url) and _is_transient_rate_limit_error(exc):
+                if cancel_event:
+                    if cancel_event.wait(retry_delay):
+                        raise _DesktopDownloadCancelled("Cancelled by user")
+                else:
+                    time.sleep(retry_delay)
+                if callable(before_retry):
+                    before_retry()
+                continue
+            raise
+    raise RuntimeError("Unexpected retry exit")
 
 
 def _count_active_desktop_tasks() -> int:
@@ -3512,13 +3732,15 @@ def _source_type_from_content_type(content_type: str) -> Optional[str]:
     return None
 
 
-def _select_display_subtitle_tracks(subtitle_tracks: Optional[list], limit: int = 3) -> list[dict]:
-    tracks = list(subtitle_tracks or [])
-    if len(tracks) <= limit:
-        return tracks
+def _select_display_subtitle_tracks(subtitle_tracks: Optional[list], limit: int = 2) -> list[dict]:
+    """Select up to `limit` native (non-translated) subtitle tracks for the download format menu."""
+    tracks = [tr for tr in (subtitle_tracks or []) if not tr.get("is_translated")]
+    if not tracks:
+        return []
     chosen: list[dict] = []
     chosen_ids: set[str] = set()
     chosen_families: set[str] = set()
+    chosen_labels: set[str] = set()
 
     def _pick(predicate, *, allow_dup_family: bool = False) -> None:
         for tr in tracks:
@@ -3526,25 +3748,24 @@ def _select_display_subtitle_tracks(subtitle_tracks: Optional[list], limit: int 
                 return
             tid = str(tr.get("id") or tr.get("lang") or "")
             fam = tr.get("lang_family") or _normalize_subtitle_lang_family(tr.get("lang"))
-            if not tid or tid in chosen_ids:
+            label_key = str(tr.get("label_zh") or tr.get("label") or tid).strip().lower()
+            if not tid or tid in chosen_ids or label_key in chosen_labels:
                 continue
             if not allow_dup_family and fam and fam in chosen_families:
                 continue
             if predicate(tr):
                 chosen.append(tr)
                 chosen_ids.add(tid)
+                chosen_labels.add(label_key)
                 if fam:
                     chosen_families.add(fam)
 
     # 1) Always surface the top-ranked native / primary subtitle first
     _pick(lambda _tr: True)
     # 2) Ensure native zh and native en appear if available (different family from #1)
-    _pick(lambda tr: not tr.get("is_translated") and tr.get("lang_family") == "zh")
-    _pick(lambda tr: not tr.get("is_translated") and tr.get("lang_family") == "en")
-    # 3) Surface translated zh / en fallback if slots remain
     _pick(lambda tr: tr.get("lang_family") == "zh")
     _pick(lambda tr: tr.get("lang_family") == "en")
-    # 4) Fill remaining slots with other languages first, then allow same-family fallback if needed
+    # 3) Fill remaining slots with other native languages, then distinct-label variants
     _pick(lambda _tr: True)
     _pick(lambda _tr: True, allow_dup_family=True)
     return chosen
@@ -3565,7 +3786,7 @@ def _formats_for_source_type(source_type: str, info: Optional[dict] = None, subt
     if source_type == "audio":
         a_est = _estimate_variant_bytes(info_dict, audio_only=True)
         out = [
-            {"id": "audio:mp3", "label": "Audio MP3", "label_zh": "MP3 音频", "label_en": "Audio MP3", "ext": "MP3", "size_bytes": a_est},
+            {"id": "audio:mp3", "label": "Audio MP3", "label_zh": "音频 MP3", "label_en": "Audio MP3", "ext": "MP3", "size_bytes": a_est},
             {"id": "audio:m4a", "label": "Audio M4A", "label_zh": "M4A 音频", "label_en": "Audio M4A", "ext": "M4A", "size_bytes": a_est},
             {"id": "audio:best", "label": "Original Audio", "label_zh": "原音质音频", "label_en": "Original Audio", "ext": str(info_dict.get("ext") or "AUDIO").upper(), "size_bytes": a_est},
         ]
@@ -3631,10 +3852,10 @@ def _formats_for_source_type(source_type: str, info: Optional[dict] = None, subt
         ])
 
     mp3_est = _estimate_variant_bytes(info_dict, audio_only=True)
-    formats_out.append({"id": "audio:mp3", "label": "Audio MP3", "label_zh": "MP3 音频", "label_en": "Audio MP3", "ext": "MP3", "size_bytes": mp3_est})
+    formats_out.append({"id": "audio:mp3", "label": "Audio MP3", "label_zh": "音频 MP3", "label_en": "Audio MP3", "ext": "MP3", "size_bytes": mp3_est})
     if info_dict.get("thumbnail") or info_dict.get("thumbnails") or not raw_formats:
         formats_out.append({"id": "cover:image", "label": "Cover Image", "label_zh": "封面图片", "label_en": "Cover Image", "ext": "JPG", "size_bytes": 0})
-    for tr in _select_display_subtitle_tracks(subtitle_tracks, limit=3):
+    for tr in _select_display_subtitle_tracks(subtitle_tracks, limit=2):
         sub_ext = str(tr.get("ext", "vtt")).upper()
         zh_sub = tr.get("label_zh") or tr.get("label") or tr["lang"]
         en_sub = tr.get("label_en") or tr.get("label") or tr["lang"]
@@ -4057,8 +4278,13 @@ def _parse_single_desktop_url(raw_url: str, mode: str, max_items: int) -> tuple[
         info_dict = None
         yt_err = None
         try:
-            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                info_dict = ydl.extract_info(url, download=False)
+            info_dict = _extract_info_with_rate_pacing(
+                ydl_opts,
+                url,
+                download=False,
+                min_interval=1.2,
+                retry_delay=2.5,
+            )
         except Exception as exc:
             yt_err = exc
 
@@ -4499,8 +4725,13 @@ def _run_desktop_download_task(task_id: str) -> None:
                     force_ffmpeg=force_ffmpeg,
                     chunk_http=chunk_http,
                 )
-                with yt_dlp.YoutubeDL(opts) as ydl:
-                    info = ydl.extract_info(url, download=True)
+                info = _extract_info_with_rate_pacing(
+                    opts,
+                    url,
+                    download=True,
+                    cancel_event=cancel_event,
+                    before_retry=lambda: cleanup_download_candidates(staging_dir, file_id),
+                )
                 title_out = info.get("title") or info.get("id") or resolved_title
                 found = find_downloaded_media_file(staging_dir, file_id, info)
                 return found, title_out
@@ -4553,7 +4784,7 @@ def _run_desktop_download_task(task_id: str) -> None:
         if cancel_event.is_set():
             _update_task(task_id, status="cancelled", speed="", speed_bytes=0, error="Cancelled by user")
         else:
-            _update_task(task_id, status="failed", speed="", speed_bytes=0, error=str(exc))
+            _update_task(task_id, status="failed", speed="", speed_bytes=0, error=_format_rate_limit_guidance(url, exc))
     finally:
         remove_dir(staging_dir)
 
@@ -4930,3 +5161,131 @@ async def desktop_merge_media(request: Request):
         }
     finally:
         remove_dir(tmp_dir)
+
+
+def _resolve_desktop_save_dir(save_dir_override: str = "") -> str:
+    clean_override = (save_dir_override or "").strip()
+    if clean_override:
+        target_dir = os.path.abspath(os.path.expanduser(clean_override))
+    else:
+        target_dir = _load_desktop_settings()["save_dir"]
+    os.makedirs(target_dir, exist_ok=True)
+    return target_dir
+
+
+@app.post("/api/desktop/convert/mp3")
+async def desktop_convert_local_mp3(
+    file: UploadFile = File(...),
+    save_dir: str = "",
+):
+    """Desktop-native local video to MP3 converter saving directly into configured save_dir."""
+    ffmpeg_bin = FFMPEG_BIN or shutil.which("ffmpeg")
+    if not ffmpeg_bin:
+        raise HTTPException(status_code=500, detail="FFmpeg 未就绪，无法转换本地视频")
+
+    target_dir = _resolve_desktop_save_dir(save_dir)
+    tmp_dir = tempfile.mkdtemp(prefix="snapclone_mp3_")
+    orig_name = os.path.basename(file.filename or "audio.mp4")
+    stem, ext = os.path.splitext(orig_name)
+    safe_ext = ext if ext and len(ext) <= 10 else ".mp4"
+    in_path = os.path.join(tmp_dir, f"input{safe_ext}")
+    out_tmp = os.path.join(tmp_dir, "output.mp3")
+
+    try:
+        with open(in_path, "wb") as out_fh:
+            while chunk := await file.read(1024 * 1024):
+                out_fh.write(chunk)
+
+        ffmpeg_cmd = [ffmpeg_bin, "-y", "-i", in_path, "-vn", "-acodec", "libmp3lame", "-q:a", "2", out_tmp]
+        proc = await asyncio.to_thread(
+            subprocess.run,
+            ffmpeg_cmd,
+            capture_output=True,
+            text=True,
+            timeout=600,
+        )
+        if proc.returncode != 0 or not os.path.exists(out_tmp):
+            err_tail = (proc.stderr or "").strip().splitlines()[-1:] or ["FFmpeg conversion failed"]
+            raise HTTPException(status_code=400, detail=err_tail[0])
+
+        safe_stem = _sanitize_filename(stem, fallback="audio")
+        final_path = _unique_target_path(target_dir, safe_stem, ".mp3")
+        shutil.move(out_tmp, final_path)
+        return {
+            "success": True,
+            "output_path": final_path,
+            "filename": os.path.basename(final_path),
+            "filesize": os.path.getsize(final_path),
+            "save_dir": target_dir,
+        }
+    finally:
+        remove_dir(tmp_dir)
+
+
+@app.post("/api/desktop/convert/mp3-url")
+async def desktop_extract_mp3_url(request: Request):
+    """Desktop-native URL-to-MP3 extractor saving into save_dir with the video's title."""
+    try:
+        data = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid JSON payload")
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail="JSON body must be an object")
+
+    raw_url = str(data.get("url") or "").strip()
+    if not raw_url:
+        raise HTTPException(status_code=400, detail="URL is required")
+    url = _validate_http_url(raw_url)
+    target_dir = _resolve_desktop_save_dir(str(data.get("save_dir") or ""))
+
+    staging_dir = tempfile.mkdtemp(prefix="snapclone_mp3url_")
+    file_id = str(uuid.uuid4())
+    outtmpl = os.path.join(staging_dir, f"{file_id}.%(ext)s")
+
+    def run_extract(force_ffmpeg: bool = False, chunk_http: bool = False) -> tuple[str, str]:
+        ydl_opts = build_audio_ydl_opts(
+            outtmpl=outtmpl,
+            force_ffmpeg=force_ffmpeg,
+            chunk_http=chunk_http,
+        )
+        info = _extract_info_with_rate_pacing(
+            ydl_opts,
+            url,
+            download=True,
+            before_retry=lambda: cleanup_download_candidates(staging_dir, file_id),
+        )
+        mp3_candidate = os.path.join(staging_dir, f"{file_id}.mp3")
+        downloaded_path = mp3_candidate if os.path.exists(mp3_candidate) else find_downloaded_media_file(staging_dir, file_id, info)
+        if not downloaded_path or not os.path.exists(downloaded_path):
+            raise FileNotFoundError("Extracted audio file not found")
+        info_dict = info if isinstance(info, dict) else {}
+        title_out = (str(info_dict.get("title") or "").strip() or str(info_dict.get("id") or "").strip() or "audio")
+        return downloaded_path, title_out
+
+    try:
+        try:
+            downloaded_path, title_out = await asyncio.to_thread(run_extract, False, is_bilibili_url(url))
+        except BaseException as exc:
+            if should_fallback_to_ffmpeg(url, exc):
+                cleanup_download_candidates(staging_dir, file_id)
+                try:
+                    downloaded_path, title_out = await asyncio.to_thread(run_extract, True, False)
+                except BaseException as fallback_error:
+                    raise HTTPException(status_code=400, detail=_format_rate_limit_guidance(url, fallback_error))
+            else:
+                raise HTTPException(status_code=400, detail=_format_rate_limit_guidance(url, exc))
+
+        final_ext = os.path.splitext(downloaded_path)[1].lower() or ".mp3"
+        safe_stem = _sanitize_filename(title_out, fallback="audio")
+        final_path = _unique_target_path(target_dir, safe_stem, final_ext)
+        shutil.move(downloaded_path, final_path)
+        return {
+            "success": True,
+            "output_path": final_path,
+            "filename": os.path.basename(final_path),
+            "title": title_out,
+            "filesize": os.path.getsize(final_path),
+            "save_dir": target_dir,
+        }
+    finally:
+        remove_dir(staging_dir)

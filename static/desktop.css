@@ -84,7 +84,7 @@ button, input, select, textarea {
 }
 
 button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible {
-    outline: 2px solid var(--brand-amber);
+    outline: 2px solid var(--primary);
     outline-offset: 2px;
 }
 
@@ -148,6 +148,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
     padding: 16px 10px;
 }
 
+.sidebar-titlebar-strip {
+    display: none;
+}
+
 .sidebar-top {
     display: flex;
     align-items: center;
@@ -158,7 +162,11 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
     border-bottom: 1px solid var(--border-subtle);
 }
 
-.sidebar.is-collapsed .sidebar-top {
+.sidebar.is-collapsed .sidebar-titlebar-strip {
+    display: none;
+}
+
+.sidebar-top {
     justify-content: center;
     padding: 2px 0 14px;
 }
@@ -354,6 +362,98 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .sidebar-toggle-pill {
     width: 32px;
     padding: 0;
+}
+
+.topbar-drag-spacer {
+    flex: 1;
+    height: 100%;
+    min-width: 16px;
+}
+
+/* macOS Unified Transparent Titlebar (Traffic Lights + Adjacent Sidebar Toggle) */
+html.macos-native-titlebar .sidebar {
+    padding-top: 0;
+}
+
+html.macos-native-titlebar .sidebar.is-collapsed {
+    width: 82px;
+    padding: 0 10px 16px;
+}
+
+html.macos-native-titlebar .sidebar-titlebar-strip {
+    display: block;
+    height: 52px;
+    flex-shrink: 0;
+    margin: 0 -12px 4px;
+}
+
+html.macos-native-titlebar .sidebar.is-collapsed .sidebar-titlebar-strip {
+    margin: 0 -10px 4px;
+}
+
+html.macos-native-titlebar .sidebar-top {
+    padding-top: 4px;
+}
+
+html.macos-native-titlebar .global-topbar {
+    height: 52px;
+    padding: 0 22px;
+}
+
+html.macos-native-titlebar .desktop-app.is-sidebar-collapsed .topbar-drag-spacer {
+    margin-left: 34px;
+}
+
+html.macos-native-titlebar .sidebar-toggle-pill {
+    position: fixed;
+    top: 12px;
+    left: 84px;
+    width: 28px;
+    height: 28px;
+    min-width: 28px;
+    padding: 0;
+    border-radius: 999px;
+    background: rgba(24, 24, 27, 0.055);
+    border: 1px solid rgba(24, 24, 27, 0.1);
+    color: var(--text-muted);
+    z-index: 40;
+    transition: left 0.2s ease, background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+html.macos-native-titlebar.dark-mode .sidebar-toggle-pill {
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+html.macos-native-titlebar .sidebar-toggle-pill:hover {
+    color: var(--text-main);
+    background: rgba(24, 24, 27, 0.1);
+    border-color: rgba(245, 158, 11, 0.45);
+}
+
+html.macos-native-titlebar.dark-mode .sidebar-toggle-pill:hover {
+    background: rgba(255, 255, 255, 0.14);
+    border-color: rgba(253, 224, 71, 0.45);
+}
+
+html.macos-native-titlebar .desktop-app.is-sidebar-collapsed .sidebar-toggle-pill {
+    left: 94px;
+}
+
+html.macos-native-titlebar.macos-fullscreen .sidebar.is-collapsed {
+    width: 72px;
+}
+
+html.macos-native-titlebar.macos-fullscreen .sidebar-toggle-pill {
+    left: 16px;
+}
+
+html.macos-native-titlebar.macos-fullscreen .desktop-app.is-sidebar-collapsed .sidebar-toggle-pill {
+    left: 22px;
+}
+
+html.macos-native-titlebar.macos-fullscreen .desktop-app.is-sidebar-collapsed .topbar-drag-spacer {
+    margin-left: 0;
 }
 
 .global-topbar-right {
@@ -664,14 +764,14 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
     align-items: center;
     justify-content: center;
     gap: 6px;
-    border: 1px solid transparent;
+    border: 1px solid rgba(245, 158, 11, 0.45);
     border-radius: 9px;
-    background: #18181b;
-    color: #fafafa;
+    background: linear-gradient(135deg, rgba(253, 224, 71, 0.16), rgba(245, 158, 11, 0.12));
+    color: var(--primary);
     font-weight: 600;
     cursor: pointer;
     text-decoration: none;
-    transition: opacity 0.15s ease, background-color 0.15s ease;
+    transition: opacity 0.15s ease, background 0.15s ease, border-color 0.15s ease;
     white-space: nowrap;
 }
 
@@ -701,7 +801,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 
 .btn-dark-sm:hover:not(:disabled),
 .btn-dark-lg:hover:not(:disabled) {
-    opacity: 0.88;
+    background: linear-gradient(135deg, rgba(253, 224, 71, 0.26), rgba(245, 158, 11, 0.20));
+    border-color: #f59e0b;
+    opacity: 1;
 }
 
 .btn-dark-sm:disabled,
@@ -759,17 +861,63 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 }
 
 .inline-alert .btn-ghost-sm {
-    border: 1px solid rgba(245, 158, 11, 0.42);
+    border: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.45);
     color: inherit;
     padding: 4px 10px;
 }
 
+.inline-alert-success .btn-ghost-sm {
+    border-color: rgba(16, 185, 129, 0.45);
+    background: rgba(16, 185, 129, 0.08);
+}
+
+.inline-alert-success .btn-ghost-sm:hover {
+    background: rgba(16, 185, 129, 0.16);
+    border-color: rgba(16, 185, 129, 0.72);
+    color: var(--color-success);
+}
+
+.inline-alert-warn .btn-ghost-sm {
+    border-color: rgba(245, 158, 11, 0.45);
+    background: rgba(245, 158, 11, 0.08);
+}
+
+.inline-alert-warn .btn-ghost-sm:hover {
+    background: rgba(245, 158, 11, 0.16);
+    border-color: #f59e0b;
+    color: #f59e0b;
+}
+
+.inline-alert-error .btn-ghost-sm {
+    border-color: rgba(239, 68, 68, 0.42);
+    background: rgba(239, 68, 68, 0.08);
+}
+
+.inline-alert-error .btn-ghost-sm:hover {
+    background: rgba(239, 68, 68, 0.15);
+    border-color: var(--color-error);
+    color: var(--color-error);
+}
+
+:root.dark-mode .inline-alert .btn-ghost-sm {
+    background: rgba(255, 255, 255, 0.04);
+}
+
 :root.dark-mode .inline-alert-warn .btn-ghost-sm {
     border-color: rgba(253, 224, 71, 0.4);
+    background: rgba(253, 224, 71, 0.08);
+}
+
+:root.dark-mode .inline-alert-warn .btn-ghost-sm:hover {
+    border-color: #fde047;
+    background: rgba(253, 224, 71, 0.16);
+    color: #fde047;
 }
 
 :root.dark-mode .inline-alert-success .btn-ghost-sm {
     border-color: rgba(16, 185, 129, 0.45);
+    background: rgba(16, 185, 129, 0.1);
 }
 
 .btn-ghost-sm:hover {
@@ -781,7 +929,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    padding: 7px 14px;
+    padding: 6px 12px;
     border-radius: 9px;
     border: 1px solid rgba(239, 68, 68, 0.4);
     background: transparent;
@@ -789,6 +937,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
     font-size: 12.5px;
     font-weight: 600;
     cursor: pointer;
+    white-space: nowrap;
 }
 
 .btn-danger-outline:hover {
@@ -1294,12 +1443,13 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .sub-split-caret {
     border-top-left-radius: 0;
     border-bottom-left-radius: 0;
-    border-left: 1px solid rgba(255, 255, 255, 0.2);
+    margin-left: -1px;
+    border-left: 1px solid rgba(245, 158, 11, 0.36);
     padding: 6px 8px;
 }
 
 :root.dark-mode .sub-split-caret {
-    border-left-color: rgba(24, 24, 27, 0.2);
+    border-left-color: rgba(253, 224, 71, 0.28);
 }
 
 .sub-dl-menu {
@@ -1506,13 +1656,24 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
     align-items: center;
     justify-content: space-between;
     gap: 10px;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
     padding: 10px 14px;
     border-radius: 10px;
     font-size: 12.5px;
+    line-height: 1.45;
     margin-top: 10px;
     margin-bottom: 10px;
     border: 1px solid var(--border);
     background: var(--surface-subtle);
+}
+
+.inline-alert > span {
+    flex: 1 1 0%;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    word-break: break-word;
 }
 
 .inline-alert-error {

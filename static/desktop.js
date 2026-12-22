@@ -20,6 +20,7 @@
         channelItems: [],
         channelExtractToken: 0,
         completedHistoryByUrl: new Map(),
+        autoDlTouchedByUser: false,
         pollTimer: null,
         activeMenuRowId: null,
         subtitles: {
@@ -210,13 +211,48 @@
         }
     }
 
-    function applyAutoDownload(mode) {
-        const valid = ['all', 'video', 'audio', 'off'].includes(mode) ? mode : 'all';
+    function getEffectiveAutoDownloadMode() {
+        const headerSel = $('autoDownloadSelect');
+        if (headerSel && ['all', 'video', 'audio', 'cover', 'off'].includes(headerSel.value)) {
+            state.settings.auto_download = headerSel.value;
+        }
+        return state.settings.auto_download || 'all';
+    }
+
+    function syncBatchFormatWithAutoDownload(mode, updateQueueRows) {
+        const batchSel = $('dlBatchFormatSelect');
+        if (!batchSel) return;
+        let nextBatch = null;
+        if (mode === 'cover') {
+            nextBatch = 'cover:image';
+        } else if (mode === 'audio') {
+            nextBatch = 'audio:mp3';
+        } else if (batchSel.value === 'cover:image' || batchSel.value === 'audio:mp3') {
+            nextBatch = 'keep';
+        }
+        if (!nextBatch || batchSel.value === nextBatch) return;
+        batchSel.value = nextBatch;
+        if (updateQueueRows && nextBatch !== 'keep') {
+            let touched = false;
+            state.queue.forEach((q) => {
+                if (q.selected && !['downloading', 'merging', 'queued'].includes(q.status)) {
+                    q.selectedFormat = applyBatchFormatChoice(q, nextBatch);
+                    touched = true;
+                }
+            });
+            if (touched) renderQueue();
+        }
+    }
+
+    function applyAutoDownload(mode, fromUser) {
+        const valid = ['all', 'video', 'audio', 'cover', 'off'].includes(mode) ? mode : 'all';
+        if (fromUser) state.autoDlTouchedByUser = true;
         state.settings.auto_download = valid;
         const headerSel = $('autoDownloadSelect');
         const modalSel = $('settingsAutoDlSelect');
         if (headerSel) headerSel.value = valid;
         if (modalSel) modalSel.value = valid;
+        syncBatchFormatWithAutoDownload(valid, Boolean(fromUser));
         updateParseButtonLabel();
     }
 
@@ -241,7 +277,7 @@
             const data = await apiJson('/api/desktop/settings');
             const s = data.settings || data;
             if (s.save_dir) applySaveDir(s.save_dir);
-            if (s.auto_download) applyAutoDownload(s.auto_download);
+            if (s.auto_download && !state.autoDlTouchedByUser) applyAutoDownload(s.auto_download);
             if (typeof s.ffmpeg_ready === 'boolean') {
                 const dot = document.querySelector('.engine-status-dot');
                 if (dot) dot.style.background = s.ffmpeg_ready ? 'var(--color-success)' : 'var(--color-warn)';
@@ -330,6 +366,8 @@
 
     function syncSidebarToggleUI() {
         const collapsed = Boolean(state.sidebarCollapsed);
+        const appEl = $('desktopApp');
+        if (appEl) appEl.classList.toggle('is-sidebar-collapsed', collapsed);
         const toggleBtn = $('sidebarToggleBtn');
         const collapseIcon = $('sidebarIconCollapse');
         const expandIcon = $('sidebarIconExpand');
@@ -404,7 +442,7 @@
     function defaultFormatsForType(sourceType) {
         if (sourceType === 'audio') {
             return [
-                { id: 'audio:mp3', label: 'Audio MP3', labelZh: 'MP3 音频', labelEn: 'Audio MP3' },
+                { id: 'audio:mp3', label: 'Audio MP3', labelZh: '音频 MP3', labelEn: 'Audio MP3' },
                 { id: 'cover:image', label: 'Cover Image', labelZh: '封面图片', labelEn: 'Cover Image' },
             ];
         }
@@ -422,7 +460,7 @@
             { id: 'best', label: 'Best Quality (MP4)', labelZh: '最高画质 (MP4)', labelEn: 'Best Quality (MP4)' },
             { id: 'height:1080', label: '1080P MP4' },
             { id: 'height:720', label: '720P MP4' },
-            { id: 'audio:mp3', label: 'Audio MP3', labelZh: 'MP3 音频', labelEn: 'Audio MP3' },
+            { id: 'audio:mp3', label: 'Audio MP3', labelZh: '音频 MP3', labelEn: 'Audio MP3' },
             { id: 'cover:image', label: 'Cover Image', labelZh: '封面图片', labelEn: 'Cover Image' },
         ];
     }
@@ -446,7 +484,7 @@
                 return sourceType === 'live' ? '直播流 (MP4)' : '最高画质 (MP4)';
             }
             if (id === 'audio:mp3' || id === 'audio') {
-                return sourceType === 'live' ? '直播音频 (MP3)' : 'MP3 音频';
+                return sourceType === 'live' ? '直播音频 (MP3)' : '音频 MP3';
             }
             if (id === 'audio:m4a') return 'M4A 音频';
             if (id === 'audio:best') return '原音质音频';
@@ -505,11 +543,18 @@
     }
 
     function isAutoDownloadMatch(item) {
-        const mode = state.settings.auto_download;
+        const mode = getEffectiveAutoDownloadMode();
         if (mode === 'off') return false;
         if (mode === 'all') return true;
         if (mode === 'video') return item.sourceType === 'video' || item.sourceType === 'live';
-        if (mode === 'audio') return item.sourceType === 'audio';
+        if (mode === 'audio') return item.sourceType === 'audio' || item.sourceType === 'video' || item.sourceType === 'live';
+        if (mode === 'cover') {
+            return Boolean(
+                item.sourceType === 'image'
+                || item.thumbnail
+                || (item.formats || []).some((f) => f.id === 'cover:image' || f.id === 'image:original')
+            );
+        }
         return false;
     }
 
@@ -528,9 +573,10 @@
         const spinner = $('dlParseSpinner');
         const icon = $('dlParseIcon');
         const btnText = $('dlParseBtnText');
+        const activeAutoMode = getEffectiveAutoDownloadMode();
 
         if (icon) icon.classList.add('hidden');
-        setButtonBusy(btn, spinner, btnText, true, 'parsingBtn', state.settings.auto_download === 'off' ? 'parseBtn' : 'parseAndDlBtn');
+        setButtonBusy(btn, spinner, btnText, true, 'parsingBtn', activeAutoMode === 'off' ? 'parseBtn' : 'parseAndDlBtn');
 
         try {
             const data = await apiJson('/api/desktop/parse', {
@@ -553,9 +599,19 @@
             state.queue.unshift(...newItems);
             renderQueue();
 
+            const currentAutoMode = getEffectiveAutoDownloadMode();
             const autoItems = newItems.filter(isAutoDownloadMatch);
             if (autoItems.length) {
-                await startBatchDownload(autoItems);
+                const uiBatchFmt = ($('dlBatchFormatSelect') && $('dlBatchFormatSelect').value) || 'keep';
+                let overrideFmt = null;
+                if (currentAutoMode === 'cover' && uiBatchFmt === 'keep') {
+                    overrideFmt = 'cover:image';
+                } else if (currentAutoMode === 'audio' && uiBatchFmt === 'keep') {
+                    overrideFmt = 'audio:mp3';
+                }
+                await startBatchDownload(autoItems, overrideFmt);
+            } else if (currentAutoMode !== 'off' && newItems.length) {
+                showToast(t('toastAutoDlNoMatch', { count: newItems.length }));
             }
         } catch (err) {
             showInlineAlert(errEl, t('errParseFail') + err.message, 'error');
@@ -590,7 +646,7 @@
             }
             const coverMatch = fmts.find((f) => f.id === 'cover:image' || f.id === 'cover' || f.id === 'image:original' || f.id === 'image');
             if (coverMatch) return coverMatch.id;
-            if (item.thumbnail) {
+            if (item.thumbnail || ['video', 'audio', 'live'].includes(item.sourceType)) {
                 fmts.push({ id: 'cover:image', label: 'Cover Image', labelZh: '封面图片', labelEn: 'Cover Image', ext: 'JPG', sizeBytes: 0 });
                 return 'cover:image';
             }
@@ -670,11 +726,11 @@
         }
     }
 
-    async function startBatchDownload(targetItems) {
+    async function startBatchDownload(targetItems, overrideBatchFormat) {
         const list = targetItems && targetItems.length ? targetItems : getDownloadableQueueItems();
         if (!list.length) return;
 
-        const batchFmt = ($('dlBatchFormatSelect') && $('dlBatchFormatSelect').value) || 'keep';
+        const batchFmt = overrideBatchFormat || ($('dlBatchFormatSelect') && $('dlBatchFormatSelect').value) || 'keep';
         const payloadItems = list.map((item) => {
             const chosenFmt = applyBatchFormatChoice(item, batchFmt);
             item.selectedFormat = chosenFmt;
@@ -713,7 +769,10 @@
     async function cancelOrRemoveItem(item, removeRow) {
         if (item.taskId && ['queued', 'downloading', 'merging'].includes(item.status)) {
             item.status = 'cancelled';
-            if (!removeRow) renderQueue();
+            if (!removeRow) {
+                renderQueue();
+                if (state.channelItems.length) renderChannelTable();
+            }
             try {
                 await fetch(`/api/desktop/task/${encodeURIComponent(item.taskId)}/cancel`, { method: 'POST' });
             } catch (_) {}
@@ -721,6 +780,7 @@
         if (removeRow) {
             state.queue = state.queue.filter((q) => q.id !== item.id);
             renderQueue();
+            if (state.channelItems.length) renderChannelTable();
             if (item.taskId) {
                 try {
                     await fetch(`/api/desktop/task/${encodeURIComponent(item.taskId)}`, { method: 'DELETE' });
@@ -729,6 +789,7 @@
             return;
         }
         renderQueue();
+        if (state.channelItems.length) renderChannelTable();
     }
 
     function applyTaskSnapshot(item, task) {
@@ -1007,7 +1068,12 @@
         let actionHtml = '';
         if (tableMode === 'channel') {
             if (isActive) {
-                actionHtml = `<span class="act-btn" title="${escapeHtml(t('statusDownloading'))}"><span class="act-spinner"></span></span>`;
+                actionHtml = `
+                    <span class="act-btn" title="${escapeHtml(t('statusDownloading'))}"><span class="act-spinner"></span></span>
+                    <button type="button" class="act-btn act-btn-danger" data-ch-stop="${escapeHtml(rawItem.id)}" title="${escapeHtml(t('actStop'))}">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"></rect></svg>
+                    </button>
+                `;
             } else if (displayItem.status === 'completed') {
                 actionHtml = `
                     <button type="button" class="act-btn" data-ch-open="${escapeHtml(rawItem.id)}" title="${escapeHtml(t('actOpenFolder'))}">
@@ -1406,6 +1472,12 @@
             selectAll.indeterminate = selectedCount > 0 && selectedCount < total;
         }
 
+        const stopActiveBtn = $('chStopActiveBtn');
+        const hasActive = state.channelItems.some((c) => {
+            const disp = resolveChannelDisplayItem(c);
+            return ['queued', 'downloading', 'merging'].includes(disp.status);
+        });
+        if (stopActiveBtn) stopActiveBtn.classList.toggle('hidden', !hasActive);
         if (total === 0) {
             tbody.innerHTML = '';
             return;
@@ -1414,17 +1486,56 @@
         reconcileTableRows(tbody, specs);
     }
 
+    function cloneChannelItemForQueue(channelItem, batchFormat) {
+        const copy = {
+            ...channelItem,
+            formats: Array.isArray(channelItem.formats)
+                ? channelItem.formats.map((f) => ({ ...f }))
+                : defaultFormatsForType(channelItem.sourceType),
+            channelItemId: channelItem.id,
+            id: `ch_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            selected: true,
+        };
+        if (batchFormat && batchFormat !== 'keep') {
+            copy.selectedFormat = applyBatchFormatChoice(copy, batchFormat);
+        }
+        return copy;
+    }
+
+    async function stopActiveChannelDownloads() {
+        const activeQueueItems = [];
+        const seenIds = new Set();
+        state.channelItems.forEach((c) => {
+            const q = findMatchingQueueItem(c);
+            if (q && ['queued', 'downloading', 'merging'].includes(q.status) && !seenIds.has(q.id)) {
+                seenIds.add(q.id);
+                activeQueueItems.push(q);
+            }
+        });
+        if (!activeQueueItems.length) return;
+        await Promise.all(activeQueueItems.map((q) => cancelOrRemoveItem(q, false)));
+        showToast(t('toastChannelStopped', { count: activeQueueItems.length }));
+    }
+
     async function sendChannelItemsToQueue(downloadNow) {
-        const picked = state.channelItems.filter((c) => c.selected);
+        const picked = state.channelItems.filter((c) => {
+            if (!c.selected) return false;
+            if (!downloadNow) return true;
+            const disp = resolveChannelDisplayItem(c);
+            return !['queued', 'downloading', 'merging'].includes(disp.status);
+        });
         if (!picked.length) return;
-        const cloned = picked.map((c) => ({ ...c, channelItemId: c.id, id: `ch_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`, selected: true }));
+        const chBatchFmt = ($('chBatchFormatSelect') && $('chBatchFormatSelect').value) || 'keep';
+        const cloned = picked.map((c) => cloneChannelItemForQueue(c, chBatchFmt));
         state.queue.unshift(...cloned);
         renderQueue();
         renderChannelTable();
-        switchView('download');
-        showToast(t('toastAddedToQueue', { count: cloned.length }));
         if (downloadNow) {
-            await startBatchDownload(cloned);
+            showToast(t('toastChannelDownloadStarted', { count: cloned.length }));
+            await startBatchDownload(cloned, chBatchFmt);
+        } else {
+            switchView('download');
+            showToast(t('toastAddedToQueue', { count: cloned.length }));
         }
     }
 
@@ -1983,12 +2094,51 @@
         setTimeout(() => URL.revokeObjectURL(objUrl), 5000);
     }
 
+    function filenameFromContentDisposition(headerVal, fallback) {
+        if (headerVal) {
+            const utf8Match = headerVal.match(/filename\*\s*=\s*UTF-8''([^;\r\n]+)/i);
+            if (utf8Match && utf8Match[1]) {
+                try {
+                    const decoded = decodeURIComponent(utf8Match[1].trim().replace(/^["']|["']$/g, ''));
+                    if (decoded) return decoded;
+                } catch (_) {}
+            }
+            const plainMatch = headerVal.match(/filename\s*=\s*"([^"]+)"|filename\s*=\s*([^;\r\n]+)/i);
+            const rawName = (plainMatch && (plainMatch[1] || plainMatch[2]) || '').trim().replace(/^["']|["']$/g, '');
+            if (rawName) return rawName;
+        }
+        return fallback;
+    }
+
+    function setActionStatusBanner(bannerId, textId, openBtnId, message, kind, showOpenBtn) {
+        const banner = $(bannerId);
+        const textEl = $(textId);
+        const openBtn = openBtnId ? $(openBtnId) : null;
+        if (!message) {
+            if (banner) banner.classList.add('hidden');
+            if (textEl) textEl.textContent = '';
+            if (openBtn) openBtn.classList.add('hidden');
+            return;
+        }
+        if (textEl) textEl.textContent = message;
+        if (openBtn) openBtn.classList.toggle('hidden', !showOpenBtn);
+        if (banner) {
+            banner.className = 'inline-alert';
+            if (kind === 'error') banner.classList.add('inline-alert-error');
+            else if (kind === 'success') banner.classList.add('inline-alert-success');
+            else if (kind === 'warn') banner.classList.add('inline-alert-warn');
+            banner.classList.remove('hidden');
+        }
+    }
+
+    let lastLocalMp3Path = '';
+    let lastUrlMp3Path = '';
+
     async function convertLocalToMp3() {
-        const statusEl = $('mp3LocalStatus');
-        showInlineAlert(statusEl, '');
+        setActionStatusBanner('mp3LocalStatus', 'mp3LocalStatusText', 'mp3LocalOpenFolderBtn', '');
         const file = state.files.mp3 || ($('mp3FileInput') && $('mp3FileInput').files[0]);
         if (!file) {
-            showInlineAlert(statusEl, t('errSelectFile'), 'error');
+            setActionStatusBanner('mp3LocalStatus', 'mp3LocalStatusText', 'mp3LocalOpenFolderBtn', t('errSelectFile'), 'error', false);
             return;
         }
 
@@ -1997,51 +2147,9 @@
         setButtonBusy($('mp3ConvertBtn'), $('mp3ConvertSpinner'), $('mp3ConvertBtnText'), true, 'mp3Converting', 'mp3ConvertBtn');
 
         try {
-            let resp = await fetch('/api/convert/mp3', { method: 'POST', body: fd });
-            if (resp.status === 404) {
-                resp = await fetch('/api/convert-mp3', { method: 'POST', body: fd });
-            }
-            if (!resp.ok) {
-                const errData = await resp.json().catch(() => ({}));
-                throw new Error(errData.detail || errData.error || `HTTP ${resp.status}`);
-            }
-            const ctype = (resp.headers.get('content-type') || '').toLowerCase();
-            if (ctype.includes('application/json')) {
-                const data = await resp.json();
-                showInlineAlert(statusEl, t('mp3ConvertDone') + (data.output_path ? ` (${data.output_path})` : ''), 'success');
-            } else {
-                const blob = await resp.blob();
-                const stem = (file.name || 'audio').replace(/\.[^/.]+$/, '') || 'audio';
-                triggerBlobDownload(blob, `${stem}.mp3`);
-                showInlineAlert(statusEl, t('mp3ConvertDone'), 'success');
-            }
-        } catch (err) {
-            showInlineAlert(statusEl, err.message, 'error');
-        } finally {
-            setButtonBusy($('mp3ConvertBtn'), $('mp3ConvertSpinner'), $('mp3ConvertBtnText'), false, 'mp3Converting', 'mp3ConvertBtn');
-        }
-    }
-
-    async function extractMp3FromUrl() {
-        const statusEl = $('mp3UrlStatus');
-        showInlineAlert(statusEl, '');
-        const url = $('mp3UrlInput') ? $('mp3UrlInput').value.trim() : '';
-        if (!url) {
-            showInlineAlert(statusEl, t('errInvalidUrl'), 'error');
-            return;
-        }
-
-        setButtonBusy($('mp3UrlExtractBtn'), $('mp3UrlSpinner'), $('mp3UrlBtnText'), true, 'mp3UrlDownloading', 'mp3UrlBtn');
-        try {
-            const resp = await fetch('/api/convert/mp3-url', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ url }),
-            });
+            let resp = await fetch('/api/desktop/convert/mp3', { method: 'POST', body: fd });
             if (resp.status === 404 || resp.status === 405) {
-                window.location.href = `/api/download-audio?url=${encodeURIComponent(url)}`;
-                showInlineAlert(statusEl, t('mp3UrlDone'), 'success');
-                return;
+                resp = await fetch('/api/convert/mp3', { method: 'POST', body: fd });
             }
             if (!resp.ok) {
                 const errData = await resp.json().catch(() => ({}));
@@ -2051,14 +2159,64 @@
             if (ctype.includes('application/json')) {
                 const data = await resp.json();
                 if (data.success === false) throw new Error(data.error || data.detail || t('errUnknown'));
-                showInlineAlert(statusEl, t('mp3UrlDone') + (data.output_path ? ` (${data.output_path})` : ''), 'success');
+                lastLocalMp3Path = data.output_path || data.path || state.settings.save_dir;
+                setActionStatusBanner('mp3LocalStatus', 'mp3LocalStatusText', 'mp3LocalOpenFolderBtn', t('mp3ConvertSaved', { path: lastLocalMp3Path }), 'success', true);
             } else {
                 const blob = await resp.blob();
-                triggerBlobDownload(blob, 'audio.mp3');
-                showInlineAlert(statusEl, t('mp3UrlDone'), 'success');
+                const stem = (file.name || 'audio').replace(/\.[^/.]+$/, '') || 'audio';
+                const dlName = filenameFromContentDisposition(resp.headers.get('content-disposition'), `${stem}.mp3`);
+                triggerBlobDownload(blob, dlName);
+                lastLocalMp3Path = '';
+                setActionStatusBanner('mp3LocalStatus', 'mp3LocalStatusText', 'mp3LocalOpenFolderBtn', t('mp3ConvertDone'), 'success', false);
             }
         } catch (err) {
-            showInlineAlert(statusEl, err.message, 'error');
+            setActionStatusBanner('mp3LocalStatus', 'mp3LocalStatusText', 'mp3LocalOpenFolderBtn', err.message, 'error', false);
+        } finally {
+            setButtonBusy($('mp3ConvertBtn'), $('mp3ConvertSpinner'), $('mp3ConvertBtnText'), false, 'mp3Converting', 'mp3ConvertBtn');
+        }
+    }
+
+    async function extractMp3FromUrl() {
+        setActionStatusBanner('mp3UrlStatus', 'mp3UrlStatusText', 'mp3UrlOpenFolderBtn', '');
+        const url = $('mp3UrlInput') ? $('mp3UrlInput').value.trim() : '';
+        if (!url) {
+            setActionStatusBanner('mp3UrlStatus', 'mp3UrlStatusText', 'mp3UrlOpenFolderBtn', t('errInvalidUrl'), 'error', false);
+            return;
+        }
+
+        setButtonBusy($('mp3UrlExtractBtn'), $('mp3UrlSpinner'), $('mp3UrlBtnText'), true, 'mp3UrlDownloading', 'mp3UrlBtn');
+        try {
+            let resp = await fetch('/api/desktop/convert/mp3-url', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ url }),
+            });
+            if (resp.status === 404 || resp.status === 405) {
+                resp = await fetch('/api/convert/mp3-url', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ url }),
+                });
+            }
+            if (!resp.ok) {
+                const errData = await resp.json().catch(() => ({}));
+                throw new Error(errData.detail || errData.error || `HTTP ${resp.status}`);
+            }
+            const ctype = (resp.headers.get('content-type') || '').toLowerCase();
+            if (ctype.includes('application/json')) {
+                const data = await resp.json();
+                if (data.success === false) throw new Error(data.error || data.detail || t('errUnknown'));
+                lastUrlMp3Path = data.output_path || data.path || state.settings.save_dir;
+                setActionStatusBanner('mp3UrlStatus', 'mp3UrlStatusText', 'mp3UrlOpenFolderBtn', t('mp3UrlSaved', { path: lastUrlMp3Path }), 'success', true);
+            } else {
+                const blob = await resp.blob();
+                const dlName = filenameFromContentDisposition(resp.headers.get('content-disposition'), 'audio.mp3');
+                triggerBlobDownload(blob, dlName);
+                lastUrlMp3Path = '';
+                setActionStatusBanner('mp3UrlStatus', 'mp3UrlStatusText', 'mp3UrlOpenFolderBtn', t('mp3UrlDone'), 'success', false);
+            }
+        } catch (err) {
+            setActionStatusBanner('mp3UrlStatus', 'mp3UrlStatusText', 'mp3UrlOpenFolderBtn', err.message, 'error', false);
         } finally {
             setButtonBusy($('mp3UrlExtractBtn'), $('mp3UrlSpinner'), $('mp3UrlBtnText'), false, 'mp3UrlDownloading', 'mp3UrlBtn');
         }
@@ -2261,7 +2419,7 @@
         }
         if ($('autoDownloadSelect')) {
             $('autoDownloadSelect').addEventListener('change', (e) => {
-                applyAutoDownload(e.target.value);
+                applyAutoDownload(e.target.value, true);
                 saveDesktopSettings({ auto_download: e.target.value });
             });
         }
@@ -2273,7 +2431,7 @@
         if ($('langEnBtn')) $('langEnBtn').addEventListener('click', () => { applyLanguage('en'); saveDesktopSettings({ lang: 'en' }); });
         if ($('settingsAutoDlSelect')) {
             $('settingsAutoDlSelect').addEventListener('change', (e) => {
-                applyAutoDownload(e.target.value);
+                applyAutoDownload(e.target.value, true);
                 saveDesktopSettings({ auto_download: e.target.value });
             });
         }
@@ -2433,6 +2591,7 @@
                 renderChannelTable();
             });
         }
+        if ($('chStopActiveBtn')) $('chStopActiveBtn').addEventListener('click', stopActiveChannelDownloads);
         if ($('chAddQueueBtn')) $('chAddQueueBtn').addEventListener('click', () => sendChannelItemsToQueue(false));
         if ($('chDownloadSelectedBtn')) $('chDownloadSelectedBtn').addEventListener('click', () => sendChannelItemsToQueue(true));
         if ($('chTableBody')) {
@@ -2462,15 +2621,25 @@
                     }
                     return;
                 }
+                const stopBtn = e.target.closest('[data-ch-stop]');
+                if (stopBtn) {
+                    const item = state.channelItems.find((c) => c.id === stopBtn.dataset.chStop);
+                    if (item) {
+                        const qItem = findMatchingQueueItem(item);
+                        if (qItem) cancelOrRemoveItem(qItem, false);
+                    }
+                    return;
+                }
                 const btn = e.target.closest('[data-ch-dl]');
                 if (!btn) return;
                 const item = state.channelItems.find((c) => c.id === btn.dataset.chDl);
                 if (!item) return;
-                const cloned = { ...item, channelItemId: item.id, id: `ch_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`, selected: true };
+                const disp = resolveChannelDisplayItem(item);
+                if (['queued', 'downloading', 'merging'].includes(disp.status)) return;
+                const cloned = cloneChannelItemForQueue(item, 'keep');
                 state.queue.unshift(cloned);
                 renderQueue();
                 renderChannelTable();
-                switchView('download');
                 startSingleDownload(cloned);
             });
         }
@@ -2729,7 +2898,9 @@
         bindDropzone('cookiesDropzone', 'cookiesFileInput', 'cookies', 'cookiesFileName');
 
         if ($('mp3ConvertBtn')) $('mp3ConvertBtn').addEventListener('click', convertLocalToMp3);
+        if ($('mp3LocalOpenFolderBtn')) $('mp3LocalOpenFolderBtn').addEventListener('click', () => openFolder(lastLocalMp3Path || state.settings.save_dir));
         if ($('mp3UrlExtractBtn')) $('mp3UrlExtractBtn').addEventListener('click', extractMp3FromUrl);
+        if ($('mp3UrlOpenFolderBtn')) $('mp3UrlOpenFolderBtn').addEventListener('click', () => openFolder(lastUrlMp3Path || state.settings.save_dir));
         if ($('mergeSubmitBtn')) $('mergeSubmitBtn').addEventListener('click', submitMerge);
         if ($('mergeOpenFolderBtn')) $('mergeOpenFolderBtn').addEventListener('click', () => openFolder(lastMergedPath || state.settings.save_dir));
         if ($('cookiesUploadBtn')) $('cookiesUploadBtn').addEventListener('click', uploadCookies);

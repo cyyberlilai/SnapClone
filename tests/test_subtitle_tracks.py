@@ -73,23 +73,46 @@ class TestSubtitleTrackLanguageAndErrors(unittest.TestCase):
         self.assertIn("中文（简体） · 自动翻译", msg)
         self.assertIn("改选原语言字幕", msg)
 
-    def test_formats_include_bilingual_subtitle_labels(self):
+    def test_formats_exclude_translated_subtitles_and_format_native_labels(self):
         info = {
             "title": "Why Type Systems Matter",
             "language": "en",
-            "subtitles": {},
+            "subtitles": {
+                "en": [{"ext": "srt", "name": "English", "url": "https://www.youtube.com/api/timedtext?v=1&lang=en"}],
+                "und": [{"ext": "vtt", "name": "und", "url": "https://www.youtube.com/api/timedtext?v=1&lang=und"}],
+            },
             "automatic_captions": {
-                "en": [{"ext": "vtt", "url": "https://manifest.googlevideo.com/api/manifest/hls_timedtext_playlist/1"}],
+                "en-orig": [{"ext": "vtt", "url": "https://manifest.googlevideo.com/api/manifest/hls_timedtext_playlist/1"}],
+                "aa-en": [{"ext": "srt", "name": "Afar from English", "url": "https://www.youtube.com/api/timedtext?v=1&lang=en&tlang=aa"}],
                 "zh-Hans-en": [{"ext": "srt", "name": "Chinese (Simplified) from English", "url": "https://www.youtube.com/api/timedtext?v=1&lang=en&tlang=zh-Hans"}],
             },
         }
         tracks = main._extract_subtitle_tracks(info)
         formats, _ = main._formats_for_source_type("video", info=info, subtitle_tracks=tracks)
         sub_fmts = [f for f in formats if f["id"].startswith("subtitle:track:")]
+        self.assertEqual(len(sub_fmts), 2)
         self.assertEqual(sub_fmts[0]["label_zh"], "字幕 · 英文")
         self.assertEqual(sub_fmts[0]["label_en"], "Subtitle · English")
-        self.assertEqual(sub_fmts[1]["label_zh"], "字幕 · 中文（简体） · 自动翻译")
-        self.assertEqual(sub_fmts[1]["label_en"], "Subtitle · Chinese (Simplified) · Auto-Translate")
+        self.assertEqual(sub_fmts[1]["label_zh"], "字幕 · 未指定语言")
+        self.assertEqual(sub_fmts[1]["label_en"], "Subtitle · Unspecified")
+
+    def test_formats_limit_display_subtitles_to_two(self):
+        info = {
+            "title": "Multilingual Video",
+            "language": "en",
+            "subtitles": {
+                "en": [{"ext": "srt", "name": "English", "url": "https://www.youtube.com/api/timedtext?v=2&lang=en"}],
+                "zh-CN": [{"ext": "srt", "name": "中文（简体）", "url": "https://www.youtube.com/api/timedtext?v=2&lang=zh-CN"}],
+                "fr": [{"ext": "srt", "name": "French", "url": "https://www.youtube.com/api/timedtext?v=2&lang=fr"}],
+                "ja": [{"ext": "srt", "name": "Japanese", "url": "https://www.youtube.com/api/timedtext?v=2&lang=ja"}],
+            },
+            "automatic_captions": {},
+        }
+        tracks = main._extract_subtitle_tracks(info)
+        formats, _ = main._formats_for_source_type("video", info=info, subtitle_tracks=tracks)
+        sub_fmts = [f for f in formats if f["id"].startswith("subtitle:track:")]
+        self.assertEqual(len(sub_fmts), 2)
+        self.assertEqual([f["label_zh"] for f in sub_fmts], ["字幕 · 英文", "字幕 · 中文（简体）"])
 
 
 if __name__ == "__main__":

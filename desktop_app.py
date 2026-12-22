@@ -101,6 +101,73 @@ def find_app_browser() -> Optional[str]:
     return None
 
 
+def _append_query_param(url: str, key: str, value: str) -> str:
+    sep = "&" if "?" in url else "?"
+    return f"{url}{sep}{key}={value}"
+
+
+def _configure_macos_titlebar(window: object) -> None:
+    """Enable transparent full-size unified titlebar while keeping native macOS traffic lights."""
+    if sys.platform != "darwin" or window is None:
+        return
+    try:
+        import AppKit  # type: ignore[import-not-found]
+
+        ns_window = getattr(window, "native", None)
+        if ns_window is None:
+            return
+        ns_window.setTitlebarAppearsTransparent_(True)
+        if hasattr(AppKit, "NSWindowTitleHidden"):
+            ns_window.setTitleVisibility_(AppKit.NSWindowTitleHidden)
+
+        if hasattr(AppKit, "NSToolbar") and ns_window.toolbar() is None:
+            toolbar = AppKit.NSToolbar.alloc().initWithIdentifier_("SnapCloneUnifiedToolbar")
+            if hasattr(toolbar, "setShowsBaselineSeparator_"):
+                toolbar.setShowsBaselineSeparator_(False)
+            ns_window.setToolbar_(toolbar)
+        if hasattr(ns_window, "setToolbarStyle_") and hasattr(AppKit, "NSWindowToolbarStyleUnified"):
+            ns_window.setToolbarStyle_(AppKit.NSWindowToolbarStyleUnified)
+        if hasattr(ns_window, "setTitlebarSeparatorStyle_") and hasattr(AppKit, "NSTitlebarSeparatorStyleNone"):
+            ns_window.setTitlebarSeparatorStyle_(AppKit.NSTitlebarSeparatorStyleNone)
+
+        for btn_type in (
+            AppKit.NSWindowCloseButton,
+            AppKit.NSWindowMiniaturizeButton,
+            AppKit.NSWindowZoomButton,
+        ):
+            btn = ns_window.standardWindowButton_(btn_type)
+            if btn is not None:
+                btn.setHidden_(False)
+
+        if hasattr(AppKit, "NSWindowCollectionBehaviorFullScreenPrimary"):
+            ns_window.setCollectionBehavior_(
+                ns_window.collectionBehavior() | AppKit.NSWindowCollectionBehaviorFullScreenPrimary
+            )
+    except Exception as exc:
+        print(f"macOS titlebar setup skipped: {exc}", file=sys.stderr)
+
+
+def _sync_macos_fullscreen_class(window: object) -> None:
+    """Reflect native macOS fullscreen state onto html.macos-fullscreen so CSS adjusts left inset."""
+    if sys.platform != "darwin" or window is None:
+        return
+    try:
+        import AppKit  # type: ignore[import-not-found]
+
+        ns_window = getattr(window, "native", None)
+        events = getattr(window, "events", None)
+        loaded = getattr(events, "loaded", None)
+        if ns_window is None or loaded is None or not loaded.is_set():
+            return
+        fs_mask = getattr(AppKit, "NSWindowStyleMaskFullScreen", 1 << 14)
+        is_fs = bool(ns_window.styleMask() & fs_mask)
+        window.evaluate_js(  # type: ignore[attr-defined]
+            f"document.documentElement.classList.toggle('macos-fullscreen', {'true' if is_fs else 'false'});"
+        )
+    except Exception:
+        pass
+
+
 def run_pywebview(desktop_url: str, server: uvicorn.Server) -> bool:
     """Open /desktop inside a native pywebview window. Returns False if unavailable."""
     try:
@@ -112,12 +179,17 @@ def run_pywebview(desktop_url: str, server: uvicorn.Server) -> bool:
         if hasattr(webview, "settings"):
             webview.settings["ALLOW_DOWNLOADS"] = True  # type: ignore[index]
 
+        is_macos = sys.platform == "darwin"
+        target_url = _append_query_param(desktop_url, "native_titlebar", "macos") if is_macos else desktop_url
+
         window = webview.create_window(
             "SnapClone",
-            desktop_url,
+            target_url,
             width=1280,
             height=840,
             min_size=(960, 640),
+            frameless=is_macos,
+            easy_drag=False,
         )
 
         def on_closed() -> None:
@@ -133,8 +205,16 @@ def run_pywebview(desktop_url: str, server: uvicorn.Server) -> bool:
 
         desktop_updater.register_shutdown_callback(shutdown_webview)
 
-        if window is not None and hasattr(window, "events") and hasattr(window.events, "closed"):
-            window.events.closed += on_closed
+        if window is not None and hasattr(window, "events"):
+            if hasattr(window.events, "closed"):
+                window.events.closed += on_closed
+            if is_macos:
+                if hasattr(window.events, "before_show"):
+                    window.events.before_show += lambda: _configure_macos_titlebar(window)
+                for ev_name in ("loaded", "maximized", "restored"):
+                    ev = getattr(window.events, ev_name, None)
+                    if ev is not None:
+                        ev += lambda: _sync_macos_fullscreen_class(window)
 
         webview.start()
         return True

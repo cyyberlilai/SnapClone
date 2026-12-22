@@ -1,0 +1,124 @@
+- generic [ref=e2]:
+  - complementary "Primary Navigation" [ref=e3]:
+    - generic [ref=e4]: SnapClone
+    - tablist [ref=e12]:
+      - tab "下载" [selected] [ref=e13] [cursor=pointer]
+      - tab "频道" [ref=e19] [cursor=pointer]
+      - tab "字幕" [ref=e25] [cursor=pointer]
+      - tab "转换" [ref=e31] [cursor=pointer]
+      - tab "合并" [ref=e38] [cursor=pointer]
+      - tab "扩展" [ref=e45] [cursor=pointer]
+    - generic [ref=e50]:
+      - 'button "Cookies: 4 域名" [ref=e51] [cursor=pointer]'
+      - button "社区 / 反馈" [ref=e54] [cursor=pointer]
+      - button "设置" [ref=e59] [cursor=pointer]
+  - generic [ref=e65]:
+    - generic [ref=e66]:
+      - button "Toggle sidebar" [expanded] [ref=e68] [cursor=pointer]
+      - generic [ref=e72]:
+        - button "中" [ref=e73] [cursor=pointer]
+        - button "Toggle theme" [ref=e75] [cursor=pointer]
+    - main [ref=e82]:
+      - tabpanel [ref=e83]:
+        - generic [ref=e84]:
+          - generic [ref=e85]:
+            - heading "视频 / 图片 / 音频 / 直播下载器" [level=1] [ref=e86]
+            - paragraph [ref=e87]: 粘贴单个或多个链接，自动识别平台并保留原画质与无损音画合流
+          - generic [ref=e89]:
+            - generic [ref=e90]: "自动下载:"
+            - combobox "自动下载:" [ref=e91] [cursor=pointer]:
+              - option "全部" [selected]
+              - option "仅视频"
+              - option "仅音频"
+              - option "关闭"
+        - generic [ref=e92]:
+          - textbox "在此粘贴视频、音频、图片或直播链接（每行一个，支持 YouTube、B 站、TikTok、Instagram 等）..." [ref=e93]: https://www.youtube.com/watch?v=jNQXAC9IVRw
+          - generic [ref=e94]:
+            - generic [ref=e95]:
+              - button "粘贴" [ref=e96] [cursor=pointer]
+              - button "清空" [ref=e101] [cursor=pointer]
+            - button "解析并下载" [ref=e144] [cursor=pointer]
+        - generic [ref=e111]:
+          - generic [ref=e112]:
+            - generic "Select all" [ref=e113] [cursor=pointer]:
+              - checkbox [checked] [ref=e114]
+            - generic [ref=e115]: 共 2 项（2 视频 · 0 音频 · 0 图片）
+          - generic [ref=e116]:
+            - generic [ref=e117]:
+              - generic [ref=e118]: "批量格式:"
+              - combobox "批量格式:" [ref=e119] [cursor=pointer]:
+                - option "保持每行所选" [selected]
+                - option "最高画质视频"
+                - option "1080P MP4"
+                - option "720P MP4"
+                - option "MP3 音频"
+                - option "封面图片 / 原图"
+            - button "清理已完成" [ref=e182] [cursor=pointer]
+            - button "全部下载" [ref=e120] [cursor=pointer]
+        - table [ref=e145]:
+          - rowgroup [ref=e146]:
+            - row [ref=e147]:
+              - columnheader "#" [ref=e148]
+              - columnheader "标题" [ref=e149]
+              - columnheader "类型" [ref=e150]
+              - columnheader "操作" [ref=e151]
+          - rowgroup [ref=e152]:
+            - row [ref=e183]:
+              - cell "1" [ref=e184]:
+                - generic [ref=e185]:
+                  - checkbox [checked] [ref=e187] [cursor=pointer]
+                  - generic [ref=e188]: "1"
+              - cell "Me at the zoo 00:19 · ~986.2 KB · youtube.com · jawed 排队中..." [ref=e189]:
+                - generic [ref=e191]:
+                  - generic "Me at the zoo" [ref=e193]
+                  - generic [ref=e194]:
+                    - generic [ref=e195]: 00:19 · ~986.2 KB · youtube.com · jawed
+                    - generic [aria-hidden] [ref=e196]: ·
+                    - generic [ref=e197]: 排队中...
+              - cell "最高画质 (MP4)" [ref=e198]:
+                - combobox [disabled] [ref=e199]:
+                  - option "最高画质 (MP4)" [selected]
+                  - option "240P MP4"
+                  - option "MP3 音频"
+                  - option "封面图片"
+                  - option "字幕 · 英文"
+                  - option "字幕 · 德语"
+                  - option "字幕 · 中文（简体） · 自动翻译"
+              - cell [ref=e200]:
+                - generic [ref=e201]:
+                  - generic "下载中" [ref=e202] [cursor=pointer]
+                  - button "停止" [ref=e204] [cursor=pointer]
+                  - button "更多操作" [ref=e207] [cursor=pointer]
+            - row [ref=e212]:
+              - cell "2" [ref=e213]:
+                - generic [ref=e155]:
+                  - checkbox [checked] [ref=e157] [cursor=pointer]
+                  - generic [ref=e158]: "2"
+              - cell "Me at the zoo 00:19 · 620.6 KB · youtube.com · jawed 已完成" [ref=e214]:
+                - generic [ref=e161]:
+                  - generic "Me at the zoo" [ref=e163]
+                  - generic [ref=e164]:
+                    - generic [ref=e215]: 00:19 · 620.6 KB · youtube.com · jawed
+                    - generic [aria-hidden] [ref=e216]: ·
+                    - generic [ref=e217]: 已完成
+              - cell "最高画质 (MP4)" [ref=e168]:
+                - combobox [ref=e169]:
+                  - option "最高画质 (MP4)" [selected]
+                  - option "240P MP4"
+                  - option "MP3 音频"
+                  - option "封面图片"
+                  - option "字幕 · 英文"
+                  - option "字幕 · 德语"
+                  - option "字幕 · 中文（简体） · 自动翻译"
+              - cell [ref=e170]:
+                - generic [ref=e171]:
+                  - button "打开文件夹" [ref=e218] [cursor=pointer]
+                  - button "移除" [ref=e221] [cursor=pointer]
+                  - button "更多操作" [ref=e225] [cursor=pointer]
+    - contentinfo [ref=e133]:
+      - generic [ref=e134]:
+        - generic [ref=e135]: "保存至:"
+        - code [ref=e136]: /var/folders/vr/xgrm_n251_v_xld88pp5rx9w0000gn/T/tmp.2NVNXrdQuL
+        - button "更改目录" [ref=e137] [cursor=pointer]
+        - button "Open Save Folder" [ref=e138] [cursor=pointer]
+      - generic [ref=e141]: 本地引擎就绪 · FFmpeg + yt-dlp

@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
+import sysconfig
 
 from PIL import Image, ImageDraw
 
@@ -217,7 +218,9 @@ def build_pyinstaller(ffmpeg_bin: str | None, ico_path: str, icns_path: str, tar
         "--collect-submodules",
         "yt_dlp",
         "--collect-submodules",
-        "yt_dlp_threads",
+        "yt_dlp_plugins",
+        "--collect-data",
+        "yt_dlp_plugins",
         "--collect-submodules",
         "webview",
         "--collect-data",
@@ -229,6 +232,14 @@ def build_pyinstaller(ffmpeg_bin: str | None, ico_path: str, icns_path: str, tar
         "--hidden-import",
         "python_multipart",
     ]
+
+    for base in [sysconfig.get_paths().get("purelib"), sysconfig.get_paths().get("platlib"), *sys.path]:
+        if not base:
+            continue
+        candidate_plugins = os.path.join(base, "yt_dlp_plugins")
+        if os.path.isdir(candidate_plugins):
+            cmd.extend(["--add-data", f"{candidate_plugins}{sep}yt_dlp_plugins"])
+            break
 
     if sys.platform == "darwin":
         for mod in (
@@ -259,6 +270,14 @@ def build_pyinstaller(ffmpeg_bin: str | None, ico_path: str, icns_path: str, tar
         shutil.copy2(ffmpeg_bin, staged_ffmpeg)
         os.chmod(staged_ffmpeg, 0o755)
         cmd.extend(["--add-binary", f"{staged_ffmpeg}{sep}bin"])
+
+    for base in [sysconfig.get_paths().get("purelib"), sysconfig.get_paths().get("platlib"), *sys.path]:
+        if not base:
+            continue
+        candidate_plugins = os.path.join(base, "yt_dlp_plugins")
+        if os.path.isdir(candidate_plugins):
+            cmd.extend(["--add-data", f"{candidate_plugins}{sep}yt_dlp_plugins"])
+            break
 
     if sys.platform == "darwin":
         if os.path.isfile(icns_path):

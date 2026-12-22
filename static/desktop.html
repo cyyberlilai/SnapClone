@@ -5,13 +5,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>SnapClone Desktop</title>
     <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-    <link rel="stylesheet" href="/static/desktop.css?v=11">
+    <link rel="stylesheet" href="/static/desktop.css?v=14">
     <script>
         (function () {
             try {
                 const savedTheme = localStorage.getItem('snapclone_desktop_theme');
                 if (savedTheme === 'dark') {
                     document.documentElement.classList.add('dark-mode');
+                }
+                if (new URLSearchParams(window.location.search).get('native_titlebar') === 'macos') {
+                    document.documentElement.classList.add('macos-native-titlebar');
                 }
             } catch (_) {}
         })();
@@ -21,6 +24,7 @@
     <div class="desktop-app" id="desktopApp">
         <!-- Left Sidebar -->
         <aside class="sidebar" id="sidebar" aria-label="Primary Navigation">
+            <div class="sidebar-titlebar-strip pywebview-drag-region" aria-hidden="true"></div>
             <div class="sidebar-top">
                 <div class="brand-wrap">
                     <svg class="brand-logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" aria-hidden="true">
@@ -139,18 +143,18 @@
             <div class="global-topbar">
                 <div class="global-topbar-left">
                     <button type="button" id="sidebarToggleBtn" class="icon-pill-btn sidebar-toggle-pill" data-i18n-title="collapseSidebar" title="Collapse sidebar" aria-label="Toggle sidebar" aria-expanded="true">
-                        <svg id="sidebarIconCollapse" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <rect x="3" y="4" width="5" height="16" rx="1.5" fill="currentColor" fill-opacity="0.22"></rect>
-                            <line x1="21" y1="12" x2="11" y2="12"></line>
-                            <polyline points="15 8 11 12 15 16"></polyline>
+                        <svg id="sidebarIconCollapse" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <rect x="3" y="4" width="6" height="16" rx="1.5" fill="currentColor" fill-opacity="0.22" stroke="none"></rect>
+                            <rect x="3" y="4" width="18" height="16" rx="3"></rect>
+                            <line x1="9" y1="4" x2="9" y2="20"></line>
                         </svg>
-                        <svg id="sidebarIconExpand" class="hidden" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <line x1="4" y1="4" x2="4" y2="20"></line>
-                            <line x1="8" y1="12" x2="20" y2="12"></line>
-                            <polyline points="15 7 20 12 15 17"></polyline>
+                        <svg id="sidebarIconExpand" class="hidden" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <rect x="3" y="4" width="18" height="16" rx="3"></rect>
+                            <line x1="9" y1="4" x2="9" y2="20"></line>
                         </svg>
                     </button>
                 </div>
+                <div class="topbar-drag-spacer pywebview-drag-region" aria-hidden="true"></div>
                 <div class="global-topbar-right">
                     <button type="button" id="updateActionBtn" class="update-pill-btn hidden" aria-live="polite">
                         <span class="update-pill-dot" aria-hidden="true"></span>
@@ -185,9 +189,10 @@
                             <div class="control-pill">
                                 <label for="autoDownloadSelect" class="control-label" data-i18n="autoDlLabel">Auto Download:</label>
                                 <select id="autoDownloadSelect" class="select-compact">
-                                    <option value="all" data-i18n="autoDlAll">All</option>
-                                    <option value="video" data-i18n="autoDlVideo">Video</option>
-                                    <option value="audio" data-i18n="autoDlAudio">Audio</option>
+                                    <option value="all" data-i18n="autoDlAll">Default Format</option>
+                                    <option value="video" data-i18n="autoDlVideo">Video MP4</option>
+                                    <option value="audio" data-i18n="autoDlAudio">Audio MP3</option>
+                                    <option value="cover" data-i18n="autoDlCover">Cover Image</option>
                                     <option value="off" data-i18n="autoDlOff">Off</option>
                                 </select>
                             </div>
@@ -235,8 +240,8 @@
                                     <option value="best" data-i18n="batchFormatBest">Best Quality</option>
                                     <option value="height:1080" data-i18n="batchFormat1080">1080P MP4</option>
                                     <option value="height:720" data-i18n="batchFormat720">720P MP4</option>
-                                    <option value="audio:mp3" data-i18n="batchFormatAudio">Audio (MP3)</option>
-                                    <option value="cover:image" data-i18n="batchFormatImage">Cover / Original Image</option>
+                                    <option value="audio:mp3" data-i18n="batchFormatAudio">Audio MP3</option>
+                                    <option value="cover:image" data-i18n="batchFormatImage">Cover Image</option>
                                 </select>
                             </div>
                             <button type="button" id="dlClearCompletedBtn" class="btn-secondary-sm hidden" data-i18n="clearCompletedBtn">Clear Completed</button>
@@ -309,10 +314,11 @@
                                     <option value="best" data-i18n="batchFormatBest">Best Quality</option>
                                     <option value="height:1080" data-i18n="batchFormat1080">1080P MP4</option>
                                     <option value="height:720" data-i18n="batchFormat720">720P MP4</option>
-                                    <option value="audio:mp3" data-i18n="batchFormatAudio">Audio (MP3)</option>
-                                    <option value="cover:image" data-i18n="batchFormatImage">Cover / Original Image</option>
+                                    <option value="audio:mp3" data-i18n="batchFormatAudio">Audio MP3</option>
+                                    <option value="cover:image" data-i18n="batchFormatImage">Cover Image</option>
                                 </select>
                             </div>
+                            <button type="button" id="chStopActiveBtn" class="btn-danger-outline hidden" data-i18n="channelStopActiveBtn">Stop Active</button>
                             <button type="button" id="chAddQueueBtn" class="btn-secondary-sm" data-i18n="channelAddQueueBtn">Add to Queue</button>
                             <button type="button" id="chDownloadSelectedBtn" class="btn-dark-sm" data-i18n="channelDlSelectedBtn">Download Selected</button>
                         </div>
@@ -560,7 +566,10 @@
                                 <span class="dropzone-filename" id="mp3FileName" data-i18n="noFileChosen">No file chosen</span>
                             </label>
 
-                            <div id="mp3LocalStatus" class="inline-alert hidden"></div>
+                            <div id="mp3LocalStatus" class="inline-alert hidden">
+                                <span id="mp3LocalStatusText"></span>
+                                <button type="button" id="mp3LocalOpenFolderBtn" class="btn-ghost-sm hidden" data-i18n="mergeOpenFolder">Reveal in Folder</button>
+                            </div>
 
                             <button type="button" id="mp3ConvertBtn" class="btn-brand-primary btn-full">
                                 <span class="btn-spinner hidden" id="mp3ConvertSpinner"></span>
@@ -575,7 +584,10 @@
 
                             <div class="stack-form">
                                 <input type="url" id="mp3UrlInput" class="text-input" data-i18n-placeholder="mp3UrlPlaceholder" placeholder="Paste YouTube / Bilibili / video URL...">
-                                <div id="mp3UrlStatus" class="inline-alert hidden"></div>
+                                <div id="mp3UrlStatus" class="inline-alert hidden">
+                                    <span id="mp3UrlStatusText"></span>
+                                    <button type="button" id="mp3UrlOpenFolderBtn" class="btn-ghost-sm hidden" data-i18n="mergeOpenFolder">Reveal in Folder</button>
+                                </div>
                                 <button type="button" id="mp3UrlExtractBtn" class="btn-dark-lg btn-full">
                                     <span class="btn-spinner hidden" id="mp3UrlSpinner"></span>
                                     <span id="mp3UrlBtnText" data-i18n="mp3UrlBtn">Extract MP3</span>
@@ -767,9 +779,10 @@
                         </div>
                         <div class="setting-control">
                             <select id="settingsAutoDlSelect" class="select-compact">
-                                <option value="all" data-i18n="autoDlAll">All</option>
-                                <option value="video" data-i18n="autoDlVideo">Video</option>
-                                <option value="audio" data-i18n="autoDlAudio">Audio</option>
+                                <option value="all" data-i18n="autoDlAll">Default Format</option>
+                                <option value="video" data-i18n="autoDlVideo">Video MP4</option>
+                                <option value="audio" data-i18n="autoDlAudio">Audio MP3</option>
+                                <option value="cover" data-i18n="autoDlCover">Cover Image</option>
                                 <option value="off" data-i18n="autoDlOff">Off</option>
                             </select>
                         </div>
@@ -880,7 +893,7 @@
 
     <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
-    <script src="/static/desktop-i18n.js?v=6"></script>
-    <script src="/static/desktop.js?v=10"></script>
+    <script src="/static/desktop-i18n.js?v=8"></script>
+    <script src="/static/desktop.js?v=13"></script>
 </body>
 </html>
