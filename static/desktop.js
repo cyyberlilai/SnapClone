@@ -105,11 +105,13 @@
         return `${val.toFixed(idx === 0 ? 0 : 1)} ${units[idx]}`;
     }
 
-    function showToast(message) {
+    function showToast(message, kind) {
         const container = $('toastContainer');
         if (!container || !message) return;
         const el = document.createElement('div');
         el.className = 'toast';
+        if (kind === 'success') el.classList.add('toast-success');
+        else if (kind === 'error') el.classList.add('toast-error');
         el.textContent = message;
         container.appendChild(el);
         setTimeout(() => {
@@ -1633,6 +1635,59 @@
         return `/api/subtitles/download?url=${encodeURIComponent(opt.value)}&ext=${encodeURIComponent(ext)}&title=${encodeURIComponent(state.subtitles.title)}&fmt=${encodeURIComponent(fmt)}`;
     }
 
+    function getSubtitleExportContent(fmt) {
+        const c = state.subtitles.content || {};
+        if (fmt === 'txt') return c.plain_text || '';
+        if (fmt === 'vtt') return c.vtt_text || '';
+        return c.srt_text || '';
+    }
+
+    async function saveSubtitleToFolder(fmt) {
+        const cleanFmt = (fmt || state.subtitles.downloadFmt || 'srt').toLowerCase();
+        const sel = $('subTrackSelect');
+        const opt = sel && sel.options[sel.selectedIndex];
+        const trackUrl = opt && opt.value ? opt.value : '';
+        const ext = (opt && opt.dataset.ext) || 'vtt';
+        const content = getSubtitleExportContent(cleanFmt);
+        if (!trackUrl && !content) return;
+
+        showInlineAlert($('subErrorBanner'), '');
+        const mainBtn = $('subDlMainBtn');
+        if (mainBtn && mainBtn.dataset.saving === '1') return;
+        if (mainBtn) mainBtn.dataset.saving = '1';
+        try {
+            const resp = await fetch('/api/desktop/subtitles/save', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    fmt: cleanFmt,
+                    title: state.subtitles.title || 'subtitles',
+                    url: trackUrl,
+                    ext,
+                    content,
+                }),
+            });
+            if (resp.status === 404 || resp.status === 405) {
+                const fallbackUrl = buildSubtitleDownloadUrl(cleanFmt);
+                if (fallbackUrl && fallbackUrl !== '#') {
+                    window.location.href = fallbackUrl;
+                }
+                return;
+            }
+            const data = await resp.json().catch(() => ({}));
+            if (!resp.ok || data.success === false) {
+                throw new Error(data.detail || data.error || `HTTP ${resp.status}`);
+            }
+            state.subtitles.downloadFmt = cleanFmt;
+            updateSubtitleDownloadLinks();
+            showToast(t('toastSubSaved', { fmt: cleanFmt.toUpperCase() }), 'success');
+        } catch (err) {
+            showInlineAlert($('subErrorBanner'), err.message, 'error');
+        } finally {
+            if (mainBtn) delete mainBtn.dataset.saving;
+        }
+    }
+
     function updateSubtitleDownloadLinks() {
         const sel = $('subTrackSelect');
         const opt = sel && sel.options[sel.selectedIndex];
@@ -2110,17 +2165,30 @@
         return fallback;
     }
 
-    function setActionStatusBanner(bannerId, textId, openBtnId, message, kind, showOpenBtn) {
+    function fileBasename(pathOrName) {
+        const clean = String(pathOrName || '').trim();
+        if (!clean) return '';
+        const parts = clean.split(/[\\/]/).filter(Boolean);
+        return parts.length ? parts[parts.length - 1] : clean;
+    }
+
+    function setActionStatusBanner(bannerId, textId, openBtnId, message, kind, showOpenBtn, tooltip) {
         const banner = $(bannerId);
         const textEl = $(textId);
         const openBtn = openBtnId ? $(openBtnId) : null;
         if (!message) {
             if (banner) banner.classList.add('hidden');
-            if (textEl) textEl.textContent = '';
+            if (textEl) {
+                textEl.textContent = '';
+                textEl.title = '';
+            }
             if (openBtn) openBtn.classList.add('hidden');
             return;
         }
-        if (textEl) textEl.textContent = message;
+        if (textEl) {
+            textEl.textContent = message;
+            textEl.title = tooltip || '';
+        }
         if (openBtn) openBtn.classList.toggle('hidden', !showOpenBtn);
         if (banner) {
             banner.className = 'inline-alert';
@@ -2160,7 +2228,8 @@
                 const data = await resp.json();
                 if (data.success === false) throw new Error(data.error || data.detail || t('errUnknown'));
                 lastLocalMp3Path = data.output_path || data.path || state.settings.save_dir;
-                setActionStatusBanner('mp3LocalStatus', 'mp3LocalStatusText', 'mp3LocalOpenFolderBtn', t('mp3ConvertSaved', { path: lastLocalMp3Path }), 'success', true);
+                const displayName = data.filename || fileBasename(lastLocalMp3Path);
+                setActionStatusBanner('mp3LocalStatus', 'mp3LocalStatusText', 'mp3LocalOpenFolderBtn', t('mp3ConvertSaved', { path: displayName }), 'success', true, lastLocalMp3Path);
             } else {
                 const blob = await resp.blob();
                 const stem = (file.name || 'audio').replace(/\.[^/.]+$/, '') || 'audio';
@@ -2207,7 +2276,8 @@
                 const data = await resp.json();
                 if (data.success === false) throw new Error(data.error || data.detail || t('errUnknown'));
                 lastUrlMp3Path = data.output_path || data.path || state.settings.save_dir;
-                setActionStatusBanner('mp3UrlStatus', 'mp3UrlStatusText', 'mp3UrlOpenFolderBtn', t('mp3UrlSaved', { path: lastUrlMp3Path }), 'success', true);
+                const displayName = data.filename || fileBasename(lastUrlMp3Path);
+                setActionStatusBanner('mp3UrlStatus', 'mp3UrlStatusText', 'mp3UrlOpenFolderBtn', t('mp3UrlSaved', { path: displayName }), 'success', true, lastUrlMp3Path);
             } else {
                 const blob = await resp.blob();
                 const dlName = filenameFromContentDisposition(resp.headers.get('content-disposition'), 'audio.mp3');
@@ -2261,7 +2331,11 @@
                 const data = await resp.json();
                 if (data.success === false) throw new Error(data.error || data.detail || t('errUnknown'));
                 lastMergedPath = data.output_path || data.path || state.settings.save_dir;
-                if (textEl) textEl.textContent = t('mergeSuccess', { path: lastMergedPath });
+                const displayName = data.filename || fileBasename(lastMergedPath);
+                if (textEl) {
+                    textEl.textContent = t('mergeSuccess', { path: displayName });
+                    textEl.title = lastMergedPath;
+                }
                 if (openBtn) openBtn.classList.remove('hidden');
             } else {
                 const blob = await resp.blob();
@@ -2548,7 +2622,7 @@
                 if (act === 'copy') {
                     try {
                         await navigator.clipboard.writeText(item.url);
-                        showToast(t('toastCopiedUrl'));
+                        showToast(t('toastCopiedUrl'), 'success');
                     } catch (_) {}
                 } else if (act === 'reparse') {
                     if ($('dlUrlInput')) $('dlUrlInput').value = item.url;
@@ -2875,6 +2949,12 @@
                 } catch (_) {}
             });
         }
+        if ($('subDlMainBtn')) {
+            $('subDlMainBtn').addEventListener('click', (e) => {
+                e.preventDefault();
+                saveSubtitleToFolder(state.subtitles.downloadFmt || 'srt');
+            });
+        }
         if ($('subDlMenuToggle') && $('subDlMenu')) {
             $('subDlMenuToggle').addEventListener('click', (e) => {
                 e.stopPropagation();
@@ -2883,10 +2963,14 @@
             });
             [$('subDlSrtOpt'), $('subDlVttOpt'), $('subDlTxtOpt')].forEach((optEl) => {
                 if (!optEl) return;
-                optEl.addEventListener('click', () => {
-                    state.subtitles.downloadFmt = optEl.dataset.fmt || 'srt';
+                optEl.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    const chosenFmt = optEl.dataset.fmt || 'srt';
+                    state.subtitles.downloadFmt = chosenFmt;
                     updateSubtitleDownloadLinks();
                     $('subDlMenu').classList.add('hidden');
+                    $('subDlMenuToggle').setAttribute('aria-expanded', 'false');
+                    saveSubtitleToFolder(chosenFmt);
                 });
             });
         }

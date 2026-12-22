@@ -5289,3 +5289,51 @@ async def desktop_extract_mp3_url(request: Request):
         }
     finally:
         remove_dir(staging_dir)
+
+
+@app.post("/api/desktop/subtitles/save")
+async def desktop_save_subtitle(request: Request):
+    """Desktop-native subtitle saver writing SRT/VTT/TXT directly into configured save_dir."""
+    try:
+        data = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid JSON payload")
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail="JSON body must be an object")
+
+    fmt_clean = str(data.get("fmt") or "srt").lower().strip()
+    if fmt_clean not in ("srt", "vtt", "txt"):
+        fmt_clean = "srt"
+    title = str(data.get("title") or "").strip() or "subtitles"
+    raw_url = str(data.get("url") or "").strip()
+    ext = str(data.get("ext") or "vtt").strip() or "vtt"
+    provided_content = data.get("content")
+    target_dir = _resolve_desktop_save_dir(str(data.get("save_dir") or ""))
+
+    if isinstance(provided_content, str) and provided_content.strip():
+        content_text = provided_content
+    elif raw_url and not raw_url.startswith("asr://"):
+        parsed = await asyncio.to_thread(fetch_subtitle_text, raw_url, ext)
+        if fmt_clean == "txt":
+            content_text = parsed["plain_text"]
+        elif fmt_clean == "vtt":
+            content_text = parsed["vtt_text"]
+        else:
+            content_text = parsed["srt_text"]
+    else:
+        raise HTTPException(status_code=400, detail="No subtitle content available to save")
+
+    file_ext = f".{fmt_clean}"
+    safe_stem = _sanitize_filename(title, fallback="subtitles")
+    final_path = _unique_target_path(target_dir, safe_stem, file_ext)
+    with open(final_path, "w", encoding="utf-8") as fh:
+        fh.write(content_text)
+
+    return {
+        "success": True,
+        "output_path": final_path,
+        "filename": os.path.basename(final_path),
+        "filesize": os.path.getsize(final_path),
+        "save_dir": target_dir,
+        "fmt": fmt_clean,
+    }
