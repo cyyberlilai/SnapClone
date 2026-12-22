@@ -12,7 +12,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY main.py .
+COPY main.py updater.py app_version.py ./
 COPY static ./static
 COPY extension ./extension
 RUN mkdir -p downloads
