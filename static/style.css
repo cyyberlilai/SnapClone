@@ -428,6 +428,15 @@ a:focus-visible,
     box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.16);
 }
 
+:root.dark-mode .spotlight-shell::before {
+    background: radial-gradient(65% 130% at 50% 50%, rgba(253, 224, 71, 0.16), transparent 72%);
+}
+
+:root.dark-mode .spotlight-shell:focus-within {
+    background: rgba(253, 224, 71, 0.82);
+    box-shadow: 0 0 0 4px rgba(253, 224, 71, 0.14);
+}
+
 .spotlight-shell:focus-within::before {
     opacity: 1;
 }
