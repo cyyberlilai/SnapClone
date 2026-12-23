@@ -877,11 +877,6 @@ html.macos-native-titlebar.dark-mode .global-topbar-right .icon-pill-btn:active 
 .btn-secondary-sm:hover,
 .btn-secondary-xs:hover {
     background: var(--surface-hover);
-    border-color: rgba(245, 158, 11, 0.4);
-}
-
-:root.dark-mode .btn-secondary-sm:hover,
-:root.dark-mode .btn-secondary-xs:hover {
     border-color: var(--primary);
 }
 
