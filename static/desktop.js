@@ -221,6 +221,14 @@
         return state.settings.auto_download || 'all';
     }
 
+    function canBatchUpdateItemFormat(item) {
+        return Boolean(
+            item
+            && item.selected
+            && !['downloading', 'merging', 'queued', 'completed'].includes(item.status)
+        );
+    }
+
     function syncBatchFormatWithAutoDownload(mode, updateQueueRows) {
         const batchSel = $('dlBatchFormatSelect');
         if (!batchSel) return;
@@ -237,7 +245,7 @@
         if (updateQueueRows && nextBatch !== 'keep') {
             let touched = false;
             state.queue.forEach((q) => {
-                if (q.selected && !['downloading', 'merging', 'queued'].includes(q.status)) {
+                if (canBatchUpdateItemFormat(q)) {
                     q.selectedFormat = applyBatchFormatChoice(q, nextBatch);
                     touched = true;
                 }
@@ -985,9 +993,15 @@
     }
 
     function getDownloadableQueueItems() {
-        const selected = state.queue.filter((q) => q.selected && !['downloading', 'merging', 'queued'].includes(q.status));
-        if (selected.length) return selected;
-        return state.queue.filter((q) => q.status === 'pending' || q.status === 'error' || q.status === 'cancelled');
+        const unfinishedSelected = state.queue.filter(
+            (q) => q.selected && ['pending', 'error', 'cancelled'].includes(q.status)
+        );
+        if (unfinishedSelected.length) return unfinishedSelected;
+        const unfinished = state.queue.filter(
+            (q) => q.status === 'pending' || q.status === 'error' || q.status === 'cancelled'
+        );
+        if (unfinished.length) return unfinished;
+        return state.queue.filter((q) => q.selected && !['downloading', 'merging', 'queued'].includes(q.status));
     }
 
     function renderQueue() {
@@ -2553,7 +2567,7 @@
                 const fmt = e.target.value;
                 if (fmt === 'keep') return;
                 state.queue.forEach((q) => {
-                    if (q.selected && !['downloading', 'merging', 'queued'].includes(q.status)) {
+                    if (canBatchUpdateItemFormat(q)) {
                         q.selectedFormat = applyBatchFormatChoice(q, fmt);
                     }
                 });

@@ -699,8 +699,12 @@ html.macos-native-titlebar.dark-mode .global-topbar-right .icon-pill-btn:active 
 }
 
 .composer-card:focus-within {
-    border-color: var(--brand-amber);
+    border-color: var(--primary);
     box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.14);
+}
+
+:root.dark-mode .composer-card:focus-within {
+    box-shadow: 0 0 0 3px rgba(253, 224, 71, 0.14);
 }
 
 .url-textarea {
