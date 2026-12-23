@@ -270,6 +270,11 @@ a:focus-visible,
     flex-shrink: 0;
 }
 
+:root.dark-mode .hero-badge-dot {
+    background: var(--primary);
+    box-shadow: 0 0 8px rgba(253, 224, 71, 0.85);
+}
+
 @keyframes heroPulse {
     0%, 100% { opacity: 1; transform: scale(1); }
     50% { opacity: 0.45; transform: scale(0.82); }
