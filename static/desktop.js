@@ -112,7 +112,18 @@
         el.className = 'toast';
         if (kind === 'success') el.classList.add('toast-success');
         else if (kind === 'error') el.classList.add('toast-error');
-        el.textContent = message;
+        else el.classList.add('toast-info');
+
+        const dot = document.createElement('span');
+        dot.className = 'toast-dot';
+        dot.setAttribute('aria-hidden', 'true');
+
+        const text = document.createElement('span');
+        text.className = 'toast-text';
+        text.textContent = message;
+
+        el.appendChild(dot);
+        el.appendChild(text);
         container.appendChild(el);
         setTimeout(() => {
             el.remove();
@@ -130,7 +141,10 @@
         if (kind === 'error') el.classList.add('inline-alert-error');
         else if (kind === 'success') el.classList.add('inline-alert-success');
         else if (kind === 'warn') el.classList.add('inline-alert-warn');
-        el.textContent = message;
+        el.textContent = '';
+        const span = document.createElement('span');
+        span.textContent = message;
+        el.appendChild(span);
         el.classList.remove('hidden');
     }
 
@@ -329,10 +343,10 @@
             }
             if (data.save_dir) {
                 applySaveDir(data.save_dir);
-                showToast(data.save_dir);
+                showToast(data.save_dir, 'success');
             }
         } catch (err) {
-            showToast(t('errChooseFolder') + err.message);
+            showToast(t('errChooseFolder') + err.message, 'error');
         }
     }
 
@@ -344,7 +358,7 @@
                 body: JSON.stringify(targetPath ? { path: targetPath } : {}),
             });
         } catch (err) {
-            showToast(t('errOpenFolder') + err.message);
+            showToast(t('errOpenFolder') + err.message, 'error');
         }
     }
 
@@ -1035,6 +1049,10 @@
             summary.textContent = text;
         }
 
+        const stopActiveBtn = $('dlStopActiveBtn');
+        const hasActive = state.queue.some((q) => ['queued', 'downloading', 'merging'].includes(q.status));
+        if (stopActiveBtn) stopActiveBtn.classList.toggle('hidden', !hasActive);
+
         const hasCompleted = state.queue.some((q) => q.status === 'completed' || q.status === 'cancelled');
         if (clearDoneBtn) clearDoneBtn.classList.toggle('hidden', !hasCompleted);
 
@@ -1518,6 +1536,17 @@
         return copy;
     }
 
+    async function stopQueueItems(items) {
+        if (!items || !items.length) return;
+        await Promise.all(items.map((q) => cancelOrRemoveItem(q, false)));
+        showToast(t('toastChannelStopped', { count: items.length }));
+    }
+
+    async function stopActiveQueueDownloads() {
+        const activeItems = state.queue.filter((q) => ['queued', 'downloading', 'merging'].includes(q.status));
+        await stopQueueItems(activeItems);
+    }
+
     async function stopActiveChannelDownloads() {
         const activeQueueItems = [];
         const seenIds = new Set();
@@ -1528,9 +1557,7 @@
                 activeQueueItems.push(q);
             }
         });
-        if (!activeQueueItems.length) return;
-        await Promise.all(activeQueueItems.map((q) => cancelOrRemoveItem(q, false)));
-        showToast(t('toastChannelStopped', { count: activeQueueItems.length }));
+        await stopQueueItems(activeQueueItems);
     }
 
     async function sendChannelItemsToQueue(downloadNow) {
@@ -1915,7 +1942,7 @@
                         syncAsrCloudHighlight();
                     }
                 }
-                showToast(t('subModelDlDoneToast', { model: newlyCompleted }));
+                showToast(t('subModelDlDoneToast', { model: newlyCompleted }), 'success');
             }
             const hasActive = Object.values(nextJobs).some((j) => j && j.status === 'downloading');
             stopWhisperDownloadPolling();
@@ -2574,6 +2601,7 @@
                 renderQueue();
             });
         }
+        if ($('dlStopActiveBtn')) $('dlStopActiveBtn').addEventListener('click', stopActiveQueueDownloads);
         if ($('dlClearCompletedBtn')) {
             $('dlClearCompletedBtn').addEventListener('click', () => {
                 state.queue = state.queue.filter((q) => q.status !== 'completed' && q.status !== 'cancelled');
@@ -2770,9 +2798,9 @@
                 const cmd = $('subMacCmdText') ? $('subMacCmdText').textContent.trim() : 'brew install whisper-cpp';
                 try {
                     await navigator.clipboard.writeText(cmd);
-                    showToast(`${t('subLocalCmdCopied')}${cmd}`);
+                    showToast(`${t('subLocalCmdCopied')}${cmd}`, 'success');
                 } catch (err) {
-                    showToast(err.message || 'Copy failed');
+                    showToast(err.message || 'Copy failed', 'error');
                 }
             });
         }
@@ -2781,7 +2809,7 @@
                 try {
                     await apiJson('/api/desktop/open-whisper-folder', { method: 'POST' });
                 } catch (err) {
-                    showToast(err.message);
+                    showToast(err.message, 'error');
                 }
             });
         }
@@ -2814,12 +2842,12 @@
                             renderWhisperModelCards(state.subtitles.asrInfo, state.subtitles.whisperDlJobs);
                         }
                         if (resp.status === 'already_installed') {
-                            showToast(t('subModelDlDoneToast', { model: modelId }));
+                            showToast(t('subModelDlDoneToast', { model: modelId }), 'success');
                         } else {
                             refreshWhisperDownloadStatus();
                         }
                     } catch (err) {
-                        showToast(err.message);
+                        showToast(err.message, 'error');
                     }
                     return;
                 }
@@ -2834,7 +2862,7 @@
                         });
                         await refreshWhisperDownloadStatus();
                     } catch (err) {
-                        showToast(err.message);
+                        showToast(err.message, 'error');
                     }
                 }
             });
@@ -2847,12 +2875,12 @@
                     if (fresh.asr_available) {
                         const readyMsg = t('subLocalRecheckReady').replace('{label}', fresh.asr_label || fresh.asr_engine || 'Whisper');
                         if ($('subHintText')) $('subHintText').textContent = readyMsg;
-                        showToast(readyMsg);
+                        showToast(readyMsg, 'success');
                     } else {
                         showToast(t('subLocalRecheckStillMissing'));
                     }
                 } catch (err) {
-                    showToast(err.message);
+                    showToast(err.message, 'error');
                 }
             });
         }
@@ -3164,7 +3192,7 @@
         } catch (err) {
             state.update.applying = false;
             renderUpdateUI();
-            showToast(t('errUnknown') + ': ' + err.message);
+            showToast(t('errUnknown') + ': ' + err.message, 'error');
         }
     }
 
@@ -3178,18 +3206,18 @@
             const data = await apiJson('/api/desktop/update/check?force=true', { method: 'POST' });
             applyUpdateStatusPayload(data);
             if (data.ready) {
-                showToast(t('updateReadyToast'));
+                showToast(t('updateReadyToast'), 'success');
             } else if (data.status === 'downloading') {
                 showToast(t('updateBgDownloadingToast'));
             } else if (data.available) {
                 openUpdateModal(false);
             } else if (data.error) {
-                showToast(t('updateCheckFailToast') + data.error);
+                showToast(t('updateCheckFailToast') + data.error, 'error');
             } else {
-                showToast(t('updateUpToDateToast'));
+                showToast(t('updateUpToDateToast'), 'success');
             }
         } catch (err) {
-            showToast(t('updateCheckFailToast') + err.message);
+            showToast(t('updateCheckFailToast') + err.message, 'error');
         } finally {
             if (btn) {
                 btn.disabled = false;
