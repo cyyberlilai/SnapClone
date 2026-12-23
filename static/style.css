@@ -429,11 +429,11 @@ a:focus-visible,
 }
 
 :root.dark-mode .spotlight-shell::before {
-    background: radial-gradient(65% 130% at 50% 50%, rgba(253, 224, 71, 0.16), transparent 72%);
+    background: none;
 }
 
 :root.dark-mode .spotlight-shell:focus-within {
-    background: rgba(253, 224, 71, 0.82);
+    background: rgba(253, 224, 71, 0.85);
     box-shadow: 0 0 0 4px rgba(253, 224, 71, 0.14);
 }
 
@@ -456,7 +456,7 @@ a:focus-visible,
 }
 
 :root.dark-mode .input-wrapper {
-    background: var(--input-bg);
+    background: #18181b;
     box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.06), 0 16px 36px rgba(0, 0, 0, 0.45);
 }
 
@@ -1186,7 +1186,6 @@ a:focus-visible,
 }
 
 .nav-cookie-pill.is-active {
-    border-color: rgba(34, 197, 94, 0.35);
     color: var(--text-main);
 }
 
@@ -1382,8 +1381,8 @@ a:focus-visible,
 .cookies-help-btn:hover,
 .cookies-help-btn[aria-expanded="true"] {
     color: var(--text-main);
-    border-color: rgba(245, 158, 11, 0.38);
-    background: rgba(245, 158, 11, 0.08);
+    border-color: var(--brand-amber);
+    background: rgba(245, 158, 11, 0.06);
 }
 
 :root.dark-mode .cookies-help-btn {
@@ -1392,9 +1391,9 @@ a:focus-visible,
 
 :root.dark-mode .cookies-help-btn:hover,
 :root.dark-mode .cookies-help-btn[aria-expanded="true"] {
-    color: #fde047;
-    border-color: rgba(250, 204, 21, 0.35);
-    background: rgba(250, 204, 21, 0.08);
+    color: var(--primary);
+    border-color: var(--primary);
+    background: rgba(253, 224, 71, 0.07);
 }
 
 .cookies-help-bubble {
@@ -1462,8 +1461,8 @@ a:focus-visible,
 
 :root.dark-mode .cookies-dropzone:hover,
 :root.dark-mode .cookies-dropzone.is-dragover {
-    border-color: var(--brand-amber);
-    background: rgba(245, 158, 11, 0.08);
+    border-color: var(--primary);
+    background: rgba(253, 224, 71, 0.07);
 }
 
 .cookies-drop-icon {
@@ -3038,7 +3037,7 @@ a:focus-visible,
 
 .nav-tools-btn:hover,
 .nav-tools-wrap.is-open .nav-tools-btn {
-    background: rgba(250, 204, 21, 0.2);
+    background: rgba(245, 158, 11, 0.14);
     border-color: rgba(245, 158, 11, 0.45);
     color: var(--text-main);
 }
@@ -3051,9 +3050,9 @@ a:focus-visible,
 
 :root.dark-mode .nav-tools-btn:hover,
 :root.dark-mode .nav-tools-wrap.is-open .nav-tools-btn {
-    background: rgba(245, 158, 11, 0.16);
-    border-color: rgba(250, 204, 21, 0.45);
-    color: #fde047;
+    background: rgba(253, 224, 71, 0.14);
+    border-color: var(--primary);
+    color: var(--primary);
 }
 
 .nav-tools-chevron {
@@ -3838,6 +3837,11 @@ a:focus-visible,
     color: var(--text-main);
 }
 
+:root.dark-mode .mp3-url-input:focus {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px rgba(253, 224, 71, 0.14);
+}
+
 .dl-btn.is-loading,
 .dl-btn:disabled,
 .dl-btn[aria-disabled="true"] {
@@ -4178,6 +4182,11 @@ a:focus-visible,
 :root.dark-mode .access-code-input {
     background: rgba(9, 9, 11, 0.75);
     border-color: rgba(255, 255, 255, 0.16);
+}
+
+:root.dark-mode .access-code-input:focus {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px rgba(253, 224, 71, 0.14);
 }
 
 .access-modal-error {
