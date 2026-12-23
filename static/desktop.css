@@ -11,6 +11,7 @@
     --brand-grad-hover: linear-gradient(135deg, #fef08a 0%, #fbbf24 100%);
 
     --primary: #f59e0b;
+    --primary-soft: rgba(245, 158, 11, 0.14);
     --color-success: #10b981;
     --color-error: #ef4444;
     --color-warn: #f59e0b;
@@ -43,6 +44,7 @@
 :root.dark-mode {
     color-scheme: dark;
     --primary: #fde047;
+    --primary-soft: rgba(253, 224, 71, 0.14);
     --bg: #09090b;
     --sidebar-bg: #101013;
     --card-bg: rgba(24, 24, 27, 0.65);
@@ -321,6 +323,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .cookies-status-pill:hover {
     border-color: rgba(245, 158, 11, 0.45);
     color: var(--text-main);
+}
+
+:root.dark-mode .cookies-status-pill:hover {
+    border-color: var(--primary);
 }
 
 .sidebar.is-collapsed .cookies-status-pill {
@@ -874,6 +880,11 @@ html.macos-native-titlebar.dark-mode .global-topbar-right .icon-pill-btn:active 
     border-color: rgba(245, 158, 11, 0.4);
 }
 
+:root.dark-mode .btn-secondary-sm:hover,
+:root.dark-mode .btn-secondary-xs:hover {
+    border-color: var(--primary);
+}
+
 .btn-ghost-sm {
     display: inline-flex;
     align-items: center;
@@ -1184,7 +1195,7 @@ html.macos-native-titlebar.dark-mode .global-topbar-right .icon-pill-btn:active 
 }
 
 :root.dark-mode .source-badge {
-    background: rgba(250, 204, 21, 0.14);
+    background: var(--primary-soft);
     color: #fde047;
 }
 
@@ -1282,6 +1293,10 @@ html.macos-native-titlebar.dark-mode .global-topbar-right .icon-pill-btn:active 
 .act-btn:hover {
     border-color: var(--primary);
     background: rgba(245, 158, 11, 0.1);
+}
+
+:root.dark-mode .act-btn:hover {
+    background: var(--primary-soft);
 }
 
 .act-btn-primary {
@@ -1414,6 +1429,11 @@ html.macos-native-titlebar.dark-mode .global-topbar-right .icon-pill-btn:active 
     background: rgba(245, 158, 11, 0.06);
 }
 
+:root.dark-mode .dropzone:hover,
+:root.dark-mode .dropzone.is-dragover {
+    background: rgba(253, 224, 71, 0.07);
+}
+
 .dropzone-hint {
     font-size: 13px;
 }
@@ -1516,7 +1536,15 @@ html.macos-native-titlebar.dark-mode .global-topbar-right .icon-pill-btn:active 
 }
 
 .sub-dl-item:hover, .sub-dl-item.is-selected {
-    background: rgba(245, 158, 11, 0.14);
+    background: var(--primary-soft);
+}
+
+:root.dark-mode .sub-dl-item.is-selected {
+    color: #fde047;
+}
+
+:root.dark-mode .sub-dl-item.is-selected .sub-dl-ext {
+    color: rgba(253, 224, 71, 0.72);
 }
 
 .sub-dl-ext {
@@ -1617,6 +1645,7 @@ html.macos-native-titlebar.dark-mode .global-topbar-right .icon-pill-btn:active 
 }
 
 :root.dark-mode .brand-badge {
+    background: var(--primary-soft);
     color: #fde047;
 }
 
@@ -2271,6 +2300,8 @@ html.macos-native-titlebar.dark-mode .global-topbar-right .icon-pill-btn:active 
 }
 
 :root.dark-mode .inline-alert-warn {
+    border-color: rgba(253, 224, 71, 0.32);
+    background: rgba(253, 224, 71, 0.1);
     color: #fde047;
 }
 
