@@ -91,12 +91,11 @@ document.addEventListener('DOMContentLoaded', () => {
     const mp3FileInput = document.getElementById('mp3FileInput');
     const mp3FileName = document.getElementById('mp3FileName');
     const mp3ConvertBtn = document.getElementById('mp3ConvertBtn');
-    const mp3UrlInput = document.getElementById('mp3UrlInput');
-    const mp3UrlExtractBtn = document.getElementById('mp3UrlExtractBtn');
     const mp3StatusMsg = document.getElementById('mp3StatusMsg');
     const mp3ErrorEl = document.getElementById('mp3Error');
 
     let currentExtractedUrl = '';
+    let lastExtractedInputUrl = '';
     let currentMediaTitle = 'video';
     let currentPartsState = null;
     let partBatchFeedbackTimer = null;
@@ -104,13 +103,22 @@ document.addEventListener('DOMContentLoaded', () => {
     let subtitleContent = { cues: [], plain_text: '', srt_text: '', vtt_text: '' };
     let subtitleMode = 'transcript';
     let subtitleDownloadFmt = 'srt';
+    let currentSearchMode = 'video';
     let pendingToolAction = '';
+    let isPartSwitchExtract = false;
     let mp3Expanded = false;
-    let selectedThumbFile = null;
-    let selectedVideoFile = null;
     let selectedMp3File = null;
+    let currentBatchType = 'thumb';
+    let importedBatchFileName = '';
+    let thumbJobRunning = false;
+    let videoJobRunning = false;
+    let thumbPanelHasData = false;
+    let videoPanelHasData = false;
     let thumbBatchPanel = null;
     let videoBatchPanel = null;
+    let syncBatchCardUi = null;
+    let syncSingleDlProgressLanguage = null;
+    let activeSingleDlCleanup = null;
     let deskMacArch = 'arm64';
     const deskCtaRow = document.getElementById('deskCtaRow');
     const deskWinDlBtn = document.getElementById('deskWinDlBtn');
@@ -152,16 +160,14 @@ document.addEventListener('DOMContentLoaded', () => {
         if (mp3NameEl) {
             mp3NameEl.textContent = selectedMp3File ? selectedMp3File.name : window.t('noFileChosen');
         }
-        const thumbNameEl = document.getElementById('fileNameThumb');
-        if (thumbNameEl) {
-            thumbNameEl.textContent = selectedThumbFile ? selectedThumbFile.name : window.t('noFileChosen');
-        }
-        const videoNameEl = document.getElementById('fileNameVideo');
-        if (videoNameEl) {
-            videoNameEl.textContent = selectedVideoFile ? selectedVideoFile.name : window.t('noFileChosen');
-        }
         if (cookiesFileName) {
             cookiesFileName.textContent = selectedCookiesFile ? selectedCookiesFile.name : window.t('noFileChosen');
+        }
+        if (typeof syncBatchCardUi === 'function') {
+            syncBatchCardUi();
+        }
+        if (typeof syncSingleDlProgressLanguage === 'function') {
+            syncSingleDlProgressLanguage();
         }
         if (typeof syncAllBatchPanels === 'function') {
             syncAllBatchPanels();
@@ -294,116 +300,6 @@ document.addEventListener('DOMContentLoaded', () => {
         currentLang = (currentLang === 'zh') ? 'en' : 'zh';
         localStorage.setItem('snapclone_lang', currentLang);
         applyLanguage(currentLang);
-
-    const _rawFetch = window.fetch.bind(window);
-
-    function promptAccessCodeModal() {
-        if (activeAccessModalPromise) return activeAccessModalPromise;
-        if (!accessModal || !accessModalForm || !accessCodeInput) {
-            return Promise.resolve(false);
-        }
-
-        activeAccessModalPromise = new Promise((resolve) => {
-            const finish = (ok) => {
-                accessModal.classList.add('hidden');
-                accessModalForm.removeEventListener('submit', onSubmit);
-                if (accessCancelBtn) accessCancelBtn.removeEventListener('click', onCancel);
-                accessModal.removeEventListener('click', onBackdrop);
-                document.removeEventListener('keydown', onEsc);
-                activeAccessModalPromise = null;
-                resolve(ok);
-            };
-
-            const onCancel = () => finish(false);
-            const onBackdrop = (e) => {
-                if (e.target === accessModal) finish(false);
-            };
-            const onEsc = (e) => {
-                if (e.key === 'Escape') finish(false);
-            };
-
-            const onSubmit = async (e) => {
-                e.preventDefault();
-                const code = (accessCodeInput.value || '').trim();
-                if (!code) {
-                    if (accessModalError) {
-                        accessModalError.textContent = window.t('accessEmptyErr');
-                        accessModalError.classList.remove('hidden');
-                    }
-                    return;
-                }
-                if (accessModalError) accessModalError.classList.add('hidden');
-                if (accessSubmitBtn) {
-                    accessSubmitBtn.disabled = true;
-                    accessSubmitBtn.textContent = window.t('accessVerifyingBtn');
-                }
-                try {
-                    const verifyResp = await _rawFetch('/api/auth/verify', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ code }),
-                    });
-                    const verifyData = await verifyResp.json().catch(() => ({}));
-                    if (!verifyResp.ok || !verifyData.success) {
-                        throw new Error(verifyData.detail || window.t('errUnknown'));
-                    }
-                    authState.authenticated = true;
-                    accessCodeInput.value = '';
-                    finish(true);
-                } catch (err) {
-                    if (accessModalError) {
-                        accessModalError.textContent = err.message;
-                        accessModalError.classList.remove('hidden');
-                    }
-                } finally {
-                    if (accessSubmitBtn) {
-                        accessSubmitBtn.disabled = false;
-                        accessSubmitBtn.textContent = window.t('accessSubmitBtn');
-                    }
-                }
-            };
-
-            if (accessModalError) {
-                accessModalError.classList.add('hidden');
-                accessModalError.textContent = '';
-            }
-            if (accessSubmitBtn) {
-                accessSubmitBtn.disabled = false;
-                accessSubmitBtn.textContent = window.t('accessSubmitBtn');
-            }
-            accessModal.classList.remove('hidden');
-            accessModalForm.addEventListener('submit', onSubmit);
-            if (accessCancelBtn) accessCancelBtn.addEventListener('click', onCancel);
-            accessModal.addEventListener('click', onBackdrop);
-            document.addEventListener('keydown', onEsc);
-            setTimeout(() => accessCodeInput.focus(), 30);
-        });
-
-        return activeAccessModalPromise;
-    }
-
-    window.fetch = async (input, init) => {
-        const resp = await _rawFetch(input, init);
-        const reqUrl = typeof input === 'string' ? input : (input && input.url) || '';
-        if (resp.status === 401 && reqUrl.includes('/api/') && !reqUrl.includes('/api/auth/')) {
-            const unlocked = await promptAccessCodeModal();
-            if (unlocked) {
-                return _rawFetch(input, init);
-            }
-        }
-        return resp;
-    };
-
-    async function refreshAuthState() {
-        try {
-            const resp = await _rawFetch('/api/auth/state');
-            if (resp.ok) {
-                authState = await resp.json();
-                renderCookiesStatus(cookiesState);
-            }
-        } catch (_) {}
-    }
-    refreshAuthState();
     });
 
     themeToggleBtn.addEventListener('click', () => {
@@ -444,9 +340,50 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // --- 3. SINGLE LINK EXTRACTION ---
+    const searchModeTabs = document.getElementById('searchModeTabs');
     const urlInput = document.getElementById('urlInput');
     const extractBtn = document.getElementById('extractBtn');
+    const extractBtnLabel = document.getElementById('extractBtnLabel');
     const loading = document.getElementById('loading');
+
+    const SEARCH_MODE_CONFIG = {
+        video: { placeholderKey: 'inputPlaceholder', btnKey: 'extractBtn' },
+        mp3: { placeholderKey: 'urlPlaceholderMp3', btnKey: 'extractBtnMp3' },
+        subtitles: { placeholderKey: 'urlPlaceholderSubtitles', btnKey: 'extractBtnSubtitles' },
+    };
+
+    function setSearchMode(mode) {
+        const nextMode = SEARCH_MODE_CONFIG[mode] ? mode : 'video';
+        currentSearchMode = nextMode;
+        const cfg = SEARCH_MODE_CONFIG[nextMode];
+        if (searchModeTabs) {
+            searchModeTabs.querySelectorAll('.search-mode-btn').forEach((btn) => {
+                const active = btn.dataset.searchMode === nextMode;
+                btn.classList.toggle('is-active', active);
+                btn.setAttribute('aria-selected', String(active));
+            });
+        }
+        if (urlInput) {
+            urlInput.setAttribute('data-i18n-placeholder', cfg.placeholderKey);
+            urlInput.placeholder = window.t(cfg.placeholderKey);
+        }
+        if (extractBtnLabel) {
+            extractBtnLabel.setAttribute('data-i18n', cfg.btnKey);
+            extractBtnLabel.textContent = window.t(cfg.btnKey);
+        }
+    }
+
+    if (searchModeTabs) {
+        searchModeTabs.querySelectorAll('.search-mode-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                setSearchMode(btn.dataset.searchMode || 'video');
+                if (urlInput && !urlInput.value.trim()) {
+                    urlInput.focus();
+                }
+            });
+        });
+    }
+    setSearchMode(currentSearchMode);
     const resultDiv = document.getElementById('result');
     const thumbnail = document.getElementById('thumbnail');
     const mediaTitle = document.getElementById('mediaTitle');
@@ -454,7 +391,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const dlThumbnailBtn = document.getElementById('dlThumbnailBtn');
     const dlAudioBtn = document.getElementById('dlAudioBtn');
     const extractSubBtn = document.getElementById('extractSubBtn');
-    const resultDlStatus = document.getElementById('resultDlStatus');
+    const resultDlProgress = document.getElementById('resultDlProgress');
+    const resultDlPhaseText = document.getElementById('resultDlPhaseText');
+    const resultDlPercentText = document.getElementById('resultDlPercentText');
+    const resultDlFill = document.getElementById('resultDlFill');
     const mediaPartBar = document.getElementById('mediaPartBar');
     const mediaPartBadge = document.getElementById('mediaPartBadge');
     const mediaPartSelect = document.getElementById('mediaPartSelect');
@@ -507,27 +447,26 @@ document.addEventListener('DOMContentLoaded', () => {
         mediaPartBar.classList.remove('hidden');
     }
 
-    function buildPartsBatchFile() {
+    function populateBatchFromParts() {
         const items = currentPartsState && Array.isArray(currentPartsState.items)
             ? currentPartsState.items
             : [];
         const urls = items.map((it) => String(it && it.url ? it.url : '').trim()).filter(Boolean);
-        if (!urls.length) return null;
+        if (!urls.length) return 0;
         const safeBase = String(currentMediaTitle || 'anthology')
             .replace(/[\\/:*?"<>|\r\n]+/g, '_')
             .trim()
             .slice(0, 48) || 'anthology';
-        const fileName = `${safeBase}_${urls.length}P.txt`;
-        return new File([urls.join('\n') + '\n'], fileName, { type: 'text/plain' });
+        if (typeof setBatchUrlsContent === 'function') {
+            setBatchUrlsContent(urls.join('\n'), `${safeBase}_${urls.length}P.txt`);
+        }
+        return urls.length;
     }
 
     if (mediaPartAddBatchBtn) {
         mediaPartAddBatchBtn.addEventListener('click', () => {
-            const file = buildPartsBatchFile();
-            if (!file) return;
-            if (typeof setSelectedVideoFile === 'function') setSelectedVideoFile(file);
-            if (typeof setSelectedThumbFile === 'function') setSelectedThumbFile(file);
-            const count = currentPartsState.items.length;
+            const count = populateBatchFromParts();
+            if (!count) return;
             mediaPartAddBatchBtn.classList.add('is-added');
             mediaPartAddBatchBtn.textContent = (window.t('mediaPartAddedBatchBtn') || '已加入批量 ({count})')
                 .replace('{count}', String(count));
@@ -536,7 +475,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 mediaPartAddBatchBtn.classList.remove('is-added');
                 mediaPartAddBatchBtn.textContent = window.t('mediaPartAddBatchBtn') || '加入批量';
             }, 2000);
-            const batchTarget = document.getElementById('batchVideoDownloadBtn');
+            const batchTarget = document.getElementById('batchCard');
             if (batchTarget) {
                 batchTarget.scrollIntoView({ behavior: 'smooth', block: 'center' });
             }
@@ -545,14 +484,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (mediaPartDownloadAllBtn) {
         mediaPartDownloadAllBtn.addEventListener('click', () => {
-            const file = buildPartsBatchFile();
-            if (!file) return;
-            if (typeof setSelectedVideoFile === 'function') setSelectedVideoFile(file);
-            const videoBtn = document.getElementById('batchVideoDownloadBtn');
-            if (videoBtn) {
-                videoBtn.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                videoBtn.click();
+            const count = populateBatchFromParts();
+            if (!count) return;
+            if (typeof setBatchType === 'function') setBatchType('video');
+            const batchTarget = document.getElementById('batchCard');
+            const startBtn = document.getElementById('batchActionBtn');
+            if (batchTarget) {
+                batchTarget.scrollIntoView({ behavior: 'smooth', block: 'center' });
             }
+            if (startBtn) startBtn.click();
         });
     }
 
@@ -562,6 +502,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!nextUrl || !urlInput || !extractBtn) return;
             const keepSubOpen = subtitlePanel && !subtitlePanel.classList.contains('hidden');
             if (keepSubOpen) pendingToolAction = 'subtitles';
+            isPartSwitchExtract = true;
             urlInput.value = nextUrl;
             if (typeof syncUrlClearBtn === 'function') syncUrlClearBtn();
             extractBtn.click();
@@ -618,6 +559,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             if (data.success) {
                 currentExtractedUrl = data.original_url || url;
+                lastExtractedInputUrl = url;
                 currentMediaTitle = data.title || 'video';
                 mediaTitle.textContent = data.title;
                 renderPartsBar(data.parts);
@@ -640,10 +582,11 @@ document.addEventListener('DOMContentLoaded', () => {
                     dlAudioBtn.href = `/api/download-audio?url=${encodeURIComponent(currentExtractedUrl)}`;
                 }
                 if (subtitlePanel) subtitlePanel.classList.add('hidden');
-                if (resultDlStatus) {
-                    resultDlStatus.classList.add('hidden');
-                    resultDlStatus.classList.remove('is-working');
-                    resultDlStatus.textContent = '';
+                if (typeof activeSingleDlCleanup === 'function') {
+                    activeSingleDlCleanup(true);
+                } else if (resultDlProgress) {
+                    resultDlProgress.classList.add('hidden');
+                    resultDlProgress.classList.remove('is-done', 'is-indeterminate');
                 }
                 if (subHintBanner) {
                     subHintBanner.classList.add('hidden');
@@ -654,13 +597,17 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
                 resultDiv.classList.remove('hidden');
 
-                const actionToRun = pendingToolAction;
+                const partSwitchOnly = isPartSwitchExtract;
+                isPartSwitchExtract = false;
+                const actionToRun = pendingToolAction
+                    || (currentSearchMode === 'subtitles' ? 'subtitles' : '')
+                    || (!partSwitchOnly && currentSearchMode === 'mp3' ? 'mp3' : '');
                 pendingToolAction = '';
                 if (actionToRun === 'subtitles' && typeof fetchAndRenderSubtitles === 'function') {
                     await fetchAndRenderSubtitles();
                 } else {
                     resultDiv.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-                    if (actionToRun === 'youtube-mp3' && dlAudioBtn) {
+                    if ((actionToRun === 'mp3' || actionToRun === 'youtube-mp3') && dlAudioBtn) {
                         dlAudioBtn.click();
                     }
                 }
@@ -670,6 +617,7 @@ document.addEventListener('DOMContentLoaded', () => {
         } catch (e) {
             showError(window.t('errNetworkReq') + e.message);
         } finally {
+            isPartSwitchExtract = false;
             loading.classList.add('hidden');
             extractBtn.disabled = false;
         }
@@ -908,19 +856,20 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-    // --- 4. BATCH THUMBNAILS WITH SSE PROGRESS ---
-    const batchThumbDropzone = document.getElementById('batchThumbDropzone');
-    const batchFileInput = document.getElementById('batchFileInput');
-    const fileNameThumb = document.getElementById('fileNameThumb');
-    const batchDownloadBtn = document.getElementById('batchDownloadBtn');
-
-    function setSelectedThumbFile(file) {
-        selectedThumbFile = file || null;
-        if (fileNameThumb) {
-            fileNameThumb.textContent = selectedThumbFile ? selectedThumbFile.name : window.t('noFileChosen');
-        }
-    }
-    bindFileDropzone(batchThumbDropzone, batchFileInput, setSelectedThumbFile);
+    // --- 4. UNIFIED BATCH DOWNLOAD (COVERS ZIP / ORIGINAL VIDEOS ZIP) ---
+    const batchTypeTabs = document.getElementById('batchTypeTabs');
+    const batchCardDesc = document.getElementById('batchCardDesc');
+    const batchUrlCountBadge = document.getElementById('batchUrlCountBadge');
+    const batchInputShell = document.getElementById('batchInputShell');
+    const batchUrlsInput = document.getElementById('batchUrlsInput');
+    const batchTxtFileInput = document.getElementById('batchTxtFileInput');
+    const batchSourceHint = document.getElementById('batchSourceHint');
+    const batchClearBtn = document.getElementById('batchClearBtn');
+    const batchActionBtn = document.getElementById('batchActionBtn');
+    const batchActionBtnLabel = document.getElementById('batchActionBtnLabel');
+    const batchActionIconThumb = document.getElementById('batchActionIconThumb');
+    const batchActionIconVideo = document.getElementById('batchActionIconVideo');
+    const batchErrorEl = document.getElementById('batchError');
 
     const thumbProgressPanel = document.getElementById('batchThumbProgressPanel');
     const thumbProgressFill = document.getElementById('thumbProgressFill');
@@ -944,13 +893,201 @@ document.addEventListener('DOMContentLoaded', () => {
         state: null,
     };
 
-    batchDownloadBtn.addEventListener('click', async () => {
-        const file = selectedThumbFile || (batchFileInput && batchFileInput.files[0]);
-        if (!file) return showError(window.t('errSelectTxt'), 'batchError');
+    const progressPanel = document.getElementById('batchVideoProgressPanel');
+    const progressFill = document.getElementById('progressFill');
+    const progressPercentText = document.getElementById('progressPercentText');
+    const progressStatusText = document.getElementById('progressStatusText');
+    const progressSpeedText = document.getElementById('progressSpeedText');
+    const progressETAText = document.getElementById('progressETAText');
+    const progressDetailMsg = document.getElementById('progressDetailMsg');
+    const videoCancelBtn = document.getElementById('videoCancelBtn');
+    const videoBatchFailures = document.getElementById('videoBatchFailures');
+    videoBatchPanel = {
+        containerEl: progressPanel ? progressPanel.querySelector('.progress-container') : null,
+        statusEl: progressStatusText,
+        detailEl: progressDetailMsg,
+        failuresBoxEl: videoBatchFailures,
+        cancelBtn: videoCancelBtn,
+        speedEl: progressSpeedText,
+        etaEl: progressETAText,
+        state: null,
+    };
 
-        document.getElementById('batchError').classList.add('hidden');
-        batchDownloadBtn.disabled = true;
-        thumbProgressPanel.classList.remove('hidden');
+    function parseBatchUrlsFromText(rawText) {
+        const lines = String(rawText || '').split(/\r?\n/);
+        const urls = [];
+        lines.forEach((rawLine) => {
+            const line = rawLine.trim();
+            if (!line || line.startsWith('#') || line.startsWith('//')) return;
+            const token = line.split(/\s+/)[0];
+            if (/^https?:\/\/\S+/i.test(token)) {
+                urls.push(token);
+            } else if (/^(www\.|[a-z0-9-]+(\.[a-z0-9-]+)+)\/\S+/i.test(token)) {
+                urls.push(`https://${token}`);
+            }
+        });
+        return urls;
+    }
+
+    syncBatchCardUi = function () {
+        const isVideo = currentBatchType === 'video';
+        if (batchTypeTabs) {
+            batchTypeTabs.querySelectorAll('.batch-type-btn').forEach((btn) => {
+                const active = btn.dataset.batchType === currentBatchType;
+                btn.classList.toggle('is-active', active);
+                btn.setAttribute('aria-selected', String(active));
+            });
+        }
+        if (batchCardDesc) {
+            const descKey = isVideo ? 'batchDescVideo' : 'batchDescThumb';
+            batchCardDesc.setAttribute('data-i18n', descKey);
+            batchCardDesc.textContent = window.t(descKey);
+        }
+        if (batchActionBtnLabel) {
+            const btnKey = isVideo ? 'batchSubmitVideoBtn' : 'batchSubmitThumbBtn';
+            batchActionBtnLabel.setAttribute('data-i18n', btnKey);
+            batchActionBtnLabel.textContent = window.t(btnKey);
+        }
+        if (batchActionIconThumb) batchActionIconThumb.classList.toggle('hidden', isVideo);
+        if (batchActionIconVideo) batchActionIconVideo.classList.toggle('hidden', !isVideo);
+        if (batchActionBtn) {
+            batchActionBtn.disabled = isVideo ? videoJobRunning : thumbJobRunning;
+        }
+        if (thumbProgressPanel) {
+            thumbProgressPanel.classList.toggle('hidden', isVideo || !thumbPanelHasData);
+        }
+        if (progressPanel) {
+            progressPanel.classList.toggle('hidden', !isVideo || !videoPanelHasData);
+        }
+
+        const rawVal = batchUrlsInput ? batchUrlsInput.value : '';
+        const parsedUrls = parseBatchUrlsFromText(rawVal);
+        if (batchUrlCountBadge) {
+            if (parsedUrls.length > 0) {
+                batchUrlCountBadge.textContent = window.t('batchUrlCountTpl').replace('{count}', String(parsedUrls.length));
+                batchUrlCountBadge.classList.remove('hidden');
+            } else {
+                batchUrlCountBadge.classList.add('hidden');
+            }
+        }
+        if (batchClearBtn) {
+            batchClearBtn.classList.toggle('hidden', rawVal.trim().length === 0);
+        }
+        if (batchSourceHint) {
+            if (importedBatchFileName) {
+                batchSourceHint.removeAttribute('data-i18n');
+                batchSourceHint.classList.add('is-imported');
+                batchSourceHint.textContent = window.t('batchImportedSourceTpl').replace('{name}', importedBatchFileName);
+            } else {
+                batchSourceHint.setAttribute('data-i18n', 'batchDropInlineHint');
+                batchSourceHint.classList.remove('is-imported');
+                batchSourceHint.textContent = window.t('batchDropInlineHint');
+            }
+        }
+    }
+
+    function setBatchType(type) {
+        currentBatchType = type === 'video' ? 'video' : 'thumb';
+        if (batchErrorEl) batchErrorEl.classList.add('hidden');
+        syncBatchCardUi();
+    }
+
+    function setBatchUrlsContent(text, sourceFileName = '') {
+        if (batchUrlsInput) {
+            batchUrlsInput.value = String(text || '').replace(/^\uFEFF/, '');
+        }
+        importedBatchFileName = sourceFileName || '';
+        if (batchErrorEl) batchErrorEl.classList.add('hidden');
+        syncBatchCardUi();
+    }
+
+    async function importBatchTxtFile(file) {
+        if (!file) return;
+        const lowerName = String(file.name || '').toLowerCase();
+        const isTxt = lowerName.endsWith('.txt') || file.type === 'text/plain';
+        if (!isTxt) {
+            showError(window.t('errInvalidTxtFile'), 'batchError');
+            return;
+        }
+        try {
+            const content = await file.text();
+            setBatchUrlsContent(content, file.name);
+        } catch (e) {
+            showError(e.message || window.t('errInvalidTxtFile'), 'batchError');
+        }
+    }
+
+    if (batchTypeTabs) {
+        batchTypeTabs.querySelectorAll('.batch-type-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                setBatchType(btn.dataset.batchType || 'thumb');
+            });
+        });
+    }
+
+    if (batchUrlsInput) {
+        batchUrlsInput.addEventListener('input', () => {
+            if (!batchUrlsInput.value.trim()) {
+                importedBatchFileName = '';
+            }
+            if (batchErrorEl) batchErrorEl.classList.add('hidden');
+            syncBatchCardUi();
+        });
+    }
+
+    if (batchClearBtn) {
+        batchClearBtn.addEventListener('click', () => {
+            setBatchUrlsContent('', '');
+            if (batchUrlsInput) batchUrlsInput.focus();
+        });
+    }
+
+    if (batchTxtFileInput) {
+        batchTxtFileInput.addEventListener('change', () => {
+            const file = batchTxtFileInput.files && batchTxtFileInput.files[0];
+            if (file) importBatchTxtFile(file);
+            batchTxtFileInput.value = '';
+        });
+    }
+
+    if (batchInputShell) {
+        let batchDragDepth = 0;
+        const hasDraggedFiles = (e) => (
+            e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')
+        );
+        batchInputShell.addEventListener('dragenter', (e) => {
+            if (!hasDraggedFiles(e)) return;
+            e.preventDefault();
+            batchDragDepth += 1;
+            batchInputShell.classList.add('is-dragover');
+        });
+        batchInputShell.addEventListener('dragover', (e) => {
+            if (!hasDraggedFiles(e)) return;
+            e.preventDefault();
+            batchInputShell.classList.add('is-dragover');
+        });
+        batchInputShell.addEventListener('dragleave', (e) => {
+            if (!hasDraggedFiles(e)) return;
+            e.preventDefault();
+            batchDragDepth = Math.max(0, batchDragDepth - 1);
+            if (batchDragDepth === 0) {
+                batchInputShell.classList.remove('is-dragover');
+            }
+        });
+        batchInputShell.addEventListener('drop', (e) => {
+            if (!hasDraggedFiles(e)) return;
+            e.preventDefault();
+            batchDragDepth = 0;
+            batchInputShell.classList.remove('is-dragover');
+            const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+            if (file) importBatchTxtFile(file);
+        });
+    }
+
+    async function startThumbBatchJob(file) {
+        thumbJobRunning = true;
+        thumbPanelHasData = true;
+        syncBatchCardUi();
         resetBatchProgressUi(thumbBatchPanel);
         if (thumbProgressFill) thumbProgressFill.style.width = '0%';
         if (thumbProgressPercentText) thumbProgressPercentText.textContent = '0%';
@@ -1002,7 +1139,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
                     if (progress.status === 'completed') {
                         eventSource.close();
-                        batchDownloadBtn.disabled = false;
+                        thumbJobRunning = false;
+                        syncBatchCardUi();
                         const percent = progress.percent ?? 100;
                         thumbProgressFill.style.width = `${percent}%`;
                         thumbProgressPercentText.textContent = `${Math.round(percent)}%`;
@@ -1016,7 +1154,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
                     if (progress.status === 'cancelled') {
                         eventSource.close();
-                        batchDownloadBtn.disabled = false;
+                        thumbJobRunning = false;
                         if (thumbCancelBtn) thumbCancelBtn.classList.add('hidden');
                         if (thumbBatchPanel.containerEl) thumbBatchPanel.containerEl.classList.add('is-cancelled');
                         const st = thumbBatchPanel.state;
@@ -1030,10 +1168,12 @@ document.addEventListener('DOMContentLoaded', () => {
                         st.processed = Math.min(st.total, st.succeeded + st.failures.length);
                         st.cancelling = false;
                         syncBatchPanelUi(thumbBatchPanel);
+                        syncBatchCardUi();
                     }
 
                     if (progress.status === 'error') {
                         eventSource.close();
+                        thumbJobRunning = false;
                         if (thumbCancelBtn) thumbCancelBtn.classList.add('hidden');
                         if (thumbBatchPanel.containerEl) thumbBatchPanel.containerEl.classList.add('is-failed');
                         const st = thumbBatchPanel.state;
@@ -1041,68 +1181,34 @@ document.addEventListener('DOMContentLoaded', () => {
                         st.cancelling = false;
                         syncBatchPanelUi(thumbBatchPanel);
                         showError(progress.msg, 'batchError');
-                        batchDownloadBtn.disabled = false;
+                        syncBatchCardUi();
                     }
                 };
 
                 eventSource.onerror = () => {
                     eventSource.close();
+                    thumbJobRunning = false;
                     if (thumbCancelBtn) thumbCancelBtn.classList.add('hidden');
-                    batchDownloadBtn.disabled = false;
+                    syncBatchCardUi();
                 };
             } else {
+                thumbJobRunning = false;
                 if (thumbCancelBtn) thumbCancelBtn.classList.add('hidden');
                 showError(data.error, 'batchError');
-                batchDownloadBtn.disabled = false;
+                syncBatchCardUi();
             }
         } catch (e) {
+            thumbJobRunning = false;
             if (thumbCancelBtn) thumbCancelBtn.classList.add('hidden');
             showError(e.message, 'batchError');
-            batchDownloadBtn.disabled = false;
-        }
-    });
-
-    // --- 5. BATCH VIDEOS WITH SSE PROGRESS ---
-    const batchVideoDropzone = document.getElementById('batchVideoDropzone');
-    const batchVideoFileInput = document.getElementById('batchVideoFileInput');
-    const fileNameVideo = document.getElementById('fileNameVideo');
-    const batchVideoDownloadBtn = document.getElementById('batchVideoDownloadBtn');
-
-    function setSelectedVideoFile(file) {
-        selectedVideoFile = file || null;
-        if (fileNameVideo) {
-            fileNameVideo.textContent = selectedVideoFile ? selectedVideoFile.name : window.t('noFileChosen');
+            syncBatchCardUi();
         }
     }
-    bindFileDropzone(batchVideoDropzone, batchVideoFileInput, setSelectedVideoFile);
 
-    const progressPanel = document.getElementById('batchVideoProgressPanel');
-    const progressFill = document.getElementById('progressFill');
-    const progressPercentText = document.getElementById('progressPercentText');
-    const progressStatusText = document.getElementById('progressStatusText');
-    const progressSpeedText = document.getElementById('progressSpeedText');
-    const progressETAText = document.getElementById('progressETAText');
-    const progressDetailMsg = document.getElementById('progressDetailMsg');
-    const videoCancelBtn = document.getElementById('videoCancelBtn');
-    const videoBatchFailures = document.getElementById('videoBatchFailures');
-    videoBatchPanel = {
-        containerEl: progressPanel ? progressPanel.querySelector('.progress-container') : null,
-        statusEl: progressStatusText,
-        detailEl: progressDetailMsg,
-        failuresBoxEl: videoBatchFailures,
-        cancelBtn: videoCancelBtn,
-        speedEl: progressSpeedText,
-        etaEl: progressETAText,
-        state: null,
-    };
-
-    batchVideoDownloadBtn.addEventListener('click', async () => {
-        const file = selectedVideoFile || (batchVideoFileInput && batchVideoFileInput.files[0]);
-        if (!file) return showError(window.t('errSelectTxt'), 'batchVideoError');
-
-        document.getElementById('batchVideoError').classList.add('hidden');
-        batchVideoDownloadBtn.disabled = true;
-        progressPanel.classList.remove('hidden');
+    async function startVideoBatchJob(file) {
+        videoJobRunning = true;
+        videoPanelHasData = true;
+        syncBatchCardUi();
         resetBatchProgressUi(videoBatchPanel);
         if (progressFill) progressFill.style.width = '0%';
         if (progressPercentText) progressPercentText.textContent = '0%';
@@ -1154,7 +1260,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
                     if (progress.status === 'completed') {
                         eventSource.close();
-                        batchVideoDownloadBtn.disabled = false;
+                        videoJobRunning = false;
+                        syncBatchCardUi();
                         const percent = progress.percent ?? 100;
                         progressFill.style.width = `${percent}%`;
                         progressPercentText.textContent = `${Math.round(percent)}%`;
@@ -1170,7 +1277,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
                     if (progress.status === 'cancelled') {
                         eventSource.close();
-                        batchVideoDownloadBtn.disabled = false;
+                        videoJobRunning = false;
                         if (videoCancelBtn) videoCancelBtn.classList.add('hidden');
                         if (videoBatchPanel.containerEl) videoBatchPanel.containerEl.classList.add('is-cancelled');
                         const st = videoBatchPanel.state;
@@ -1183,37 +1290,62 @@ document.addEventListener('DOMContentLoaded', () => {
                         st.failures = Array.isArray(progress.failures) ? progress.failures : [];
                         st.cancelling = false;
                         syncBatchPanelUi(videoBatchPanel);
+                        syncBatchCardUi();
                     }
 
                     if (progress.status === 'error') {
                         eventSource.close();
+                        videoJobRunning = false;
                         if (videoCancelBtn) videoCancelBtn.classList.add('hidden');
                         if (videoBatchPanel.containerEl) videoBatchPanel.containerEl.classList.add('is-failed');
                         const st = videoBatchPanel.state;
                         st.statusKey = 'statusError';
                         st.cancelling = false;
                         syncBatchPanelUi(videoBatchPanel);
-                        showError(progress.msg, 'batchVideoError');
-                        batchVideoDownloadBtn.disabled = false;
+                        showError(progress.msg, 'batchError');
+                        syncBatchCardUi();
                     }
                 };
 
                 eventSource.onerror = () => {
                     eventSource.close();
+                    videoJobRunning = false;
                     if (videoCancelBtn) videoCancelBtn.classList.add('hidden');
-                    batchVideoDownloadBtn.disabled = false;
+                    syncBatchCardUi();
                 };
             } else {
+                videoJobRunning = false;
                 if (videoCancelBtn) videoCancelBtn.classList.add('hidden');
-                showError(data.error, 'batchVideoError');
-                batchVideoDownloadBtn.disabled = false;
+                showError(data.error, 'batchError');
+                syncBatchCardUi();
             }
         } catch (e) {
+            videoJobRunning = false;
             if (videoCancelBtn) videoCancelBtn.classList.add('hidden');
-            showError(e.message, 'batchVideoError');
-            batchVideoDownloadBtn.disabled = false;
+            showError(e.message, 'batchError');
+            syncBatchCardUi();
         }
-    });
+    }
+
+    if (batchActionBtn) {
+        batchActionBtn.addEventListener('click', () => {
+            const urls = parseBatchUrlsFromText(batchUrlsInput ? batchUrlsInput.value : '');
+            if (!urls.length) {
+                showError(window.t('errEmptyBatchUrls'), 'batchError');
+                if (batchUrlsInput) batchUrlsInput.focus();
+                return;
+            }
+            if (batchErrorEl) batchErrorEl.classList.add('hidden');
+            const fileName = importedBatchFileName || 'batch_urls.txt';
+            const file = new File([urls.join('\n') + '\n'], fileName, { type: 'text/plain' });
+            if (currentBatchType === 'video') {
+                startVideoBatchJob(file);
+            } else {
+                startThumbBatchJob(file);
+            }
+        });
+    }
+    syncBatchCardUi();
 
     // --- COOKIES UPLOAD & COLLAPSIBLE PANEL ---
 
@@ -1454,14 +1586,6 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
     syncDesktopMacArch();
-
-    const heroDesktopNudge = document.getElementById('heroDesktopNudge');
-    const desktopAppSection = document.getElementById('desktopAppSection');
-    if (heroDesktopNudge && desktopAppSection) {
-        heroDesktopNudge.addEventListener('click', () => {
-            desktopAppSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        });
-    }
 
     // --- 6. SUBTITLE / TRANSCRIPT VIEWER ---
     function escapeHtml(text) {
@@ -2117,6 +2241,192 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
+    const SINGLE_PHASE_I18N = {
+        preparing: 'singlePhasePreparing',
+        downloading: 'singlePhaseDownloading',
+        merging: 'singlePhaseMerging',
+        transcoding: 'singlePhaseTranscoding',
+        completed: 'singlePhaseCompleted',
+    };
+    const singleDlUiState = {
+        visible: false,
+        phaseKey: 'singlePhasePreparing',
+        percent: 0,
+        indeterminate: false,
+        done: false,
+    };
+
+    function renderSingleDlProgress({ visible, phaseKey, percent = 0, indeterminate = false, done = false }) {
+        singleDlUiState.visible = Boolean(visible);
+        if (phaseKey) singleDlUiState.phaseKey = phaseKey;
+        singleDlUiState.percent = Math.max(0, Math.min(100, Number(percent) || 0));
+        singleDlUiState.indeterminate = Boolean(indeterminate);
+        singleDlUiState.done = Boolean(done);
+
+        if (!resultDlProgress) return;
+        if (!singleDlUiState.visible) {
+            resultDlProgress.classList.add('hidden');
+            resultDlProgress.classList.remove('is-done', 'is-indeterminate');
+            if (resultDlFill) resultDlFill.style.width = '0%';
+            return;
+        }
+        resultDlProgress.classList.remove('hidden');
+        resultDlProgress.classList.toggle('is-indeterminate', singleDlUiState.indeterminate);
+        resultDlProgress.classList.toggle('is-done', singleDlUiState.done);
+        if (resultDlPhaseText) {
+            resultDlPhaseText.textContent = window.t(singleDlUiState.phaseKey);
+        }
+        if (resultDlPercentText) {
+            resultDlPercentText.textContent = `${Math.round(singleDlUiState.percent)}%`;
+        }
+        if (resultDlFill && !singleDlUiState.indeterminate) {
+            resultDlFill.style.width = `${singleDlUiState.percent}%`;
+        }
+    }
+
+    syncSingleDlProgressLanguage = function () {
+        if (singleDlUiState.visible && resultDlPhaseText) {
+            resultDlPhaseText.textContent = window.t(singleDlUiState.phaseKey);
+        }
+    };
+
+    function setMediaButtonLocked(btn, locked, loadingKey, defaultLabelKey) {
+        if (!btn) return;
+        if (locked) {
+            btn.dataset.loading = '1';
+            btn.classList.add('is-loading');
+            btn.setAttribute('aria-busy', 'true');
+            btn.setAttribute('aria-disabled', 'true');
+            if ('disabled' in btn) btn.disabled = true;
+            if (loadingKey) {
+                btn.innerHTML = `<span class="btn-inline-spinner" aria-hidden="true"></span><span>${escapeHtml(window.t(loadingKey))}</span>`;
+            }
+        } else {
+            delete btn.dataset.loading;
+            btn.classList.remove('is-loading');
+            btn.removeAttribute('aria-busy');
+            btn.removeAttribute('aria-disabled');
+            if ('disabled' in btn) btn.disabled = false;
+            if (defaultLabelKey) {
+                btn.textContent = window.t(defaultLabelKey);
+            }
+        }
+    }
+
+    async function runSingleMediaProgressDownload({
+        kind,
+        primaryBtn,
+        siblingBtn,
+        loadingKey,
+        defaultLabelKey,
+        siblingLabelKey,
+        fallbackFilename,
+    }) {
+        if (!primaryBtn || primaryBtn.dataset.loading === '1' || !currentExtractedUrl) return;
+        const errEl = document.getElementById('error');
+        if (errEl) errEl.classList.add('hidden');
+
+        if (typeof activeSingleDlCleanup === 'function') {
+            activeSingleDlCleanup(false);
+        }
+
+        setMediaButtonLocked(primaryBtn, true, loadingKey, defaultLabelKey);
+        if (siblingBtn) setMediaButtonLocked(siblingBtn, true, null, siblingLabelKey);
+        renderSingleDlProgress({
+            visible: true,
+            phaseKey: 'singlePhasePreparing',
+            percent: 0,
+            indeterminate: true,
+            done: false,
+        });
+
+        let eventSource = null;
+        let settled = false;
+        const finishDownloadCycle = (hideBar) => {
+            if (settled && !hideBar) return;
+            settled = true;
+            if (eventSource) {
+                eventSource.close();
+                eventSource = null;
+            }
+            setMediaButtonLocked(primaryBtn, false, null, defaultLabelKey);
+            if (siblingBtn) setMediaButtonLocked(siblingBtn, false, null, siblingLabelKey);
+            if (hideBar) {
+                renderSingleDlProgress({ visible: false });
+            }
+            if (activeSingleDlCleanup === finishDownloadCycle) {
+                activeSingleDlCleanup = null;
+            }
+        };
+        activeSingleDlCleanup = finishDownloadCycle;
+
+        try {
+            const resp = await fetch('/api/single-download/start', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    url: currentExtractedUrl,
+                    kind,
+                    filename: fallbackFilename,
+                }),
+            });
+            const data = await resp.json().catch(() => ({}));
+            if (!resp.ok || !data.success || !data.job_id) {
+                throw new Error(data.detail || data.error || window.t('errUnknown'));
+            }
+
+            eventSource = new EventSource(`/api/progress/${encodeURIComponent(data.job_id)}`);
+            eventSource.onmessage = (evt) => {
+                if (settled) return;
+                const progress = JSON.parse(evt.data || '{}');
+                const st = progress.status;
+
+                if (st === 'preparing' || st === 'downloading' || st === 'processing') {
+                    const pct = Number(progress.percent) || 0;
+                    const phase = progress.phase || st;
+                    const phaseKey = SINGLE_PHASE_I18N[phase] || 'singlePhaseDownloading';
+                    renderSingleDlProgress({
+                        visible: true,
+                        phaseKey,
+                        percent: pct,
+                        indeterminate: st === 'preparing' && pct < 2,
+                        done: false,
+                    });
+                    return;
+                }
+
+                if (st === 'completed') {
+                    renderSingleDlProgress({
+                        visible: true,
+                        phaseKey: 'singlePhaseCompleted',
+                        percent: 100,
+                        indeterminate: false,
+                        done: true,
+                    });
+                    finishDownloadCycle(false);
+                    if (progress.file_url) {
+                        triggerDownload(progress.file_url, progress.filename || fallbackFilename);
+                    }
+                    return;
+                }
+
+                if (st === 'error' || st === 'not_found') {
+                    finishDownloadCycle(true);
+                    showError(progress.msg || window.t('errUnknown'), 'error');
+                }
+            };
+
+            eventSource.onerror = () => {
+                if (settled) return;
+                finishDownloadCycle(true);
+                showError(window.t('errNetworkReq') + 'SSE interrupted', 'error');
+            };
+        } catch (e) {
+            finishDownloadCycle(true);
+            showError(e.message || window.t('errUnknown'), 'error');
+        }
+    }
+
     if (dlVideoBtn) {
         dlVideoBtn.addEventListener('click', (e) => {
             if (e.metaKey || e.ctrlKey || e.shiftKey) return;
@@ -2124,16 +2434,14 @@ document.addEventListener('DOMContentLoaded', () => {
             const targetHref = dlVideoBtn.getAttribute('href');
             if (!targetHref || targetHref === '#') return;
             const stem = (currentMediaTitle || 'video').replace(/[\\/:*?"<>|]/g, '_') || 'video';
-            runLockedFetchDownload({
-                button: dlVideoBtn,
-                statusEl: resultDlStatus,
-                errorElId: 'error',
-                url: targetHref,
-                fallbackFilename: `${stem}.mp4`,
+            runSingleMediaProgressDownload({
+                kind: 'video',
+                primaryBtn: dlVideoBtn,
+                siblingBtn: dlAudioBtn,
                 loadingKey: 'dlVideoWorking',
-                busyNoticeKey: 'dlBusyNotice',
-                doneNoticeKey: 'dlReadyNotice',
                 defaultLabelKey: 'previewDownloadBtn',
+                siblingLabelKey: 'dlAudioBtn',
+                fallbackFilename: `${stem}.mp4`,
             });
         });
     }
@@ -2145,16 +2453,14 @@ document.addEventListener('DOMContentLoaded', () => {
             const targetHref = dlAudioBtn.getAttribute('href');
             if (!targetHref || targetHref === '#') return;
             const stem = (currentMediaTitle || 'audio').replace(/[\\/:*?"<>|]/g, '_') || 'audio';
-            runLockedFetchDownload({
-                button: dlAudioBtn,
-                statusEl: resultDlStatus,
-                errorElId: 'error',
-                url: targetHref,
-                fallbackFilename: `${stem}.mp3`,
+            runSingleMediaProgressDownload({
+                kind: 'audio',
+                primaryBtn: dlAudioBtn,
+                siblingBtn: dlVideoBtn,
                 loadingKey: 'dlAudioWorking',
-                busyNoticeKey: 'dlBusyNotice',
-                doneNoticeKey: 'dlReadyNotice',
                 defaultLabelKey: 'dlAudioBtn',
+                siblingLabelKey: 'previewDownloadBtn',
+                fallbackFilename: `${stem}.mp3`,
             });
         });
     }
@@ -2196,28 +2502,6 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    if (mp3UrlExtractBtn && mp3UrlInput) {
-        mp3UrlExtractBtn.addEventListener('click', () => {
-            const targetUrl = mp3UrlInput.value.trim();
-            if (!targetUrl) {
-                if (mp3StatusMsg) mp3StatusMsg.classList.add('hidden');
-                showError(window.t('mp3UrlEmptyErr'), 'mp3Error');
-                return;
-            }
-            runLockedFetchDownload({
-                button: mp3UrlExtractBtn,
-                statusEl: mp3StatusMsg,
-                errorElId: 'mp3Error',
-                url: `/api/download-audio?url=${encodeURIComponent(targetUrl)}`,
-                fallbackFilename: 'audio.mp3',
-                loadingKey: 'mp3UrlWorking',
-                busyNoticeKey: 'dlBusyNotice',
-                doneNoticeKey: 'mp3ConvertDone',
-                defaultLabelKey: 'mp3UrlExtractBtn',
-            });
-        });
-    }
-
     // Navbar Tools Dropdown
     const toolsMenuWrap = document.getElementById('toolsMenuWrap');
     const toolsMenuBtn = document.getElementById('toolsMenuBtn');
@@ -2229,6 +2513,33 @@ document.addEventListener('DOMContentLoaded', () => {
         if (toolsMenuWrap) toolsMenuWrap.classList.toggle('is-open', toolsMenuOpen);
         if (toolsDropdown) toolsDropdown.classList.toggle('hidden', !toolsMenuOpen);
         if (toolsMenuBtn) toolsMenuBtn.setAttribute('aria-expanded', String(toolsMenuOpen));
+    }
+
+    function focusTopSearchForMode(mode, actionName) {
+        setSearchMode(mode);
+        const existingUrl = urlInput ? urlInput.value.trim() : '';
+        const isAlreadyParsed = Boolean(
+            existingUrl
+            && (currentExtractedUrl === existingUrl || lastExtractedInputUrl === existingUrl)
+            && !resultDiv.classList.contains('hidden')
+        );
+        if (existingUrl) {
+            if (isAlreadyParsed) {
+                if (actionName === 'subtitles') {
+                    fetchAndRenderSubtitles();
+                } else if (actionName === 'mp3') {
+                    resultDiv.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                    if (dlAudioBtn) dlAudioBtn.click();
+                }
+            } else {
+                pendingToolAction = actionName;
+                if (extractBtn) extractBtn.click();
+            }
+        } else if (urlInput) {
+            const scrollTarget = searchModeTabs || urlInput;
+            scrollTarget.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            requestAnimationFrame(() => urlInput.focus({ preventScroll: true }));
+        }
     }
 
     if (toolsMenuBtn && toolsDropdown) {
@@ -2251,47 +2562,48 @@ document.addEventListener('DOMContentLoaded', () => {
             item.addEventListener('click', () => {
                 const action = item.dataset.toolAction;
                 setToolsMenuOpen(false);
-                if (action === 'video-mp3') {
+                if (action === 'local-mp3') {
                     setMp3Expanded(true);
                     if (mp3Card) mp3Card.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                    if (mp3UrlInput) {
-                        requestAnimationFrame(() => mp3UrlInput.focus({ preventScroll: true }));
-                    }
                     return;
                 }
-
-                const existingUrl = urlInput ? urlInput.value.trim() : '';
+                if (action === 'batch-download') {
+                    const batchCardEl = document.getElementById('batchCard');
+                    if (batchCardEl) batchCardEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    const batchUrlsEl = document.getElementById('batchUrlsInput');
+                    if (batchUrlsEl) requestAnimationFrame(() => batchUrlsEl.focus({ preventScroll: true }));
+                    return;
+                }
+                if (action === 'url-mp3') {
+                    focusTopSearchForMode('mp3', 'mp3');
+                    return;
+                }
                 if (action === 'video-subtitles') {
-                    if (existingUrl) {
-                        if (currentExtractedUrl === existingUrl && !resultDiv.classList.contains('hidden')) {
-                            fetchAndRenderSubtitles();
-                        } else {
-                            pendingToolAction = 'subtitles';
-                            if (extractBtn) extractBtn.click();
-                        }
-                    } else if (urlInput) {
-                        pendingToolAction = 'subtitles';
-                        urlInput.placeholder = window.t('urlPlaceholderSubtitles');
-                        urlInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                        requestAnimationFrame(() => urlInput.focus({ preventScroll: true }));
-                    }
+                    focusTopSearchForMode('subtitles', 'subtitles');
                 }
             });
         });
     }
 
-    // Auto-fill and trigger action when launched from browser extension (?url=...&tool=subtitles)
+    // Auto-fill and trigger action when launched from browser extension (?url=...&tool=subtitles|mp3|extract)
     try {
         const launchParams = new URLSearchParams(window.location.search);
         const launchUrl = (launchParams.get('url') || '').trim();
         const launchTool = (launchParams.get('tool') || '').trim();
+        if (launchTool === 'subtitles') {
+            setSearchMode('subtitles');
+        } else if (launchTool === 'mp3') {
+            setSearchMode('mp3');
+        }
         if (launchUrl && /^https?:\/\//i.test(launchUrl) && urlInput && extractBtn) {
             urlInput.value = launchUrl;
             if (typeof syncUrlClearBtn === 'function') syncUrlClearBtn();
             if (launchTool === 'subtitles') {
                 pendingToolAction = 'subtitles';
+            } else if (launchTool === 'mp3') {
+                pendingToolAction = 'mp3';
             }
-            if (launchTool === 'subtitles' || launchTool === 'extract') {
+            if (launchTool === 'subtitles' || launchTool === 'mp3' || launchTool === 'extract') {
                 extractBtn.click();
             }
         }

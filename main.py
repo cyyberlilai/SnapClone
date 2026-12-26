@@ -554,6 +554,7 @@ def build_video_ydl_opts(
     download: bool,
     outtmpl: Optional[str] = None,
     progress_hooks: Optional[list] = None,
+    postprocessor_hooks: Optional[list] = None,
     restrict_filenames: bool = False,
     force_ffmpeg: bool = False,
     chunk_http: bool = False,
@@ -615,6 +616,8 @@ def build_video_ydl_opts(
         if progress_hooks:
             opts["progress_hooks"] = progress_hooks
             opts["nocolor"] = True
+        if postprocessor_hooks:
+            opts["postprocessor_hooks"] = postprocessor_hooks
         if restrict_filenames:
             opts["restrictfilenames"] = True
     else:
@@ -1203,12 +1206,16 @@ def extract_media_info(request: URLRequest):
 def build_audio_ydl_opts(
     *,
     outtmpl: str,
+    progress_hooks: Optional[list] = None,
+    postprocessor_hooks: Optional[list] = None,
     force_ffmpeg: bool = False,
     chunk_http: bool = False,
 ) -> dict:
     opts = build_video_ydl_opts(
         download=True,
         outtmpl=outtmpl,
+        progress_hooks=progress_hooks,
+        postprocessor_hooks=postprocessor_hooks,
         force_ffmpeg=force_ffmpeg,
         chunk_http=chunk_http,
     )
@@ -2796,6 +2803,235 @@ def download_best_quality(
                 return {"success": False, "error": str(fallback_error)}
         return {"success": False, "error": str(e)}
 
+# --- SINGLE-LINK ASYNC DOWNLOAD WITH REAL-TIME PROGRESS ---
+
+single_download_results: Dict[str, Dict[str, Any]] = {}
+_single_results_lock = threading.Lock()
+SINGLE_RESULT_TTL_SECONDS = 600
+
+
+class SingleDownloadStartRequest(BaseModel):
+    url: str
+    kind: str = "video"
+    filename: Optional[str] = None
+    referer: Optional[str] = None
+
+
+def _cleanup_stale_single_results(now_ts: Optional[float] = None) -> None:
+    now = now_ts if now_ts is not None else time.time()
+    stale_paths: list[str] = []
+    with _single_results_lock:
+        expired_ids = [
+            jid for jid, meta in single_download_results.items()
+            if now - float(meta.get("created_at") or 0) > SINGLE_RESULT_TTL_SECONDS
+        ]
+        for jid in expired_ids:
+            meta = single_download_results.pop(jid, None)
+            if meta and meta.get("path"):
+                stale_paths.append(meta["path"])
+    for path in stale_paths:
+        remove_file(path)
+
+
+def run_single_media_download(
+    job_id: str,
+    url: str,
+    kind: str = "video",
+    filename: Optional[str] = None,
+    referer: Optional[str] = None,
+) -> None:
+    dl_dir = DOWNLOADS_DIR
+    os.makedirs(dl_dir, exist_ok=True)
+    file_id = f"single_{job_id}"
+    outtmpl = os.path.join(dl_dir, f"{file_id}.%(ext)s")
+    seen_streams: list[str] = []
+
+    def progress_hook(d: dict) -> None:
+        entry = progress_data.get(job_id)
+        if not entry:
+            return
+        st = d.get("status")
+        if st == "downloading":
+            stream_key = str(d.get("filename") or d.get("tmpfilename") or "main")
+            if stream_key not in seen_streams:
+                seen_streams.append(stream_key)
+            stream_idx = seen_streams.index(stream_key)
+
+            total = d.get("total_bytes") or d.get("total_bytes_estimate")
+            downloaded = d.get("downloaded_bytes") or 0
+            frag_count = d.get("fragment_count")
+            frag_idx = d.get("fragment_index") or 0
+            if total and total > 0:
+                raw_pct = min(100.0, float(downloaded) / float(total) * 100.0)
+            elif frag_count and frag_count > 0:
+                raw_pct = min(100.0, float(frag_idx) / float(frag_count) * 100.0)
+            else:
+                raw_pct = 0.0
+
+            if kind == "audio":
+                mapped_pct = 3.0 + raw_pct * 0.85
+            elif stream_idx == 0:
+                mapped_pct = 3.0 + raw_pct * 0.79
+            else:
+                mapped_pct = 82.0 + raw_pct * 0.10
+
+            prev_pct = float(entry.get("percent") or 0.0)
+            entry.update({
+                "status": "downloading",
+                "phase": "downloading",
+                "percent": max(prev_pct, round(mapped_pct, 1)),
+            })
+        elif st == "finished":
+            prev_pct = float(entry.get("percent") or 0.0)
+            floor_pct = 88.0 if kind == "audio" else (92.0 if len(seen_streams) > 1 else 84.0)
+            entry.update({
+                "status": "downloading",
+                "phase": "downloading",
+                "percent": max(prev_pct, floor_pct),
+            })
+
+    def pp_hook(d: dict) -> None:
+        entry = progress_data.get(job_id)
+        if not entry:
+            return
+        if d.get("status") in ("started", "processing"):
+            pp_name = str(d.get("postprocessor") or "")
+            phase = "transcoding" if (kind == "audio" or "Audio" in pp_name) else "merging"
+            target_pct = 94.0 if phase == "transcoding" else 95.0
+            prev_pct = float(entry.get("percent") or 0.0)
+            entry.update({
+                "status": "processing",
+                "phase": phase,
+                "percent": max(prev_pct, target_pct),
+            })
+
+    def do_download(force_ffmpeg: bool = False, chunk_http: bool = False) -> tuple[str, str, str]:
+        if kind == "audio":
+            ydl_opts = build_audio_ydl_opts(
+                outtmpl=outtmpl,
+                progress_hooks=[progress_hook],
+                postprocessor_hooks=[pp_hook],
+                force_ffmpeg=force_ffmpeg,
+                chunk_http=chunk_http,
+            )
+        else:
+            ydl_opts = build_video_ydl_opts(
+                download=True,
+                outtmpl=outtmpl,
+                progress_hooks=[progress_hook],
+                postprocessor_hooks=[pp_hook],
+                force_ffmpeg=force_ffmpeg,
+                chunk_http=chunk_http,
+                referer=referer,
+            )
+
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(url, download=True)
+            if kind == "audio":
+                mp3_candidate = os.path.join(dl_dir, f"{file_id}.mp3")
+                downloaded_path = (
+                    mp3_candidate
+                    if os.path.exists(mp3_candidate)
+                    else find_downloaded_media_file(dl_dir, file_id, info)
+                )
+                if not downloaded_path or not os.path.exists(downloaded_path):
+                    raise FileNotFoundError("Extracted audio file not found")
+                default_title = info.get("title") or info.get("id") or "audio"
+                final_ext = os.path.splitext(downloaded_path)[1].lower() or ".mp3"
+                download_name = resolve_download_filename(filename, default_title, final_ext)
+                media_type = "audio/mpeg" if final_ext == ".mp3" else guess_media_type(downloaded_path)
+            else:
+                downloaded_path = find_downloaded_media_file(dl_dir, file_id, info)
+                if not downloaded_path or not os.path.exists(downloaded_path):
+                    raise FileNotFoundError("Downloaded file not found")
+                default_title = info.get("title") or info.get("id") or "download"
+                final_ext = os.path.splitext(downloaded_path)[1].lower()
+                download_name = resolve_download_filename(filename, default_title, final_ext)
+                media_type = guess_media_type(downloaded_path)
+
+            return downloaded_path, download_name, media_type
+
+    try:
+        try:
+            downloaded_path, download_name, media_type = do_download(chunk_http=is_bilibili_url(url))
+        except BaseException as first_err:
+            if not should_fallback_to_ffmpeg(url, first_err):
+                raise
+            cleanup_download_candidates(dl_dir, file_id)
+            seen_streams.clear()
+            downloaded_path, download_name, media_type = do_download(force_ffmpeg=True)
+
+        with _single_results_lock:
+            single_download_results[job_id] = {
+                "path": downloaded_path,
+                "download_name": download_name,
+                "media_type": media_type,
+                "created_at": time.time(),
+            }
+        progress_data[job_id] = {
+            "status": "completed",
+            "phase": "completed",
+            "percent": 100,
+            "kind": kind,
+            "filename": download_name,
+            "file_url": f"/api/single-download/result/{job_id}",
+        }
+    except BaseException as err:
+        cleanup_download_candidates(dl_dir, file_id)
+        err_msg = _clean_batch_error(err) if "_clean_batch_error" in globals() else str(err)
+        if "exited with code 8" in err_msg and is_bilibili_url(url):
+            err_msg = f"B 站 CDN 拒绝访问 (HTTP 403 / {err_msg})，可尝试导入有效 cookies.txt 或稍后重试"
+        progress_data[job_id] = {
+            "status": "error",
+            "phase": "error",
+            "percent": 0,
+            "kind": kind,
+            "msg": err_msg,
+        }
+
+
+@app.post("/api/single-download/start")
+def start_single_download(payload: SingleDownloadStartRequest):
+    _cleanup_stale_single_results()
+    url = _validate_http_url(payload.url)
+    kind = "audio" if str(payload.kind or "").lower() == "audio" else "video"
+    job_id = str(uuid.uuid4())
+    progress_data[job_id] = {
+        "status": "preparing",
+        "phase": "preparing",
+        "percent": 0,
+        "kind": kind,
+        "msg": "",
+        "file_url": None,
+    }
+    worker = threading.Thread(
+        target=run_single_media_download,
+        args=(job_id, url, kind, payload.filename, payload.referer),
+        daemon=True,
+    )
+    worker.start()
+    return {"success": True, "job_id": job_id}
+
+
+@app.get("/api/single-download/result/{job_id}")
+def get_single_download_result(job_id: str, background_tasks: BackgroundTasks):
+    with _single_results_lock:
+        meta = single_download_results.pop(job_id, None)
+    if not meta or not meta.get("path") or not os.path.exists(meta["path"]):
+        raise HTTPException(status_code=404, detail="下载任务不存在或已过期，请重新点击下载")
+
+    file_path = meta["path"]
+    download_name = meta["download_name"]
+    media_type = meta["media_type"]
+    encoded_title = quote(download_name.encode("utf-8"))
+    background_tasks.add_task(remove_file, file_path)
+    return FileResponse(
+        path=file_path,
+        media_type=media_type,
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{encoded_title}"},
+    )
+
+
 # --- BATCH PROGRESS SSE LOGIC ---
 
 @app.get("/api/progress/{batch_id}")
@@ -2815,7 +3051,7 @@ async def get_progress(batch_id: str):
                 progress_data.pop(batch_id, None)
                 batch_cancel_events.pop(batch_id, None)
                 break
-            await asyncio.sleep(0.5) # Update frequency
+            await asyncio.sleep(0.35) # Update frequency
             
     return StreamingResponse(event_generator(), media_type="text/event-stream")
 
