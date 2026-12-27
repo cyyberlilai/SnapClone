@@ -20,12 +20,12 @@
     --input-bg: #ffffff;
     
     /* Typography */
-    --font-sans: 'Inter', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    --font-display: 'Plus Jakarta Sans', 'Inter', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
+    --font-display: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
     /* FX */
-    --glass-blur: 16px;
+    --glass-blur: 12px;
     --shadow-lg: 0 18px 44px rgba(24, 24, 27, 0.07), 0 1px 3px rgba(24, 24, 27, 0.05);
     --inner-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.92), inset 0 0 0 1px rgba(24, 24, 27, 0.03);
 }
@@ -146,63 +146,50 @@ a:focus-visible,
     background-image: radial-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px);
 }
 
-.bg-blobs::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    opacity: 0.022;
-    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 160 160' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-    background-size: 160px 160px;
-}
-
-:root.dark-mode .bg-blobs::after {
-    opacity: 0.042;
-}
-
 .blob {
     position: absolute;
     border-radius: 50%;
-    filter: blur(120px);
-    opacity: 0.05;
+    opacity: 0.08;
+    pointer-events: none;
 }
 
 :root.dark-mode .blob {
-    opacity: 0.085;
+    opacity: 0.14;
 }
 
 .blob-1 {
     width: 600px; height: 600px;
-    background: #fde047;
+    background: radial-gradient(circle, #fde047 0%, transparent 70%);
     top: -160px; right: -120px;
 }
 
 :root.dark-mode .blob-1 {
-    background: #facc15;
+    background: radial-gradient(circle, #facc15 0%, transparent 70%);
     top: -140px;
 }
 
 .blob-2 {
     width: 520px; height: 520px;
-    background: #fef08a;
-    opacity: 0.045;
+    background: radial-gradient(circle, #fef08a 0%, transparent 70%);
+    opacity: 0.07;
     bottom: -140px; left: -120px;
 }
 
 :root.dark-mode .blob-2 {
-    background: #d97706;
-    opacity: 0.085;
+    background: radial-gradient(circle, #d97706 0%, transparent 70%);
+    opacity: 0.13;
 }
 
 .blob-3 {
     width: 420px; height: 420px;
-    background: #fef3c7;
+    background: radial-gradient(circle, #fef3c7 0%, transparent 70%);
     top: 38%; left: 32%;
-    opacity: 0.045;
+    opacity: 0.07;
 }
 
 :root.dark-mode .blob-3 {
-    background: #b45309;
-    opacity: 0.06;
+    background: radial-gradient(circle, #b45309 0%, transparent 70%);
+    opacity: 0.10;
 }
 
 .container {

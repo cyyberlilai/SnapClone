@@ -1,8 +1,10 @@
 from fastapi import FastAPI, HTTPException, BackgroundTasks, UploadFile, File, Form, Request, Query
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 import concurrent.futures
+import functools
 import yt_dlp
 import hashlib
 import hmac
@@ -36,6 +38,7 @@ from app_version import APP_VERSION, GITHUB_REPO
 from updater import DesktopUpdater
 
 app = FastAPI(title="SnapClone Professional API")
+app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=6)
 
 
 ACCESS_COOKIE_NAME = "snapclone_access"
@@ -256,8 +259,18 @@ if FFMPEG_BIN:
         os.environ["PATH"] = ffmpeg_dir + os.pathsep + os.environ.get("PATH", "")
 
 
-# Mount static files for the frontend
-app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+# Mount static files for the frontend with cache headers
+class CachedStaticFiles(StaticFiles):
+    async def get_response(self, path: str, scope):
+        response = await super().get_response(path, scope)
+        if response.status_code == 200 and "cache-control" not in response.headers:
+            query_bytes = scope.get("query_string") or b""
+            max_age = 86400 if b"v=" in query_bytes else 3600
+            response.headers["Cache-Control"] = f"public, max-age={max_age}"
+        return response
+
+
+app.mount("/static", CachedStaticFiles(directory=STATIC_DIR), name="static")
 
 # Progress storage for SSE
 # format: { batch_id: { status: "running", percent: 0, speed: "", eta: "", current_item: 0, total: 0, msg: "" } }
@@ -507,6 +520,7 @@ def cleanup_download_candidates(dl_dir: str, file_id: str):
         pass
 
 
+@functools.lru_cache(maxsize=1)
 def detect_js_runtimes() -> dict:
     """Locate available JS runtimes (deno, bun, node) for yt-dlp YouTube n-challenges."""
     runtimes = {}
@@ -796,7 +810,7 @@ def pick_best_stream_url(info_dict: dict) -> str:
     return direct_url
 
 @app.get("/api/proxy-image")
-async def proxy_image(url: str, download: bool = False):
+def proxy_image(url: str, download: bool = False):
     try:
         headers = {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36',
@@ -816,7 +830,7 @@ async def proxy_image(url: str, download: bool = False):
             elif "bilibili.com" in url:
                 headers['Referer'] = "https://www.bilibili.com/"
             
-        resp = requests.get(url, headers=headers, cookies=get_requests_cookies(), proxies=_get_requests_proxies(), timeout=20, stream=True)
+        resp = requests.get(url, headers=headers, cookies=get_requests_cookies(), proxies=_get_requests_proxies(), timeout=(5, 15), stream=True)
         resp.raise_for_status()
         
         content_type = resp.headers.get('Content-Type', 'image/jpeg')
@@ -829,9 +843,15 @@ async def proxy_image(url: str, download: bool = False):
             # Use UTF-8 filename encoding
             filename = "thumbnail" + ext
             headers_to_return['Content-Disposition'] = f'attachment; filename="{filename}"'
-        
+
+        def iter_stream():
+            try:
+                yield from resp.iter_content(chunk_size=8192)
+            finally:
+                resp.close()
+
         return StreamingResponse(
-            resp.iter_content(chunk_size=8192), 
+            iter_stream(),
             headers=headers_to_return
         )
     except Exception as e:
