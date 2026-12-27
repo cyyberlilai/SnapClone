@@ -1,0 +1,17 @@
+SnapClone — Dark Tech Keynote Product Film
+
+Picture
+- All UI, SnapClone camera-download emblem, icons, thumbnails and typography layouts are drawn in code (engine.js, film.js). No generated or stock images.
+
+Fonts (SIL Open Font License 1.1)
+- Inter — Rasmus Andersson (rsms/inter), licence in fonts/OFL-inter.txt
+- Inter Tight — Rasmus Andersson
+- JetBrains Mono — The JetBrains Mono Project Authors, licence in fonts/OFL-jetbrainsmono.txt
+- Noto Sans SC (subset) — Google Fonts / Adobe (OFL 1.1)
+
+Music (original composition, mix.py)
+- Samples: VCSL — Versilian Community Sample Library (CC0 1.0): marimba, vibraphone, vibraphone_bowed, glockenspiel
+- Sub-bass pulse and soft shaker synthesised in numpy
+
+Sound design
+- All UI foley and room ambience synthesised in numpy (mix.py, core/audio/sfx.py)
