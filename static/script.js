@@ -141,8 +141,13 @@ document.addEventListener('DOMContentLoaded', () => {
     const langBoxPrimary = document.getElementById('langBoxPrimary');
     const langBoxSecondary = document.getElementById('langBoxSecondary');
 
+    let searchModeReady = false;
+
     function applyLanguage(lang) {
         window.setLanguage(lang);
+        if (searchModeReady && typeof setSearchMode === 'function') {
+            setSearchMode(currentSearchMode);
+        }
         renderCookiesStatus(cookiesState);
         if (typeof setCookiesExpanded === 'function') {
             setCookiesExpanded(cookiesExpanded);
@@ -359,16 +364,20 @@ document.addEventListener('DOMContentLoaded', () => {
     const extractBtnLabel = document.getElementById('extractBtnLabel');
     const loading = document.getElementById('loading');
 
+    const mobileSearchQuery = window.matchMedia ? window.matchMedia('(max-width: 640px)') : null;
     const SEARCH_MODE_CONFIG = {
-        video: { placeholderKey: 'inputPlaceholder', btnKey: 'extractBtn' },
-        mp3: { placeholderKey: 'urlPlaceholderMp3', btnKey: 'extractBtnMp3' },
-        subtitles: { placeholderKey: 'urlPlaceholderSubtitles', btnKey: 'extractBtnSubtitles' },
+        video: { placeholderKey: 'inputPlaceholder', mobilePlaceholderKey: 'inputPlaceholderMobile', btnKey: 'extractBtn' },
+        mp3: { placeholderKey: 'urlPlaceholderMp3', mobilePlaceholderKey: 'urlPlaceholderMp3Mobile', btnKey: 'extractBtnMp3' },
+        subtitles: { placeholderKey: 'urlPlaceholderSubtitles', mobilePlaceholderKey: 'urlPlaceholderSubtitlesMobile', btnKey: 'extractBtnSubtitles' },
     };
+    searchModeReady = true;
 
     function setSearchMode(mode) {
         const nextMode = SEARCH_MODE_CONFIG[mode] ? mode : 'video';
         currentSearchMode = nextMode;
         const cfg = SEARCH_MODE_CONFIG[nextMode];
+        const useMobilePlaceholder = Boolean(mobileSearchQuery && mobileSearchQuery.matches);
+        const placeholderKey = (useMobilePlaceholder && cfg.mobilePlaceholderKey) ? cfg.mobilePlaceholderKey : cfg.placeholderKey;
         if (searchModeTabs) {
             searchModeTabs.querySelectorAll('.search-mode-btn').forEach((btn) => {
                 const active = btn.dataset.searchMode === nextMode;
@@ -377,12 +386,21 @@ document.addEventListener('DOMContentLoaded', () => {
             });
         }
         if (urlInput) {
-            urlInput.setAttribute('data-i18n-placeholder', cfg.placeholderKey);
-            urlInput.placeholder = window.t(cfg.placeholderKey);
+            urlInput.setAttribute('data-i18n-placeholder', placeholderKey);
+            urlInput.placeholder = window.t(placeholderKey);
         }
         if (extractBtnLabel) {
             extractBtnLabel.setAttribute('data-i18n', cfg.btnKey);
             extractBtnLabel.textContent = window.t(cfg.btnKey);
+        }
+    }
+
+    if (mobileSearchQuery) {
+        const onViewportChange = () => setSearchMode(currentSearchMode);
+        if (typeof mobileSearchQuery.addEventListener === 'function') {
+            mobileSearchQuery.addEventListener('change', onViewportChange);
+        } else if (typeof mobileSearchQuery.addListener === 'function') {
+            mobileSearchQuery.addListener(onViewportChange);
         }
     }
 

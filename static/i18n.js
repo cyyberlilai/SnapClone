@@ -7,8 +7,12 @@ const translations = {
         searchModeVideo: "原画解析",
         searchModeMp3: "提取 MP3",
         searchModeSubtitles: "提取字幕",
+        ariaSearchModeTabs: "解析模式切换",
+        ariaBatchTypeTabs: "批量下载类型切换",
         inputPlaceholder: "在此粘贴视频、图片或网页链接 (例如: YouTube, TikTok...)",
+        inputPlaceholderMobile: "粘贴视频、图片或网页链接...",
         urlPlaceholderMp3: "在此粘贴任意视频或音频链接，解析后自动提取 MP3...",
+        urlPlaceholderMp3Mobile: "粘贴视频或音频链接提取 MP3...",
         clearUrlBtn: "清空输入",
         extractBtn: "解析链接",
         extractBtnMp3: "提取 MP3",
@@ -172,6 +176,7 @@ const translations = {
         toolLocalVideoToMp3: "本地视频转 MP3",
         toolLocalVideoToMp3Desc: "上传本地 mp4 / mov / mkv 文件转码",
         urlPlaceholderSubtitles: "粘贴 YouTube / B 站等视频链接，解析后自动提取字幕逐字稿...",
+        urlPlaceholderSubtitlesMobile: "粘贴视频链接提取字幕逐字稿...",
         dlAudioBtn: "提取 MP3 音频",
         extractSubBtn: "提取字幕 / 逐字稿",
         extractSubLoading: "正在提取字幕...",
@@ -277,8 +282,12 @@ const translations = {
         searchModeVideo: "Original Media",
         searchModeMp3: "Extract MP3",
         searchModeSubtitles: "Subtitles",
+        ariaSearchModeTabs: "Extraction mode",
+        ariaBatchTypeTabs: "Batch download type",
         inputPlaceholder: "Paste video, image, or web link here (e.g., YouTube, TikTok...)",
+        inputPlaceholderMobile: "Paste video or web URL...",
         urlPlaceholderMp3: "Paste any video or audio link to extract MP3 automatically...",
+        urlPlaceholderMp3Mobile: "Paste video URL for MP3...",
         clearUrlBtn: "Clear input",
         extractBtn: "Extract Link",
         extractBtnMp3: "Extract MP3",
@@ -442,6 +451,7 @@ const translations = {
         toolLocalVideoToMp3: "Local Video to MP3",
         toolLocalVideoToMp3Desc: "Transcode local mp4 / mov / mkv files via FFmpeg",
         urlPlaceholderSubtitles: "Paste a YouTube or Bilibili link to extract subtitles...",
+        urlPlaceholderSubtitlesMobile: "Paste video URL for subtitles...",
         dlAudioBtn: "Download MP3 Audio",
         extractSubBtn: "Extract Subtitles",
         extractSubLoading: "Fetching subtitles...",
@@ -573,6 +583,13 @@ window.setLanguage = function(lang) {
         const key = el.getAttribute('data-i18n-tooltip');
         if (translations[lang][key]) {
             el.setAttribute('data-tooltip', translations[lang][key]);
+        }
+    });
+
+    document.querySelectorAll('[data-i18n-aria-label]').forEach(el => {
+        const key = el.getAttribute('data-i18n-aria-label');
+        if (translations[lang][key]) {
+            el.setAttribute('aria-label', translations[lang][key]);
         }
     });
 

@@ -13,6 +13,7 @@ cookies_for_railway_b64.txt
 
 # 本地工作区记录
 .workbuddy/
+.playwright-cli/
 
 # 临时下载目录
 downloads/

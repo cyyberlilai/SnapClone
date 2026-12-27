@@ -3444,11 +3444,11 @@ a:focus-visible,
         gap: 2rem;
     }
     .site-footer {
+        flex-direction: column;
         justify-content: center;
+        align-items: center;
         text-align: center;
-    }
-    .footer-privacy {
-        display: none;
+        gap: 0.4rem;
     }
 }
 
@@ -4598,14 +4598,7 @@ a:focus-visible,
     .input-wrapper { height: 52px; border-radius: calc(1.05rem - 1.5px); }
     .input-wrapper .input-icon { padding-left: 0.75rem; }
     .input-wrapper .input-icon svg { width: 17px; height: 17px; }
-    .input-wrapper .input-icon {
-    padding-left: 1.5rem;
-    display: flex;
-    align-items: center;
-    color: var(--text-muted);
-}
-
-.input-wrapper input { padding: 0 0.65rem 0 0.55rem; font-size: 0.875rem; }
+    .input-wrapper input { padding: 0 0.65rem 0 0.55rem; font-size: 0.875rem; }
     .url-clear-btn { width: 24px; height: 24px; margin-right: 0.45rem; }
     .url-clear-btn svg { width: 12px; height: 12px; }
     .btn-hero { padding: 0 0.85rem; font-size: 0.875rem; gap: 0.3rem; }
@@ -4619,8 +4612,8 @@ a:focus-visible,
     .batch-type-btn { justify-content: center; padding: 0.42rem 0.55rem; font-size: 0.78rem; }
     .batch-urls-textarea { min-height: 98px; padding: 0.8rem 0.9rem; font-size: 0.79rem; }
     .batch-input-footer { flex-direction: column; align-items: stretch; padding: 0.65rem 0.78rem; gap: 0.65rem; }
-    .batch-input-footer-left { justify-content: space-between; }
-    .batch-source-hint { max-width: 170px; font-size: 0.73rem; }
+    .batch-input-footer-left { justify-content: flex-start; gap: 0.5rem 0.65rem; }
+    .batch-source-hint { max-width: none; white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.45; font-size: 0.75rem; flex: 1 1 100%; }
     .batch-submit-btn { width: 100%; justify-content: center; }
     .media-display { flex-direction: column; text-align: center; }
     .cookies-card { padding: 0; }

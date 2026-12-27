@@ -430,7 +430,7 @@
             toolboxTabConvert: 'Converter',
             toolboxTabMerge: 'Lossless Merge',
             navCommunity: 'Community / Feedback',
-            navSetting: 'Setting',
+            navSetting: 'Settings',
 
             // Cookies pill
             cookiesGuestShort: 'Cookies: Guest',
