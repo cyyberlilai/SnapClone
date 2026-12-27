@@ -12,12 +12,127 @@ import sys
 import threading
 import time
 import urllib.request
+import uuid
 import webbrowser
-from typing import Optional
+from typing import Any, Optional
 
 import uvicorn
 
+import main as app_main
 from main import DATA_DIR, FFMPEG_BIN, app, desktop_updater
+
+_WINDOW_DEFAULT_WIDTH = 1280
+_WINDOW_DEFAULT_HEIGHT = 840
+_WINDOW_MIN_WIDTH = 960
+_WINDOW_MIN_HEIGHT = 640
+
+
+def _window_state_path() -> str:
+    return os.path.join(app_main.DATA_DIR, "window_state.json")
+
+
+def _clamp_window_geometry(
+    width: Any,
+    height: Any,
+    x: Any = None,
+    y: Any = None,
+) -> dict[str, Optional[int]]:
+    try:
+        w = int(round(float(width)))
+    except (TypeError, ValueError):
+        w = _WINDOW_DEFAULT_WIDTH
+    try:
+        h = int(round(float(height)))
+    except (TypeError, ValueError):
+        h = _WINDOW_DEFAULT_HEIGHT
+
+    w = max(_WINDOW_MIN_WIDTH, min(3840, w))
+    h = max(_WINDOW_MIN_HEIGHT, min(2400, h))
+
+    out_x: Optional[int] = None
+    out_y: Optional[int] = None
+    try:
+        if x is not None and y is not None and not isinstance(x, bool) and not isinstance(y, bool):
+            ix = int(round(float(x)))
+            iy = int(round(float(y)))
+            if -3000 <= ix <= 7680 and -2000 <= iy <= 4320:
+                out_x, out_y = ix, iy
+    except (TypeError, ValueError):
+        out_x, out_y = None, None
+
+    return {"width": w, "height": h, "x": out_x, "y": out_y}
+
+
+def _load_window_state() -> dict[str, Optional[int]]:
+    path = _window_state_path()
+    if not os.path.isfile(path):
+        return {"width": _WINDOW_DEFAULT_WIDTH, "height": _WINDOW_DEFAULT_HEIGHT, "x": None, "y": None}
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            raw = json.load(fh)
+        if not isinstance(raw, dict):
+            raise ValueError("Invalid window state")
+        return _clamp_window_geometry(raw.get("width"), raw.get("height"), raw.get("x"), raw.get("y"))
+    except Exception:
+        return {"width": _WINDOW_DEFAULT_WIDTH, "height": _WINDOW_DEFAULT_HEIGHT, "x": None, "y": None}
+
+
+def _save_window_state(width: Any, height: Any, x: Any = None, y: Any = None) -> dict[str, Optional[int]]:
+    state = _clamp_window_geometry(width, height, x, y)
+    path = _window_state_path()
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp_path = f"{path}.{uuid.uuid4().hex}.tmp"
+        with open(tmp_path, "w", encoding="utf-8") as fh:
+            json.dump(state, fh, ensure_ascii=False, indent=2)
+        os.replace(tmp_path, path)
+    except Exception:
+        pass
+    return state
+
+
+def _format_exit_confirm_message(active_count: int, lang: str = "zh") -> tuple[str, str]:
+    if str(lang).lower().startswith("en"):
+        return (
+            "Active Downloads Running",
+            f"{active_count} download task(s) are currently running. Closing now will interrupt them. Are you sure you want to quit?",
+        )
+    return (
+        "仍有活跃下载任务",
+        f"当前仍有 {active_count} 个下载任务正在进行中，直接关闭将会中断这些任务，确定要退出吗？",
+    )
+
+
+def confirm_close_if_active_tasks(window: object = None, *, is_restarting: bool = False) -> bool:
+    """Return True if it is safe to exit; ask user confirmation when active tasks are running."""
+    if is_restarting:
+        return True
+    try:
+        active_count = int(app_main._count_active_desktop_tasks())
+    except Exception:
+        active_count = 0
+    if active_count <= 0:
+        return True
+
+    lang = "zh"
+    try:
+        lang = str(app_main._load_desktop_settings().get("lang") or "zh")
+    except Exception:
+        pass
+    title, message = _format_exit_confirm_message(active_count, lang)
+
+    if window is not None and hasattr(window, "create_confirmation_dialog"):
+        try:
+            return bool(window.create_confirmation_dialog(title, message))  # type: ignore[attr-defined]
+        except Exception:
+            pass
+
+    try:
+        from tkinter import messagebox
+
+        return bool(messagebox.askyesno(title, message))
+    except Exception:
+        return True
 
 
 def set_windows_app_id() -> None:
@@ -181,21 +296,57 @@ def run_pywebview(desktop_url: str, server: uvicorn.Server) -> bool:
 
         is_macos = sys.platform == "darwin"
         target_url = _append_query_param(desktop_url, "native_titlebar", "macos") if is_macos else desktop_url
+        win_state = _load_window_state()
+        create_kwargs: dict[str, Any] = {
+            "width": win_state["width"] or _WINDOW_DEFAULT_WIDTH,
+            "height": win_state["height"] or _WINDOW_DEFAULT_HEIGHT,
+            "min_size": (_WINDOW_MIN_WIDTH, _WINDOW_MIN_HEIGHT),
+            "frameless": is_macos,
+            "easy_drag": False,
+        }
+        if win_state.get("x") is not None and win_state.get("y") is not None:
+            create_kwargs["x"] = win_state["x"]
+            create_kwargs["y"] = win_state["y"]
 
-        window = webview.create_window(
-            "SnapClone",
-            target_url,
-            width=1280,
-            height=840,
-            min_size=(960, 640),
-            frameless=is_macos,
-            easy_drag=False,
-        )
+        window = webview.create_window("SnapClone", target_url, **create_kwargs)
+
+        updater_restarting = {"flag": False}
+        last_geom = dict(win_state)
+
+        def capture_window_geometry(*_args: Any) -> None:
+            if window is None:
+                return
+            try:
+                w = getattr(window, "width", None)
+                h = getattr(window, "height", None)
+                x = getattr(window, "x", None)
+                y = getattr(window, "y", None)
+                if w is not None and h is not None and int(w) >= _WINDOW_MIN_WIDTH and int(h) >= _WINDOW_MIN_HEIGHT:
+                    last_geom.update(_clamp_window_geometry(w, h, x, y))
+            except Exception:
+                pass
+
+        def persist_window_geometry(*_args: Any) -> None:
+            capture_window_geometry()
+            _save_window_state(
+                last_geom.get("width"),
+                last_geom.get("height"),
+                last_geom.get("x"),
+                last_geom.get("y"),
+            )
+
+        def on_closing() -> bool:
+            if not confirm_close_if_active_tasks(window, is_restarting=updater_restarting["flag"]):
+                return False
+            persist_window_geometry()
+            return True
 
         def on_closed() -> None:
             server.should_exit = True
 
         def shutdown_webview() -> None:
+            updater_restarting["flag"] = True
+            persist_window_geometry()
             server.should_exit = True
             if window is not None:
                 try:
@@ -206,8 +357,14 @@ def run_pywebview(desktop_url: str, server: uvicorn.Server) -> bool:
         desktop_updater.register_shutdown_callback(shutdown_webview)
 
         if window is not None and hasattr(window, "events"):
+            if hasattr(window.events, "closing"):
+                window.events.closing += on_closing
             if hasattr(window.events, "closed"):
                 window.events.closed += on_closed
+            for geom_ev in ("resized", "moved"):
+                ev = getattr(window.events, geom_ev, None)
+                if ev is not None:
+                    ev += capture_window_geometry
             if is_macos:
                 if hasattr(window.events, "before_show"):
                     window.events.before_show += lambda: _configure_macos_titlebar(window)
@@ -233,14 +390,17 @@ def run_browser_app_mode(desktop_url: str, server: uvicorn.Server) -> bool:
 
     profile_dir = os.path.join(DATA_DIR, "app_browser_profile")
     os.makedirs(profile_dir, exist_ok=True)
+    win_state = _load_window_state()
     cmd = [
         browser,
         f"--app={desktop_url}",
         f"--user-data-dir={profile_dir}",
-        "--window-size=1280,840",
+        f"--window-size={win_state['width']},{win_state['height']}",
         "--no-first-run",
         "--no-default-browser-check",
     ]
+    if win_state.get("x") is not None and win_state.get("y") is not None:
+        cmd.append(f"--window-position={win_state['x']},{win_state['y']}")
     try:
         started = time.monotonic()
         proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -326,11 +486,19 @@ def run_gui(desktop_url: str, server: uvicorn.Server) -> None:
     )
     data_btn.pack(side="left")
 
+    updater_restarting = {"flag": False}
+
     def shutdown() -> None:
         server.should_exit = True
         root.destroy()
 
+    def on_tk_closing() -> None:
+        if not confirm_close_if_active_tasks(is_restarting=updater_restarting["flag"]):
+            return
+        shutdown()
+
     def shutdown_tk() -> None:
+        updater_restarting["flag"] = True
         server.should_exit = True
         try:
             root.after(0, shutdown)
@@ -342,7 +510,7 @@ def run_gui(desktop_url: str, server: uvicorn.Server) -> None:
     quit_btn = tk.Button(
         frame,
         text="退出 SnapClone 服务",
-        command=shutdown,
+        command=on_tk_closing,
         bg="#27272a",
         fg="#fca5a5",
         activebackground="#451a1a",
@@ -354,7 +522,7 @@ def run_gui(desktop_url: str, server: uvicorn.Server) -> None:
     )
     quit_btn.pack(fill="x", pady=(6, 0))
 
-    root.protocol("WM_DELETE_WINDOW", shutdown)
+    root.protocol("WM_DELETE_WINDOW", on_tk_closing)
     root.mainloop()
 
 

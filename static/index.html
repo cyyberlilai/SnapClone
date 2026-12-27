@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Noto+Sans+SC:wght@400;500;700;900&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/style.css?v=82">
+    <link rel="stylesheet" href="/static/style.css?v=83">
     <script>
         (function() {
             const theme = localStorage.getItem('snapclone_theme') || 'light';
@@ -523,12 +523,7 @@
             </div>
         </section>
 
-        <!-- Compact Ecosystem Section: Desktop App & Browser Extension side-by-side -->
-        <div class="ecosystem-divider">
-            <span class="ecosystem-divider-label" data-i18n="ecosystemEyebrow">本地客户端与浏览器扩展</span>
-        </div>
-        <div class="ecosystem-grid">
-        <!-- Desktop App Showcase (Compact Card) -->
+        <!-- Desktop App Showcase (Primary Recommended Local Client, above Extension) -->
         <section id="desktopAppSection" class="desktop-showcase glass-card" aria-labelledby="deskShowcaseTitle">
             <div class="desktop-visual" aria-hidden="true">
                 <div class="desk-app-window">
@@ -751,7 +746,7 @@
             </div>
         </section>
 
-        <!-- Chrome / Edge Extension Showcase (Compact Card) -->
+        <!-- Chrome / Edge Extension Showcase -->
         <section id="extensionSection" class="extension-showcase glass-card" aria-labelledby="extShowcaseTitle">
             <div class="extension-info">
                 <div class="ext-badge">
@@ -920,7 +915,6 @@
                 </div>
             </div>
         </section>
-        </div>
 
         <footer class="site-footer">
             <span class="footer-brand" data-i18n="footerCopyright">© 2027 SnapClone</span>

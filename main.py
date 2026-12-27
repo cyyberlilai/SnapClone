@@ -1,4 +1,4 @@
-from fastapi import FastAPI, HTTPException, BackgroundTasks, UploadFile, File, Request, Query
+from fastapi import FastAPI, HTTPException, BackgroundTasks, UploadFile, File, Form, Request, Query
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
@@ -9,6 +9,7 @@ import hmac
 import html
 import ipaddress
 import os
+import platform
 import subprocess
 import sys
 import io
@@ -31,6 +32,7 @@ import threading
 from collections import OrderedDict
 from contextlib import contextmanager
 
+from app_version import APP_VERSION, GITHUB_REPO
 from updater import DesktopUpdater
 
 app = FastAPI(title="SnapClone Professional API")
@@ -579,6 +581,10 @@ def build_video_ydl_opts(
     if FFMPEG_BIN:
         opts["ffmpeg_location"] = FFMPEG_BIN
 
+    proxy_url = _get_effective_proxy_url()
+    if proxy_url:
+        opts["proxy"] = proxy_url
+
     # YouTube requires a JS runtime (deno/bun/node) + EJS solver for signature/n challenges.
     js_runtimes = detect_js_runtimes()
     if js_runtimes:
@@ -810,7 +816,7 @@ async def proxy_image(url: str, download: bool = False):
             elif "bilibili.com" in url:
                 headers['Referer'] = "https://www.bilibili.com/"
             
-        resp = requests.get(url, headers=headers, cookies=get_requests_cookies(), timeout=20, stream=True)
+        resp = requests.get(url, headers=headers, cookies=get_requests_cookies(), proxies=_get_requests_proxies(), timeout=20, stream=True)
         resp.raise_for_status()
         
         content_type = resp.headers.get('Content-Type', 'image/jpeg')
@@ -1446,7 +1452,7 @@ def fetch_subtitle_text(track_url: str, ext: str) -> dict:
     }
     if "bilibili.com" in track_url or "hdslb.com" in track_url:
         headers["Referer"] = "https://www.bilibili.com/"
-    resp = requests.get(track_url, headers=headers, cookies=get_requests_cookies(), timeout=20)
+    resp = requests.get(track_url, headers=headers, cookies=get_requests_cookies(), proxies=_get_requests_proxies(), timeout=20)
     resp.raise_for_status()
     # requests defaults text/* without explicit charset to ISO-8859-1, turning UTF-8 Chinese into mojibake
     if not resp.encoding or resp.encoding.lower() in ("iso-8859-1", "latin-1", "latin1"):
@@ -3368,7 +3374,15 @@ def download_audio_mp3_post_alias(request: URLRequest, background_tasks: Backgro
     return download_audio_mp3(url=request.url, background_tasks=background_tasks)
 
 
-_VALID_AUTO_DOWNLOAD = ("all", "video", "audio", "cover", "off")
+_VALID_AUTO_DOWNLOAD = ("on", "off", "all", "video", "audio", "cover")
+_VALID_DEFAULT_FORMATS = ("keep", "best", "height:1080", "height:720", "audio:mp3", "cover:image")
+_LEGACY_AUTO_DL_TO_FORMAT = {
+    "cover": "cover:image",
+    "audio": "audio:mp3",
+    "video": "best",
+    "all": "keep",
+    "off": "keep",
+}
 _VALID_THEMES = ("light", "dark")
 _VALID_LANGS = ("zh", "en")
 
@@ -3382,7 +3396,11 @@ _desktop_settings_lock = threading.Lock()
 _desktop_tasks_lock = threading.Lock()
 _desktop_tasks: "OrderedDict[str, dict]" = OrderedDict()
 _desktop_task_events: Dict[str, threading.Event] = {}
-_desktop_executor = concurrent.futures.ThreadPoolExecutor(max_workers=3, thread_name_prefix="snapclone-dl")
+_desktop_history_loaded_dir: Optional[str] = None
+_DESKTOP_HISTORY_MAX_ITEMS = 100
+_desktop_concurrency_cond = threading.Condition()
+_desktop_active_slots = 0
+_desktop_executor = concurrent.futures.ThreadPoolExecutor(max_workers=12, thread_name_prefix="snapclone-dl")
 _ANSI_ESCAPE_RE = re.compile(r"\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])")
 
 RATE_SENSITIVE_COOLDOWN_SECONDS = 1.8
@@ -3550,13 +3568,92 @@ def _default_save_dir() -> str:
     return os.path.abspath(os.path.expanduser("~/Downloads"))
 
 
+_MIN_CONCURRENT_DOWNLOADS = 1
+_MAX_CONCURRENT_DOWNLOADS = 6
+_DEFAULT_CONCURRENT_DOWNLOADS = 3
+_VALID_PROXY_SCHEMES = ("http", "https", "socks4", "socks4a", "socks5", "socks5h")
+
+
 def _default_desktop_settings() -> dict:
     return {
         "save_dir": _default_save_dir(),
-        "auto_download": "all",
+        "auto_download": "on",
+        "default_format": "keep",
         "theme": "light",
         "lang": "zh",
+        "max_concurrent": _DEFAULT_CONCURRENT_DOWNLOADS,
+        "proxy_url": "",
+        "desktop_notify": "on",
     }
+
+
+def _normalize_max_concurrent(val: Any) -> Optional[int]:
+    if isinstance(val, bool):
+        return None
+    try:
+        num = int(str(val).strip())
+    except (TypeError, ValueError):
+        return None
+    if _MIN_CONCURRENT_DOWNLOADS <= num <= _MAX_CONCURRENT_DOWNLOADS:
+        return num
+    return None
+
+
+def _normalize_proxy_url(val: Any) -> Optional[str]:
+    if val is None:
+        return None
+    raw = str(val).strip()
+    if not raw:
+        return ""
+    if any(ch.isspace() for ch in raw):
+        return None
+    if "://" not in raw:
+        raw = f"http://{raw}"
+    try:
+        parsed = urlparse(raw)
+    except ValueError:
+        return None
+    if parsed.scheme.lower() not in _VALID_PROXY_SCHEMES or not parsed.netloc:
+        return None
+    return raw
+
+
+def _get_effective_proxy_url() -> str:
+    if is_cloud_deployment():
+        return ""
+    try:
+        return str(_load_desktop_settings().get("proxy_url") or "").strip()
+    except Exception:
+        return ""
+
+
+def _get_requests_proxies() -> Optional[dict[str, str]]:
+    proxy_url = _get_effective_proxy_url()
+    if not proxy_url:
+        return None
+    return {"http": proxy_url, "https": proxy_url}
+
+
+def _get_max_concurrent_limit() -> int:
+    try:
+        val = int(_load_desktop_settings().get("max_concurrent") or _DEFAULT_CONCURRENT_DOWNLOADS)
+        return max(_MIN_CONCURRENT_DOWNLOADS, min(_MAX_CONCURRENT_DOWNLOADS, val))
+    except Exception:
+        return _DEFAULT_CONCURRENT_DOWNLOADS
+
+
+def _normalize_auto_download_flag(val: Any) -> Optional[str]:
+    if isinstance(val, bool):
+        return "on" if val else "off"
+    if isinstance(val, str):
+        low = val.strip().lower()
+        if low in ("true", "1", "yes"):
+            return "on"
+        if low in ("false", "0", "no"):
+            return "off"
+        if low in _VALID_AUTO_DOWNLOAD:
+            return "off" if low == "off" else "on"
+    return None
 
 
 def _desktop_settings_path() -> str:
@@ -3580,17 +3677,36 @@ def _load_desktop_settings() -> dict:
     merged = dict(defaults)
     save_dir = raw.get("save_dir")
     if isinstance(save_dir, str) and save_dir.strip():
-        merged["save_dir"] = os.path.abspath(os.path.expanduser(save_dir.strip()))
-    if raw.get("auto_download") in _VALID_AUTO_DOWNLOAD:
-        merged["auto_download"] = raw["auto_download"]
+        candidate_dir = os.path.abspath(os.path.expanduser(save_dir.strip()))
+        if os.path.isdir(candidate_dir):
+            merged["save_dir"] = candidate_dir
+    raw_auto = raw.get("auto_download")
+    normalized_auto = _normalize_auto_download_flag(raw_auto)
+    if normalized_auto is not None:
+        merged["auto_download"] = normalized_auto
+    raw_fmt = raw.get("default_format")
+    if isinstance(raw_fmt, str) and raw_fmt.strip().lower() in _VALID_DEFAULT_FORMATS:
+        merged["default_format"] = raw_fmt.strip().lower()
+    elif isinstance(raw_auto, str) and raw_auto.strip().lower() in _LEGACY_AUTO_DL_TO_FORMAT:
+        merged["default_format"] = _LEGACY_AUTO_DL_TO_FORMAT[raw_auto.strip().lower()]
     if raw.get("theme") in _VALID_THEMES:
         merged["theme"] = raw["theme"]
     if raw.get("lang") in _VALID_LANGS:
         merged["lang"] = raw["lang"]
+    mc = _normalize_max_concurrent(raw.get("max_concurrent"))
+    if mc is not None:
+        merged["max_concurrent"] = mc
+    px = _normalize_proxy_url(raw.get("proxy_url"))
+    if px is not None:
+        merged["proxy_url"] = px
+    norm_notify = _normalize_auto_download_flag(raw.get("desktop_notify"))
+    if norm_notify is not None:
+        merged["desktop_notify"] = norm_notify
     return merged
 
 
 def _save_desktop_settings(updates: dict) -> dict:
+    max_concurrent_changed = False
     with _desktop_settings_lock:
         path = _desktop_settings_path()
         current = _default_desktop_settings()
@@ -3599,9 +3715,27 @@ def _save_desktop_settings(updates: dict) -> dict:
                 with open(path, "r", encoding="utf-8") as fh:
                     raw = json.load(fh)
                 if isinstance(raw, dict):
-                    for key in ("save_dir", "auto_download", "theme", "lang"):
+                    for key in ("save_dir", "auto_download", "default_format", "theme", "lang", "max_concurrent", "proxy_url", "desktop_notify"):
                         if key in raw:
                             current[key] = raw[key]
+                    saved_dir = current.get("save_dir")
+                    if not isinstance(saved_dir, str) or not saved_dir.strip() or not os.path.isdir(os.path.abspath(os.path.expanduser(saved_dir.strip()))):
+                        current["save_dir"] = defaults_dir = _default_save_dir()
+                    else:
+                        current["save_dir"] = os.path.abspath(os.path.expanduser(saved_dir.strip()))
+                    if "default_format" not in raw and isinstance(raw.get("auto_download"), str):
+                        legacy_key = raw["auto_download"].strip().lower()
+                        if legacy_key in _LEGACY_AUTO_DL_TO_FORMAT:
+                            current["default_format"] = _LEGACY_AUTO_DL_TO_FORMAT[legacy_key]
+                    norm_existing = _normalize_auto_download_flag(current.get("auto_download"))
+                    if norm_existing is not None:
+                        current["auto_download"] = norm_existing
+                    norm_notify = _normalize_auto_download_flag(current.get("desktop_notify"))
+                    current["desktop_notify"] = norm_notify if norm_notify is not None else "on"
+                    norm_mc = _normalize_max_concurrent(current.get("max_concurrent"))
+                    current["max_concurrent"] = norm_mc if norm_mc is not None else _DEFAULT_CONCURRENT_DOWNLOADS
+                    norm_px = _normalize_proxy_url(current.get("proxy_url"))
+                    current["proxy_url"] = norm_px if norm_px is not None else ""
             except Exception:
                 pass
 
@@ -3619,10 +3753,16 @@ def _save_desktop_settings(updates: dict) -> dict:
             current["save_dir"] = expanded
 
         if "auto_download" in updates and updates["auto_download"] is not None:
-            val = str(updates["auto_download"]).strip().lower()
-            if val not in _VALID_AUTO_DOWNLOAD:
-                raise HTTPException(status_code=400, detail=f"Invalid auto_download: {val}")
-            current["auto_download"] = val
+            norm_auto = _normalize_auto_download_flag(updates["auto_download"])
+            if norm_auto is None:
+                raise HTTPException(status_code=400, detail=f"Invalid auto_download: {updates['auto_download']}")
+            current["auto_download"] = norm_auto
+
+        if "default_format" in updates and updates["default_format"] is not None:
+            fmt_val = str(updates["default_format"]).strip().lower()
+            if fmt_val not in _VALID_DEFAULT_FORMATS:
+                raise HTTPException(status_code=400, detail=f"Invalid default_format: {fmt_val}")
+            current["default_format"] = fmt_val
 
         if "theme" in updates and updates["theme"] is not None:
             val = str(updates["theme"]).strip().lower()
@@ -3636,12 +3776,37 @@ def _save_desktop_settings(updates: dict) -> dict:
                 raise HTTPException(status_code=400, detail=f"Invalid lang: {val}")
             current["lang"] = val
 
+        if "max_concurrent" in updates and updates["max_concurrent"] is not None:
+            mc_val = _normalize_max_concurrent(updates["max_concurrent"])
+            if mc_val is None:
+                raise HTTPException(status_code=400, detail=f"Invalid max_concurrent (expected 1-6): {updates['max_concurrent']}")
+            if mc_val != current.get("max_concurrent"):
+                max_concurrent_changed = True
+            current["max_concurrent"] = mc_val
+
+        if "proxy_url" in updates and updates["proxy_url"] is not None:
+            px_val = _normalize_proxy_url(updates["proxy_url"])
+            if px_val is None:
+                raise HTTPException(status_code=400, detail="Invalid proxy URL (use http://host:port or socks5://host:port)")
+            current["proxy_url"] = px_val
+
+        if "desktop_notify" in updates and updates["desktop_notify"] is not None:
+            dn_val = _normalize_auto_download_flag(updates["desktop_notify"])
+            if dn_val is None:
+                raise HTTPException(status_code=400, detail=f"Invalid desktop_notify: {updates['desktop_notify']}")
+            current["desktop_notify"] = dn_val
+
         os.makedirs(os.path.dirname(path), exist_ok=True)
         tmp_path = f"{path}.{uuid.uuid4().hex}.tmp"
         with open(tmp_path, "w", encoding="utf-8") as fh:
             json.dump(current, fh, ensure_ascii=False, indent=2)
         os.replace(tmp_path, path)
-        return dict(current)
+        result = dict(current)
+
+    if max_concurrent_changed:
+        with _desktop_concurrency_cond:
+            _desktop_concurrency_cond.notify_all()
+    return result
 
 
 def _settings_response_payload(settings: dict) -> dict:
@@ -3655,9 +3820,13 @@ def _settings_response_payload(settings: dict) -> dict:
 
 class DesktopSettingsUpdate(BaseModel):
     save_dir: Optional[str] = None
-    auto_download: Optional[str] = None
+    auto_download: Optional[Any] = None
+    default_format: Optional[str] = None
     theme: Optional[str] = None
     lang: Optional[str] = None
+    max_concurrent: Optional[Any] = None
+    proxy_url: Optional[str] = None
+    desktop_notify: Optional[Any] = None
 
 
 @app.get("/api/desktop/settings")
@@ -3857,6 +4026,91 @@ def desktop_open_whisper_folder():
     os.makedirs(target, exist_ok=True)
     _open_os_path(target)
     return {"success": True, "path": target}
+
+
+_FFMPEG_VERSION_CACHE: dict[str, str] = {}
+
+
+def _get_ffmpeg_version(ffmpeg_bin: Optional[str]) -> str:
+    if not ffmpeg_bin:
+        return ""
+    cached = _FFMPEG_VERSION_CACHE.get(ffmpeg_bin)
+    if cached is not None:
+        return cached
+    version_str = ""
+    try:
+        proc = subprocess.run(
+            [ffmpeg_bin, "-version"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        first_line = (proc.stdout or proc.stderr or "").splitlines()[0] if (proc.stdout or proc.stderr) else ""
+        m = re.search(r"ffmpeg\s+version\s+([^\s]+)", first_line, re.IGNORECASE)
+        if m:
+            version_str = m.group(1).strip()
+    except Exception:
+        version_str = ""
+    _FFMPEG_VERSION_CACHE[ffmpeg_bin] = version_str
+    return version_str
+
+
+def _get_logs_dir() -> str:
+    return os.path.abspath(os.path.join(DATA_DIR, "logs"))
+
+
+def _build_diagnostics_payload() -> dict:
+    ffmpeg_bin = FFMPEG_BIN or shutil.which("ffmpeg")
+    ffmpeg_ver = _get_ffmpeg_version(ffmpeg_bin) if ffmpeg_bin else ""
+    yt_dlp_ver = str(getattr(getattr(yt_dlp, "version", None), "__version__", "") or "unknown")
+    logs_dir = _get_logs_dir()
+    return {
+        "success": True,
+        "app_version": APP_VERSION,
+        "github_repo": GITHUB_REPO,
+        "issues_url": f"https://github.com/{GITHUB_REPO}/issues",
+        "new_issue_url": f"https://github.com/{GITHUB_REPO}/issues/new",
+        "releases_url": f"https://github.com/{GITHUB_REPO}/releases",
+        "yt_dlp_version": yt_dlp_ver,
+        "ffmpeg_ready": bool(ffmpeg_bin),
+        "ffmpeg_version": ffmpeg_ver,
+        "platform": f"{platform.system()} {platform.machine()}".strip(),
+        "python_version": platform.python_version(),
+        "data_dir": os.path.abspath(DATA_DIR),
+        "logs_dir": logs_dir,
+    }
+
+
+@app.get("/api/desktop/diagnostics")
+def desktop_diagnostics():
+    return _build_diagnostics_payload()
+
+
+@app.post("/api/desktop/open-logs-folder")
+def desktop_open_logs_folder():
+    """Ensure local logs directory exists, refresh diagnostics.txt, and reveal it."""
+    diag = _build_diagnostics_payload()
+    logs_dir = diag["logs_dir"]
+    os.makedirs(logs_dir, exist_ok=True)
+    diag_file = os.path.join(logs_dir, "diagnostics.txt")
+    try:
+        lines = [
+            f"SnapClone Desktop v{diag['app_version']}",
+            f"Timestamp: {time.strftime('%Y-%m-%d %H:%M:%S %Z')}",
+            f"Platform: {diag['platform']}",
+            f"Python: {diag['python_version']}",
+            f"yt-dlp: {diag['yt_dlp_version']}",
+            f"FFmpeg: {diag['ffmpeg_version'] or ('Ready' if diag['ffmpeg_ready'] else 'Not found')}",
+            f"Data Dir: {diag['data_dir']}",
+            f"Logs Dir: {logs_dir}",
+            f"Issues: {diag['issues_url']}",
+        ]
+        with open(diag_file, "w", encoding="utf-8") as fh:
+            fh.write("\n".join(lines) + "\n")
+    except Exception:
+        pass
+    _open_os_path(logs_dir)
+    return {"success": True, "path": logs_dir, "diagnostics_file": diag_file}
 
 
 def _validate_http_url(url: str) -> str:
@@ -4594,7 +4848,16 @@ def _parse_single_desktop_url(raw_url: str, mode: str, max_items: int) -> tuple[
             else:
                 url_items.extend(_enrich_collection_entries(prepared_entries, enrich_limit=12))
         else:
-            url_items.append(_build_parsed_item(info_dict, url, is_flat=False))
+            single_item = _build_parsed_item(info_dict, url, is_flat=False)
+            multi_parts = extract_multi_part_info(url, info_dict)
+            if multi_parts and int(multi_parts.get("total") or 0) > 1:
+                single_item["multi_parts"] = multi_parts
+            else:
+                parsed_q = parse_qs(urlparse(url).query)
+                list_vals = parsed_q.get("list") or []
+                if list_vals and not str(list_vals[0]).upper().startswith("RD"):
+                    single_item["collection_hint"] = {"type": "playlist", "url": url}
+            url_items.append(single_item)
     except Exception as exc:
         fallback_item = _try_direct_url_item(url, require_known_ext=False)
         if fallback_item:
@@ -4675,6 +4938,131 @@ def _clean_ansi(value: Optional[str]) -> str:
     return _ANSI_ESCAPE_RE.sub("", str(value)).strip()
 
 
+def _desktop_history_path() -> str:
+    return os.path.join(DATA_DIR, "desktop_history.json")
+
+
+def _load_desktop_history_locked() -> None:
+    global _desktop_history_loaded_dir
+    if _desktop_history_loaded_dir == DATA_DIR:
+        return
+    _desktop_history_loaded_dir = DATA_DIR
+    path = _desktop_history_path()
+    if not os.path.isfile(path):
+        return
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            raw = json.load(fh)
+        if not isinstance(raw, list):
+            return
+    except Exception:
+        return
+
+    for entry in raw[-_DESKTOP_HISTORY_MAX_ITEMS:]:
+        if not isinstance(entry, dict):
+            continue
+        tid = str(entry.get("task_id") or entry.get("id") or "").strip()
+        if not tid or tid in _desktop_tasks:
+            continue
+        rec = dict(entry)
+        rec["task_id"] = tid
+        rec["id"] = tid
+        if rec.get("status") in ("queued", "downloading", "processing"):
+            rec["status"] = "cancelled"
+            rec["speed"] = ""
+            rec["speed_bytes"] = 0
+            rec["error"] = rec.get("error") or "Interrupted before completion"
+        _desktop_tasks[tid] = rec
+
+
+def _save_desktop_history_locked() -> None:
+    path = _desktop_history_path()
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        items = [_snapshot_task(t) for t in list(_desktop_tasks.values())[-_DESKTOP_HISTORY_MAX_ITEMS:]]
+        tmp_path = f"{path}.{uuid.uuid4().hex}.tmp"
+        with open(tmp_path, "w", encoding="utf-8") as fh:
+            json.dump(items, fh, ensure_ascii=False, indent=2)
+        os.replace(tmp_path, path)
+    except Exception:
+        pass
+
+
+def _acquire_desktop_download_slot(cancel_event: threading.Event) -> None:
+    global _desktop_active_slots
+    with _desktop_concurrency_cond:
+        while True:
+            if cancel_event.is_set():
+                raise _DesktopDownloadCancelled("Cancelled by user")
+            limit = _get_max_concurrent_limit()
+            if _desktop_active_slots < limit:
+                _desktop_active_slots += 1
+                return
+            _desktop_concurrency_cond.wait(timeout=0.35)
+
+
+def _release_desktop_download_slot() -> None:
+    global _desktop_active_slots
+    with _desktop_concurrency_cond:
+        _desktop_active_slots = max(0, _desktop_active_slots - 1)
+        _desktop_concurrency_cond.notify_all()
+
+
+def _send_desktop_notification(title: str, body: str) -> bool:
+    if is_cloud_deployment():
+        return False
+    if os.environ.get("SNAPCLONE_DISABLE_NOTIFICATIONS", "").strip().lower() in ("1", "true", "yes", "on"):
+        return False
+    if "unittest" in sys.modules and os.environ.get("SNAPCLONE_TEST_ALLOW_NOTIFICATIONS", "") != "1":
+        return False
+    try:
+        settings = _load_desktop_settings()
+        if settings.get("desktop_notify") == "off":
+            return False
+    except Exception:
+        pass
+
+    clean_title = str(title or "SnapClone").replace("\r", " ").replace("\n", " ").strip()[:80]
+    clean_body = str(body or "").replace("\r", " ").replace("\n", " ").strip()[:200]
+    if not clean_body:
+        return False
+
+    try:
+        if sys.platform == "darwin" and shutil.which("osascript"):
+            esc_t = clean_title.replace("\\", "\\\\").replace('"', '\\"')
+            esc_b = clean_body.replace("\\", "\\\\").replace('"', '\\"')
+            script = f'display notification "{esc_b}" with title "{esc_t}"'
+            subprocess.Popen(["osascript", "-e", script], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return True
+        if os.name == "nt":
+            ps = shutil.which("powershell") or shutil.which("pwsh")
+            if ps:
+                esc_t = clean_title.replace("'", "''")
+                esc_b = clean_body.replace("'", "''")
+                ps_script = (
+                    "Add-Type -AssemblyName System.Windows.Forms;"
+                    "$n=New-Object System.Windows.Forms.NotifyIcon;"
+                    "$n.Icon=[System.Drawing.SystemIcons]::Information;"
+                    "$n.Visible=$true;"
+                    f"$n.ShowBalloonTip(4000,'{esc_t}','{esc_b}',[System.Windows.Forms.ToolTipIcon]::Info);"
+                    "Start-Sleep -Milliseconds 4200;$n.Dispose()"
+                )
+                flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                subprocess.Popen(
+                    [ps, "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", ps_script],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    creationflags=flags,
+                )
+                return True
+        if shutil.which("notify-send"):
+            subprocess.Popen(["notify-send", clean_title, clean_body], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return True
+    except Exception:
+        return False
+    return False
+
+
 def _snapshot_task(task: dict) -> dict:
     return dict(task)
 
@@ -4684,8 +5072,12 @@ def _update_task(task_id: str, **fields) -> Optional[dict]:
         task = _desktop_tasks.get(task_id)
         if not task:
             return None
+        prev_status = task.get("status")
         task.update(fields)
         task["updated_at"] = time.time()
+        new_status = task.get("status")
+        if new_status != prev_status and new_status in ("completed", "cancelled", "failed"):
+            _save_desktop_history_locked()
         return _snapshot_task(task)
 
 
@@ -4713,6 +5105,7 @@ def _download_direct_http(
         url,
         headers=headers,
         cookies=get_requests_cookies(),
+        proxies=_get_requests_proxies(),
         stream=True,
         timeout=30,
         allow_redirects=True,
@@ -4829,6 +5222,14 @@ def _run_desktop_download_task(task_id: str) -> None:
 
     if cancel_event.is_set():
         _update_task(task_id, status="cancelled", error="Cancelled")
+        return
+
+    slot_acquired = False
+    try:
+        _acquire_desktop_download_slot(cancel_event)
+        slot_acquired = True
+    except _DesktopDownloadCancelled:
+        _update_task(task_id, status="cancelled", speed="", speed_bytes=0, error="Cancelled by user")
         return
 
     _update_task(task_id, status="downloading", percent=0.0, error="")
@@ -5014,6 +5415,7 @@ def _run_desktop_download_task(task_id: str) -> None:
             filename=os.path.basename(dest_path),
             error="",
         )
+        _send_desktop_notification("SnapClone", f"下载完成：{resolved_title}")
     except _DesktopDownloadCancelled:
         _update_task(task_id, status="cancelled", speed="", speed_bytes=0, error="Cancelled by user")
     except BaseException as exc:
@@ -5022,6 +5424,8 @@ def _run_desktop_download_task(task_id: str) -> None:
         else:
             _update_task(task_id, status="failed", speed="", speed_bytes=0, error=_format_rate_limit_guidance(url, exc))
     finally:
+        if slot_acquired:
+            _release_desktop_download_slot()
         remove_dir(staging_dir)
 
 
@@ -5074,8 +5478,10 @@ def _enqueue_desktop_task(
     }
     cancel_event = threading.Event()
     with _desktop_tasks_lock:
+        _load_desktop_history_locked()
         _desktop_tasks[task_id] = task_record
         _desktop_task_events[task_id] = cancel_event
+        _save_desktop_history_locked()
         snapshot = _snapshot_task(task_record)
 
     _desktop_executor.submit(_run_desktop_download_task, task_id)
@@ -5163,13 +5569,35 @@ def desktop_download_batch(payload: DesktopDownloadBatchRequest):
 @app.get("/api/desktop/tasks")
 def desktop_list_tasks():
     with _desktop_tasks_lock:
+        _load_desktop_history_locked()
         tasks = [_snapshot_task(t) for t in reversed(_desktop_tasks.values())]
     return {"success": True, "tasks": tasks}
+
+
+@app.post("/api/desktop/tasks/clear-completed")
+def desktop_clear_completed_tasks():
+    removed = 0
+    with _desktop_tasks_lock:
+        _load_desktop_history_locked()
+        to_remove = [
+            tid for tid, t in _desktop_tasks.items()
+            if t.get("status") in ("completed", "cancelled", "failed")
+        ]
+        for tid in to_remove:
+            ev = _desktop_task_events.pop(tid, None)
+            if ev:
+                ev.set()
+            _desktop_tasks.pop(tid, None)
+            removed += 1
+        if removed:
+            _save_desktop_history_locked()
+    return {"success": True, "removed": removed}
 
 
 @app.post("/api/desktop/task/{task_id}/cancel")
 def desktop_cancel_task(task_id: str):
     with _desktop_tasks_lock:
+        _load_desktop_history_locked()
         task = _desktop_tasks.get(task_id)
         cancel_event = _desktop_task_events.get(task_id)
         if not task:
@@ -5182,6 +5610,7 @@ def desktop_cancel_task(task_id: str):
             task["speed_bytes"] = 0
             task["error"] = "Cancelled by user"
             task["updated_at"] = time.time()
+            _save_desktop_history_locked()
         snapshot = _snapshot_task(task)
     return {"success": True, "task": snapshot}
 
@@ -5189,6 +5618,7 @@ def desktop_cancel_task(task_id: str):
 @app.delete("/api/desktop/task/{task_id}")
 def desktop_delete_task(task_id: str):
     with _desktop_tasks_lock:
+        _load_desktop_history_locked()
         task = _desktop_tasks.get(task_id)
         if not task:
             raise HTTPException(status_code=404, detail="Task not found")
@@ -5196,7 +5626,61 @@ def desktop_delete_task(task_id: str):
         if cancel_event:
             cancel_event.set()
         _desktop_tasks.pop(task_id, None)
+        _save_desktop_history_locked()
     return {"success": True, "task_id": task_id}
+
+
+@app.post("/api/desktop/task/{task_id}/delete-file")
+def desktop_delete_task_file(task_id: str):
+    settings = _load_desktop_settings()
+    with _desktop_tasks_lock:
+        task = _desktop_tasks.get(task_id)
+        if not task:
+            raise HTTPException(status_code=404, detail="Task not found")
+        output_path = str(task.get("output_path") or "").strip()
+        task_save_dir = str(task.get("save_dir") or settings["save_dir"]).strip()
+
+    if not output_path:
+        raise HTTPException(status_code=400, detail="No local output file recorded for this task")
+
+    real_file = os.path.realpath(os.path.expanduser(output_path))
+    allowed_roots = [
+        os.path.realpath(os.path.expanduser(task_save_dir)),
+        os.path.realpath(os.path.expanduser(settings["save_dir"])),
+    ]
+    in_allowed_dir = False
+    for root in allowed_roots:
+        try:
+            if os.path.commonpath([real_file, root]) == root and real_file != root:
+                in_allowed_dir = True
+                break
+        except ValueError:
+            continue
+
+    if not in_allowed_dir:
+        raise HTTPException(status_code=403, detail="Refusing to delete file outside configured save directory")
+
+    deleted = False
+    if os.path.isfile(real_file):
+        try:
+            os.remove(real_file)
+            deleted = True
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"Failed to delete local file: {exc}")
+
+    with _desktop_tasks_lock:
+        cancel_event = _desktop_task_events.pop(task_id, None)
+        if cancel_event:
+            cancel_event.set()
+        _desktop_tasks.pop(task_id, None)
+        _save_desktop_history_locked()
+
+    return {
+        "success": True,
+        "task_id": task_id,
+        "deleted": deleted,
+        "filename": os.path.basename(real_file),
+    }
 
 
 def _fetch_merge_source(url: str, tmp_dir: str, kind: str) -> tuple[str, str]:
@@ -5409,30 +5893,69 @@ def _resolve_desktop_save_dir(save_dir_override: str = "") -> str:
     return target_dir
 
 
+_DESKTOP_AUDIO_FORMATS = {
+    "mp3": {"ext": ".mp3", "codec": "libmp3lame", "lossy": True},
+    "m4a": {"ext": ".m4a", "codec": "aac", "lossy": True},
+    "wav": {"ext": ".wav", "codec": "pcm_s16le", "lossy": False},
+    "flac": {"ext": ".flac", "codec": "flac", "lossy": False},
+}
+_DESKTOP_AUDIO_BITRATES = {"128k", "192k", "320k"}
+
+
+def _build_desktop_audio_transcode_spec(output_format: str, bitrate: str) -> dict:
+    """Validate requested format/bitrate and return FFmpeg codec args and extension."""
+    fmt = (output_format or "mp3").strip().lower()
+    if fmt not in _DESKTOP_AUDIO_FORMATS:
+        raise HTTPException(status_code=400, detail=f"Unsupported audio format: {fmt}")
+    meta = _DESKTOP_AUDIO_FORMATS[fmt]
+    clean_bitrate = (bitrate or "192k").strip().lower()
+    if clean_bitrate not in _DESKTOP_AUDIO_BITRATES:
+        clean_bitrate = "192k"
+    codec_args = ["-vn", "-c:a", meta["codec"]]
+    effective_bitrate = None
+    if meta["lossy"]:
+        codec_args.extend(["-b:a", clean_bitrate])
+        effective_bitrate = clean_bitrate
+    return {
+        "format": fmt,
+        "ext": meta["ext"],
+        "bitrate": effective_bitrate,
+        "codec_args": codec_args,
+    }
+
+
 @app.post("/api/desktop/convert/mp3")
 async def desktop_convert_local_mp3(
     file: UploadFile = File(...),
-    save_dir: str = "",
+    save_dir: str = Form(""),
+    output_format: str = Form("mp3"),
+    bitrate: str = Form("192k"),
 ):
-    """Desktop-native local video to MP3 converter saving directly into configured save_dir."""
+    """Desktop-native local media transcoder saving directly into configured save_dir."""
     ffmpeg_bin = FFMPEG_BIN or shutil.which("ffmpeg")
     if not ffmpeg_bin:
         raise HTTPException(status_code=500, detail="FFmpeg 未就绪，无法转换本地视频")
 
-    target_dir = _resolve_desktop_save_dir(save_dir)
+    # Unwrap FastAPI Form defaults if invoked directly as a Python coroutine in unit tests.
+    save_dir_val = save_dir if isinstance(save_dir, str) else ""
+    fmt_val = output_format if isinstance(output_format, str) else "mp3"
+    bitrate_val = bitrate if isinstance(bitrate, str) else "192k"
+    spec = _build_desktop_audio_transcode_spec(fmt_val, bitrate_val)
+
+    target_dir = _resolve_desktop_save_dir(save_dir_val)
     tmp_dir = tempfile.mkdtemp(prefix="snapclone_mp3_")
     orig_name = os.path.basename(file.filename or "audio.mp4")
     stem, ext = os.path.splitext(orig_name)
     safe_ext = ext if ext and len(ext) <= 10 else ".mp4"
     in_path = os.path.join(tmp_dir, f"input{safe_ext}")
-    out_tmp = os.path.join(tmp_dir, "output.mp3")
+    out_tmp = os.path.join(tmp_dir, f"output{spec['ext']}")
 
     try:
         with open(in_path, "wb") as out_fh:
             while chunk := await file.read(1024 * 1024):
                 out_fh.write(chunk)
 
-        ffmpeg_cmd = [ffmpeg_bin, "-y", "-i", in_path, "-vn", "-acodec", "libmp3lame", "-q:a", "2", out_tmp]
+        ffmpeg_cmd = [ffmpeg_bin, "-y", "-i", in_path, *spec["codec_args"], out_tmp]
         proc = await asyncio.to_thread(
             subprocess.run,
             ffmpeg_cmd,
@@ -5445,7 +5968,7 @@ async def desktop_convert_local_mp3(
             raise HTTPException(status_code=400, detail=err_tail[0])
 
         safe_stem = _sanitize_filename(stem, fallback="audio")
-        final_path = _unique_target_path(target_dir, safe_stem, ".mp3")
+        final_path = _unique_target_path(target_dir, safe_stem, spec["ext"])
         shutil.move(out_tmp, final_path)
         return {
             "success": True,
@@ -5453,6 +5976,8 @@ async def desktop_convert_local_mp3(
             "filename": os.path.basename(final_path),
             "filesize": os.path.getsize(final_path),
             "save_dir": target_dir,
+            "format": spec["format"],
+            "bitrate": spec["bitrate"],
         }
     finally:
         remove_dir(tmp_dir)

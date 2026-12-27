@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>SnapClone Desktop</title>
     <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-    <link rel="stylesheet" href="/static/desktop.css?v=19">
+    <link rel="stylesheet" href="/static/desktop.css?v=22">
     <script>
         (function () {
             try {
@@ -23,7 +23,7 @@
 <body>
     <div class="desktop-app" id="desktopApp">
         <!-- Left Sidebar -->
-        <aside class="sidebar" id="sidebar" aria-label="Primary Navigation">
+        <aside class="sidebar" id="sidebar" data-i18n-aria-label="ariaPrimaryNav" aria-label="Primary Navigation">
             <div class="sidebar-top">
                 <div class="brand-wrap">
                     <svg class="brand-logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" aria-hidden="true">
@@ -44,7 +44,7 @@
             </div>
 
             <nav class="sidebar-nav" role="tablist" aria-orientation="vertical">
-                <button type="button" class="nav-item is-active" data-view="download" role="tab" aria-selected="true">
+                <button type="button" class="nav-item is-active" data-view="download" role="tab" aria-selected="true" data-i18n-title="navDownload" data-i18n-aria-label="navDownload" title="Download" aria-label="Download">
                     <span class="nav-icon" aria-hidden="true">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
@@ -53,9 +53,10 @@
                         </svg>
                     </span>
                     <span class="nav-label" data-i18n="navDownload">Download</span>
+                    <span id="sidebarDownloadBadge" class="nav-badge hidden" aria-live="polite">0</span>
                 </button>
 
-                <button type="button" class="nav-item" data-view="channel" role="tab" aria-selected="false">
+                <button type="button" class="nav-item" data-view="channel" role="tab" aria-selected="false" data-i18n-title="navChannel" data-i18n-aria-label="navChannel" title="Channel" aria-label="Channel">
                     <span class="nav-icon" aria-hidden="true">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <rect x="2" y="7" width="20" height="14" rx="2" ry="2"></rect>
@@ -65,7 +66,7 @@
                     <span class="nav-label" data-i18n="navChannel">Channel</span>
                 </button>
 
-                <button type="button" class="nav-item" data-view="transcribe" role="tab" aria-selected="false">
+                <button type="button" class="nav-item" data-view="transcribe" role="tab" aria-selected="false" data-i18n-title="navTranscribe" data-i18n-aria-label="navTranscribe" title="Transcribe" aria-label="Transcribe">
                     <span class="nav-icon" aria-hidden="true">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
@@ -77,45 +78,25 @@
                     <span class="nav-label" data-i18n="navTranscribe">Transcribe</span>
                 </button>
 
-                <button type="button" class="nav-item" data-view="convert" role="tab" aria-selected="false">
+                <button type="button" class="nav-item" data-view="toolbox" role="tab" aria-selected="false" data-i18n-title="navToolbox" data-i18n-aria-label="navToolbox" title="Toolbox" aria-label="Toolbox">
                     <span class="nav-icon" aria-hidden="true">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M9 18V5l12-2v13"></path>
-                            <circle cx="6" cy="18" r="3"></circle>
-                            <circle cx="18" cy="16" r="3"></circle>
+                            <rect x="3" y="7" width="18" height="13" rx="2"></rect>
+                            <path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                            <line x1="3" y1="13" x2="21" y2="13"></line>
                         </svg>
                     </span>
-                    <span class="nav-label" data-i18n="navConvert">Convert</span>
-                </button>
-
-                <button type="button" class="nav-item" data-view="merge" role="tab" aria-selected="false">
-                    <span class="nav-icon" aria-hidden="true">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <circle cx="18" cy="18" r="3"></circle>
-                            <circle cx="6" cy="6" r="3"></circle>
-                            <path d="M6 21V9a9 9 0 0 0 9 9"></path>
-                        </svg>
-                    </span>
-                    <span class="nav-label" data-i18n="navMerge">Merge</span>
-                </button>
-
-                <button type="button" class="nav-item" data-view="extension" role="tab" aria-selected="false">
-                    <span class="nav-icon" aria-hidden="true">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z"></path>
-                        </svg>
-                    </span>
-                    <span class="nav-label" data-i18n="navExtension">Extension</span>
+                    <span class="nav-label" data-i18n="navToolbox">Toolbox</span>
                 </button>
             </nav>
 
             <div class="sidebar-bottom">
-                <button type="button" id="sidebarCookiesPill" class="cookies-status-pill" title="Cookies">
+                <button type="button" id="sidebarCookiesPill" class="cookies-status-pill" data-i18n-title="cookiesGuestShort" data-i18n-aria-label="cookiesGuestShort" title="Cookies: Guest" aria-label="Cookies: Guest">
                     <span class="cookie-dot" id="sidebarCookieDot"></span>
                     <span class="nav-label" id="sidebarCookiesLabel" data-i18n="cookiesGuestShort">Cookies: Guest</span>
                 </button>
 
-                <button type="button" id="communityBtn" class="nav-item nav-item-subtle">
+                <button type="button" id="communityBtn" class="nav-item nav-item-subtle" data-i18n-title="navCommunity" data-i18n-aria-label="navCommunity" title="Community / Feedback" aria-label="Community / Feedback">
                     <span class="nav-icon" aria-hidden="true">
                         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path>
@@ -124,7 +105,7 @@
                     <span class="nav-label" data-i18n="navCommunity">Community / Feedback</span>
                 </button>
 
-                <button type="button" id="settingsBtn" class="nav-item nav-item-subtle">
+                <button type="button" id="settingsBtn" class="nav-item nav-item-subtle" data-i18n-title="navSetting" data-i18n-aria-label="navSetting" title="Setting" aria-label="Setting">
                     <span class="nav-icon" aria-hidden="true">
                         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <circle cx="12" cy="12" r="3"></circle>
@@ -142,7 +123,7 @@
             <div class="global-topbar">
                 <div class="topbar-drag-left pywebview-drag-region" aria-hidden="true"></div>
                 <div class="global-topbar-left">
-                    <button type="button" id="sidebarToggleBtn" class="icon-pill-btn sidebar-toggle-pill" data-i18n-title="collapseSidebar" title="Collapse sidebar" aria-label="Toggle sidebar" aria-expanded="true">
+                    <button type="button" id="sidebarToggleBtn" class="icon-pill-btn sidebar-toggle-pill" data-i18n-title="collapseSidebar" data-i18n-aria-label="collapseSidebar" title="Collapse sidebar" aria-label="Collapse sidebar" aria-expanded="true">
                         <svg id="sidebarIconCollapse" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <rect x="3" y="4" width="6" height="16" rx="1.5" fill="currentColor" fill-opacity="0.22" stroke="none"></rect>
                             <rect x="3" y="4" width="18" height="16" rx="3"></rect>
@@ -181,13 +162,6 @@
                         </svg>
                         <span id="updateActionLabel" data-i18n="restartToUpdate">Restart to Update</span>
                     </button>
-                    <button type="button" id="quickLangBtn" class="icon-pill-btn" title="Switch Language">
-                        <span id="quickLangText">EN</span>
-                    </button>
-                    <button type="button" id="quickThemeBtn" class="icon-pill-btn" title="Toggle Theme" aria-label="Toggle theme">
-                        <svg id="themeIconSun" class="hidden" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>
-                        <svg id="themeIconMoon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
-                    </button>
                 </div>
             </div>
 
@@ -201,32 +175,43 @@
                             <p class="panel-subtitle" data-i18n="dlHeaderSub">Paste one or multiple URLs to detect streams, preserve source quality, and merge losslessly</p>
                         </div>
                         <div class="panel-header-controls">
-                            <div class="control-pill">
-                                <label for="autoDownloadSelect" class="control-label" data-i18n="autoDlLabel">Auto Download:</label>
-                                <select id="autoDownloadSelect" class="select-compact">
-                                    <option value="all" data-i18n="autoDlAll">Default Format</option>
-                                    <option value="video" data-i18n="autoDlVideo">Video MP4</option>
-                                    <option value="audio" data-i18n="autoDlAudio">Audio MP3</option>
-                                    <option value="cover" data-i18n="autoDlCover">Cover Image</option>
-                                    <option value="off" data-i18n="autoDlOff">Off</option>
-                                </select>
-                            </div>
+                            <button type="button" id="dlModeStatusBtn" class="mode-status-pill" data-i18n-title="dlModeShortcutHint" title="Click to configure in Settings → Downloads">
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line>
+                                    <line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line>
+                                    <line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line>
+                                    <line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line>
+                                </svg>
+                                <span id="dlModeStatusText">Auto Download · Auto (Original)</span>
+                            </button>
                         </div>
                     </header>
 
                     <!-- Multi-line URL Composer -->
-                    <div class="composer-card">
-                        <textarea id="dlUrlInput" class="url-textarea" rows="3" data-i18n-placeholder="urlPlaceholder" placeholder="Paste video, audio, image, or live stream URLs here (one per line)..."></textarea>
+                    <div class="composer-card" id="dlComposerCard">
+                        <textarea id="dlUrlInput" class="url-textarea" rows="3" data-i18n-placeholder="urlPlaceholder" placeholder="Paste video, audio, image, or live stream URLs here (one per line), or drop a .txt file..."></textarea>
+                        <input type="file" id="dlTxtFileInput" accept=".txt,text/plain" class="sr-only">
                         <div class="composer-actions">
                             <div class="composer-left-tools">
                                 <button type="button" id="dlPasteBtn" class="btn-ghost-sm">
                                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
                                     <span data-i18n="pasteBtn">Paste</span>
                                 </button>
+                                <button type="button" id="dlImportTxtBtn" class="btn-ghost-sm" data-i18n-title="importTxtHint" title="Import URLs from a .txt file (or drop .txt directly)">
+                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="12" y1="18" x2="12" y2="12"></line><line x1="9" y1="15" x2="15" y2="15"></line></svg>
+                                    <span data-i18n="importTxtBtn">Import .txt</span>
+                                </button>
                                 <button type="button" id="dlClearBtn" class="btn-ghost-sm">
                                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                                     <span data-i18n="clearBtn">Clear</span>
                                 </button>
+                                <label class="composer-watch-pill" for="dlClipboardWatchSwitch" data-i18n-title="clipboardWatchHint" title="Automatically capture new URLs copied to clipboard">
+                                    <input type="checkbox" id="dlClipboardWatchSwitch" class="toggle-switch-input">
+                                    <span class="toggle-switch-track toggle-switch-track-sm" aria-hidden="true">
+                                        <span class="toggle-switch-thumb toggle-switch-thumb-sm"></span>
+                                    </span>
+                                    <span class="composer-watch-label" data-i18n="clipboardWatchLabel">Watch Clipboard</span>
+                                </label>
                             </div>
                             <button type="button" id="dlParseBtn" class="btn-brand-primary">
                                 <span class="btn-spinner hidden" id="dlParseSpinner"></span>
@@ -236,29 +221,35 @@
                         </div>
                     </div>
 
+                    <div id="dlCollectionBanner" class="collection-banner hidden" role="status">
+                        <div class="collection-banner-info">
+                            <span class="collection-banner-icon" aria-hidden="true">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6" rx="1.5"></rect><rect x="3" y="14" width="18" height="6" rx="1.5"></rect></svg>
+                            </span>
+                            <span id="dlCollectionBannerText" class="collection-banner-text"></span>
+                        </div>
+                        <div class="collection-banner-actions">
+                            <button type="button" id="dlExpandAllBtn" class="btn-brand-xs">
+                                <span class="btn-spinner hidden" id="dlExpandSpinner"></span>
+                                <span id="dlExpandAllLabel" data-i18n="collectionExpandAllBtn">Expand All to Queue</span>
+                            </button>
+                            <button type="button" id="dlOpenInChannelBtn" class="btn-secondary-xs" data-i18n="collectionOpenChannelBtn">Filter in Channel</button>
+                            <button type="button" id="dlDismissCollectionBtn" class="btn-ghost-xs" data-i18n="collectionDismissBtn">Dismiss</button>
+                        </div>
+                    </div>
+
                     <div id="dlErrorBanner" class="inline-alert inline-alert-error hidden"></div>
 
                     <!-- Summary Toolbar -->
                     <div class="queue-toolbar" id="dlToolbar">
                         <div class="queue-toolbar-left">
-                            <label class="checkbox-wrap" title="Select all">
-                                <input type="checkbox" id="dlSelectAll">
+                            <label class="checkbox-wrap" data-i18n-title="selectAllLabel" title="Select all">
+                                <input type="checkbox" id="dlSelectAll" data-i18n-aria-label="selectAllLabel" aria-label="Select all">
                                 <span class="checkbox-box"></span>
                             </label>
                             <span id="dlSummaryText" class="summary-text">0 items (0 Videos · 0 Audio · 0 Images)</span>
                         </div>
                         <div class="queue-toolbar-right">
-                            <div class="batch-format-wrap">
-                                <label for="dlBatchFormatSelect" class="control-label" data-i18n="batchFormatLabel">Format:</label>
-                                <select id="dlBatchFormatSelect" class="select-compact">
-                                    <option value="keep" data-i18n="batchFormatKeep">Keep per row</option>
-                                    <option value="best" data-i18n="batchFormatBest">Best Quality</option>
-                                    <option value="height:1080" data-i18n="batchFormat1080">1080P MP4</option>
-                                    <option value="height:720" data-i18n="batchFormat720">720P MP4</option>
-                                    <option value="audio:mp3" data-i18n="batchFormatAudio">Audio MP3</option>
-                                    <option value="cover:image" data-i18n="batchFormatImage">Cover Image</option>
-                                </select>
-                            </div>
                             <button type="button" id="dlStopActiveBtn" class="btn-danger-outline hidden" data-i18n="channelStopActiveBtn">Stop Active</button>
                             <button type="button" id="dlClearCompletedBtn" class="btn-secondary-sm hidden" data-i18n="clearCompletedBtn">Clear Completed</button>
                             <button type="button" id="dlDownloadAllBtn" class="btn-dark-sm" disabled>
@@ -290,7 +281,7 @@
                                 </svg>
                             </div>
                             <h3 data-i18n="emptyQueueTitle">Download queue is empty</h3>
-                            <p data-i18n="emptyQueueDesc">Paste one or more URLs above and click Parse to inspect formats or download immediately.</p>
+                            <p id="emptyQueueDesc" data-i18n="emptyQueueDescAuto">Paste one or more URLs above and click Parse &amp; Download to inspect formats or download immediately.</p>
                         </div>
                     </div>
                 </section>
@@ -316,8 +307,8 @@
 
                     <div class="queue-toolbar hidden" id="chToolbar">
                         <div class="queue-toolbar-left">
-                            <label class="checkbox-wrap">
-                                <input type="checkbox" id="chSelectAll" checked>
+                            <label class="checkbox-wrap" data-i18n-title="selectAllLabel" title="Select all">
+                                <input type="checkbox" id="chSelectAll" checked data-i18n-aria-label="selectAllLabel" aria-label="Select all">
                                 <span class="checkbox-box"></span>
                             </label>
                             <span id="chSummaryText" class="summary-text">0 items</span>
@@ -326,7 +317,7 @@
                             <div class="batch-format-wrap">
                                 <label for="chBatchFormatSelect" class="control-label" data-i18n="batchFormatLabel">Format:</label>
                                 <select id="chBatchFormatSelect" class="select-compact">
-                                    <option value="keep" data-i18n="batchFormatKeep">Keep per row</option>
+                                    <option value="keep" data-i18n="chFormatDefault">Default Format</option>
                                     <option value="best" data-i18n="batchFormatBest">Best Quality</option>
                                     <option value="height:1080" data-i18n="batchFormat1080">1080P MP4</option>
                                     <option value="height:720" data-i18n="batchFormat720">720P MP4</option>
@@ -334,9 +325,25 @@
                                     <option value="cover:image" data-i18n="batchFormatImage">Cover Image</option>
                                 </select>
                             </div>
-                            <button type="button" id="chStopActiveBtn" class="btn-danger-outline hidden" data-i18n="channelStopActiveBtn">Stop Active</button>
                             <button type="button" id="chAddQueueBtn" class="btn-secondary-sm" data-i18n="channelAddQueueBtn">Add to Queue</button>
                             <button type="button" id="chDownloadSelectedBtn" class="btn-dark-sm" data-i18n="channelDlSelectedBtn">Download Selected</button>
+                        </div>
+                    </div>
+
+                    <div class="ch-filter-bar hidden" id="chFilterBar">
+                        <div class="ch-search-wrap">
+                            <svg class="ch-search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <circle cx="11" cy="11" r="8"></circle>
+                                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                            </svg>
+                            <input type="search" id="chSearchInput" class="ch-search-input" data-i18n-placeholder="channelSearchPlaceholder" placeholder="Filter by title, creator, or URL...">
+                            <button type="button" id="chSearchClearBtn" class="ch-search-clear hidden" data-i18n-aria-label="ariaClearSearch" data-i18n-title="ariaClearSearch" aria-label="Clear search" title="Clear search">
+                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                            </button>
+                        </div>
+                        <div class="ch-quick-picks">
+                            <button type="button" id="chSelectTop20Btn" class="btn-ghost-sm ch-pick-btn" data-i18n="channelSelectTop20">Top 20</button>
+                            <button type="button" id="chSelectUnqueuedBtn" class="btn-ghost-sm ch-pick-btn" data-i18n="channelSelectUnqueued">Unqueued Only</button>
                         </div>
                     </div>
 
@@ -346,8 +353,7 @@
                                 <tr>
                                     <th class="col-check">#</th>
                                     <th class="col-title" data-i18n="colTitle">Title</th>
-                                    <th class="col-type" data-i18n="colType">TYPE</th>
-                                    <th class="col-action" data-i18n="colAction">ACTION</th>
+                                    <th class="col-ch-status" data-i18n="colQueueStatus">STATUS</th>
                                 </tr>
                             </thead>
                             <tbody id="chTableBody"></tbody>
@@ -431,7 +437,7 @@
                                     <span class="btn-spinner hidden" id="subAiSpinner"></span>
                                     <span id="subAiTranscribeLabel" data-i18n="subAiTranscribeBtn">Transcribe Audio with AI</span>
                                 </button>
-                                <select id="subAsrEngineSelect" class="sub-asr-select" aria-label="Speech recognition engine or model"></select>
+                                <select id="subAsrEngineSelect" class="sub-asr-select" data-i18n-aria-label="ariaAsrEngineSelect" aria-label="Speech recognition engine or model"></select>
                                 <input type="password" id="subGroqKeyInput" class="sub-groq-input" data-i18n-placeholder="subAiGroqKeyPlaceholder" placeholder="Paste your Groq API Key (gsk_...)" autocomplete="new-password">
                             </form>
                             <div id="subGroqGuide" class="sub-groq-guide">
@@ -477,7 +483,7 @@
                                         <span class="sub-model-dl-title" data-i18n="subModelDlTitle">2. One-Click In-App Download (auto-saved directly to your models folder):</span>
                                         <label class="sub-mirror-wrap">
                                             <span data-i18n="subMirrorLabel">Source:</span>
-                                            <select id="subWhisperMirrorSelect" class="sub-mirror-select" aria-label="Model Download Mirror">
+                                            <select id="subWhisperMirrorSelect" class="sub-mirror-select" data-i18n-aria-label="ariaWhisperMirrorSelect" aria-label="Model Download Mirror">
                                                 <option value="auto" data-i18n="subMirrorAuto">Auto (CN Mirror First)</option>
                                                 <option value="hf-mirror" data-i18n="subMirrorCn">hf-mirror.com (CN)</option>
                                                 <option value="huggingface" data-i18n="subMirrorOfficial">huggingface.co (Official)</option>
@@ -560,27 +566,60 @@
                     </div>
                 </section>
 
-                <!-- 4. CONVERT PANEL -->
-                <section class="view-panel" id="view-convert" role="tabpanel">
+                <!-- 4. TOOLBOX PANEL (CONVERT + MERGE) -->
+                <section class="view-panel" id="view-toolbox" role="tabpanel">
                     <header class="panel-header">
                         <div class="panel-header-titles">
-                            <h1 class="panel-title" data-i18n="convertHeaderTitle">Video to MP3 Converter</h1>
-                            <p class="panel-subtitle" data-i18n="convertHeaderSub">Convert local video files with FFmpeg or extract MP3 audio directly from any video URL</p>
+                            <h1 class="panel-title" data-i18n="toolboxHeaderTitle">Local Media Toolbox</h1>
+                            <p class="panel-subtitle" data-i18n="toolboxHeaderSub">Batch transcode audio &amp; video files or losslessly remux streams with local FFmpeg</p>
+                        </div>
+                        <div class="panel-header-controls">
+                            <div class="segmented-tabs" role="tablist" data-i18n-aria-label="ariaToolboxMode" aria-label="Toolbox mode">
+                                <button type="button" class="seg-tab is-active" id="toolboxTabConvert" data-toolbox-tab="convert" role="tab" aria-selected="true" data-i18n="toolboxTabConvert">Converter</button>
+                                <button type="button" class="seg-tab" id="toolboxTabMerge" data-toolbox-tab="merge" role="tab" aria-selected="false" data-i18n="toolboxTabMerge">Lossless Merge</button>
+                            </div>
                         </div>
                     </header>
 
-                    <div class="two-col-grid">
-                        <!-- Local File Convert -->
-                        <div class="feature-card">
-                            <h2 class="card-heading" data-i18n="mp3LocalTitle">Local Video to MP3</h2>
-                            <p class="card-desc" data-i18n="mp3LocalDesc">Drop or select an MP4 / MOV / MKV / WEBM file to transcode audio into high-quality MP3 via local FFmpeg.</p>
+                    <!-- Toolbox Tab 1: Convert -->
+                    <div class="toolbox-pane is-active" id="toolboxPane-convert" role="tabpanel">
+                        <div class="feature-card convert-card">
+                            <div>
+                                <h2 class="card-heading" data-i18n="mp3LocalTitle">Batch File Transcoding</h2>
+                                <p class="card-desc" style="margin-bottom: 0;" data-i18n="mp3LocalDesc">Drop or add one or more local video/audio files (MP4 / MOV / MKV / WEBM / MP3 / M4A / WAV / FLAC), choose output format and bitrate, and transcode sequentially via local FFmpeg.</p>
+                            </div>
+
+                            <div class="convert-options-bar">
+                                <div class="convert-options-controls">
+                                    <div class="convert-option-item">
+                                        <label for="convertFormatSelect" class="control-label" data-i18n="convertFormatLabel">Output Format:</label>
+                                        <select id="convertFormatSelect" class="select-compact">
+                                            <option value="mp3" data-i18n="convertFmtMp3">MP3 (.mp3)</option>
+                                            <option value="m4a" data-i18n="convertFmtM4a">AAC / M4A (.m4a)</option>
+                                            <option value="wav" data-i18n="convertFmtWav">WAV Lossless (.wav)</option>
+                                            <option value="flac" data-i18n="convertFmtFlac">FLAC Lossless (.flac)</option>
+                                        </select>
+                                    </div>
+                                    <div class="convert-option-item" id="convertBitrateGroup">
+                                        <label for="convertBitrateSelect" class="control-label" data-i18n="convertBitrateLabel">Bitrate:</label>
+                                        <select id="convertBitrateSelect" class="select-compact">
+                                            <option value="128k" data-i18n="convertBitrate128">128 kbps (Standard)</option>
+                                            <option value="192k" selected data-i18n="convertBitrate192">192 kbps (Recommended)</option>
+                                            <option value="320k" data-i18n="convertBitrate320">320 kbps (High Quality)</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <button type="button" id="convertClearBtn" class="btn-secondary-sm hidden" data-i18n="convertClearList">Clear List</button>
+                            </div>
 
                             <label class="dropzone" id="mp3Dropzone" for="mp3FileInput">
-                                <input type="file" id="mp3FileInput" accept="video/*,.mp4,.mov,.mkv,.webm,.avi,.flv,.m4v" class="sr-only">
+                                <input type="file" id="mp3FileInput" multiple accept="video/*,audio/*,.mp4,.mov,.mkv,.webm,.avi,.flv,.m4v,.mp3,.m4a,.wav,.flac,.aac,.ogg,.opus" class="sr-only">
                                 <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
-                                <span class="dropzone-hint" data-i18n="mp3DropHint">Drop local video here, or click to browse</span>
+                                <span class="dropzone-hint" data-i18n="mp3DropHint">Drop multiple local video/audio files here, or click to add</span>
                                 <span class="dropzone-filename" id="mp3FileName" data-i18n="noFileChosen">No file chosen</span>
                             </label>
+
+                            <div id="convertFileList" class="convert-file-list hidden"></div>
 
                             <div id="mp3LocalStatus" class="inline-alert hidden">
                                 <span id="mp3LocalStatusText"></span>
@@ -589,122 +628,52 @@
 
                             <button type="button" id="mp3ConvertBtn" class="btn-brand-primary btn-full">
                                 <span class="btn-spinner hidden" id="mp3ConvertSpinner"></span>
-                                <span id="mp3ConvertBtnText" data-i18n="mp3ConvertBtn">Convert to MP3</span>
+                                <span id="mp3ConvertBtnText" data-i18n="mp3ConvertBtn">Start Batch Convert</span>
                             </button>
                         </div>
+                    </div>
 
-                        <!-- URL to MP3 -->
+                    <!-- Toolbox Tab 2: Merge -->
+                    <div class="toolbox-pane" id="toolboxPane-merge" role="tabpanel">
                         <div class="feature-card">
-                            <h2 class="card-heading" data-i18n="mp3UrlTitle">Extract MP3 from URL</h2>
-                            <p class="card-desc" data-i18n="mp3UrlDesc">Paste any video or music page URL to extract its audio track as MP3.</p>
-
-                            <div class="stack-form">
-                                <input type="url" id="mp3UrlInput" class="text-input" data-i18n-placeholder="mp3UrlPlaceholder" placeholder="Paste YouTube / Bilibili / video URL...">
-                                <div id="mp3UrlStatus" class="inline-alert hidden">
-                                    <span id="mp3UrlStatusText"></span>
-                                    <button type="button" id="mp3UrlOpenFolderBtn" class="btn-ghost-sm hidden" data-i18n="mergeOpenFolder">Reveal in Folder</button>
+                            <div class="two-col-grid">
+                                <div class="field-group">
+                                    <label class="field-label" data-i18n="mergeVideoLabel">Video Stream File</label>
+                                    <label class="dropzone" id="mergeVideoDropzone" for="mergeVideoInput">
+                                        <input type="file" id="mergeVideoInput" accept="video/*,.mp4,.webm,.mkv,.mov,.m4v" class="sr-only">
+                                        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"></polygon><rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect></svg>
+                                        <span class="dropzone-hint" data-i18n="mergeDropVideo">Drop or select video file (mp4 / webm / mkv / mov)</span>
+                                        <span class="dropzone-filename" id="mergeVideoName" data-i18n="noFileChosen">No file chosen</span>
+                                    </label>
                                 </div>
-                                <button type="button" id="mp3UrlExtractBtn" class="btn-dark-lg btn-full">
-                                    <span class="btn-spinner hidden" id="mp3UrlSpinner"></span>
-                                    <span id="mp3UrlBtnText" data-i18n="mp3UrlBtn">Extract MP3</span>
+
+                                <div class="field-group">
+                                    <label class="field-label" data-i18n="mergeAudioLabel">Audio Stream File (MP3 / M4A / AAC / WAV)</label>
+                                    <label class="dropzone" id="mergeAudioDropzone" for="mergeAudioInput">
+                                        <input type="file" id="mergeAudioInput" accept="audio/*,.m4a,.mp3,.aac,.opus,.ogg,.wav,.flac" class="sr-only">
+                                        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>
+                                        <span class="dropzone-hint" data-i18n="mergeDropAudio">Drop or select audio file (m4a / mp3 / aac / opus / wav)</span>
+                                        <span class="dropzone-filename" id="mergeAudioName" data-i18n="noFileChosen">No file chosen</span>
+                                    </label>
+                                </div>
+                            </div>
+
+                            <div class="field-group" style="margin-top: 16px;">
+                                <label for="mergeOutputName" class="field-label" data-i18n="mergeOutputNameLabel">Output Filename (optional)</label>
+                                <input type="text" id="mergeOutputName" class="text-input" data-i18n-placeholder="mergeOutputNamePlaceholder" placeholder="Leave blank to auto-name, e.g. merged_output.mp4">
+                            </div>
+
+                            <div id="mergeStatusBanner" class="inline-alert hidden" style="margin-top: 14px;">
+                                <span id="mergeStatusText"></span>
+                                <button type="button" id="mergeOpenFolderBtn" class="btn-ghost-sm hidden" data-i18n="mergeOpenFolder">Reveal in Folder</button>
+                            </div>
+
+                            <div style="margin-top: 16px;">
+                                <button type="button" id="mergeSubmitBtn" class="btn-brand-primary">
+                                    <span class="btn-spinner hidden" id="mergeSpinner"></span>
+                                    <span id="mergeBtnText" data-i18n="mergeBtn">Merge Losslessly</span>
                                 </button>
                             </div>
-                        </div>
-                    </div>
-                </section>
-
-                <!-- 5. MERGE PANEL -->
-                <section class="view-panel" id="view-merge" role="tabpanel">
-                    <header class="panel-header">
-                        <div class="panel-header-titles">
-                            <h1 class="panel-title" data-i18n="mergeHeaderTitle">Lossless Video + Audio Merge</h1>
-                            <p class="panel-subtitle" data-i18n="mergeHeaderSub">Combine separate video and audio streams with FFmpeg (-c copy) at zero quality loss</p>
-                        </div>
-                    </header>
-
-                    <div class="feature-card">
-                        <div class="two-col-grid">
-                            <div class="field-group">
-                                <label class="field-label" data-i18n="mergeVideoLabel">Video Stream File</label>
-                                <label class="dropzone" id="mergeVideoDropzone" for="mergeVideoInput">
-                                    <input type="file" id="mergeVideoInput" accept="video/*,.mp4,.webm,.mkv,.mov,.m4v" class="sr-only">
-                                    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"></polygon><rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect></svg>
-                                    <span class="dropzone-hint" data-i18n="mergeDropVideo">Drop or select video file (mp4 / webm / mkv / mov)</span>
-                                    <span class="dropzone-filename" id="mergeVideoName" data-i18n="noFileChosen">No file chosen</span>
-                                </label>
-                            </div>
-
-                            <div class="field-group">
-                                <label class="field-label" data-i18n="mergeAudioLabel">Audio Stream File (MP3 / M4A / AAC / WAV)</label>
-                                <label class="dropzone" id="mergeAudioDropzone" for="mergeAudioInput">
-                                    <input type="file" id="mergeAudioInput" accept="audio/*,.m4a,.mp3,.aac,.opus,.ogg,.wav,.flac" class="sr-only">
-                                    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>
-                                    <span class="dropzone-hint" data-i18n="mergeDropAudio">Drop or select audio file (m4a / mp3 / aac / opus / wav)</span>
-                                    <span class="dropzone-filename" id="mergeAudioName" data-i18n="noFileChosen">No file chosen</span>
-                                </label>
-                            </div>
-                        </div>
-
-                        <div class="field-group" style="margin-top: 16px;">
-                            <label for="mergeOutputName" class="field-label" data-i18n="mergeOutputNameLabel">Output Filename (optional)</label>
-                            <input type="text" id="mergeOutputName" class="text-input" data-i18n-placeholder="mergeOutputNamePlaceholder" placeholder="Leave blank to auto-name, e.g. merged_output.mp4">
-                        </div>
-
-                        <div id="mergeStatusBanner" class="inline-alert hidden" style="margin-top: 14px;">
-                            <span id="mergeStatusText"></span>
-                            <button type="button" id="mergeOpenFolderBtn" class="btn-ghost-sm hidden" data-i18n="mergeOpenFolder">Reveal in Folder</button>
-                        </div>
-
-                        <div style="margin-top: 16px;">
-                            <button type="button" id="mergeSubmitBtn" class="btn-brand-primary">
-                                <span class="btn-spinner hidden" id="mergeSpinner"></span>
-                                <span id="mergeBtnText" data-i18n="mergeBtn">Merge Losslessly</span>
-                            </button>
-                        </div>
-                    </div>
-                </section>
-
-                <!-- 6. EXTENSION PANEL -->
-                <section class="view-panel" id="view-extension" role="tabpanel">
-                    <header class="panel-header">
-                        <div class="panel-header-titles">
-                            <span class="brand-badge" data-i18n="extBadge">Browser Extension · Chrome / Edge</span>
-                            <h1 class="panel-title" data-i18n="extHeaderTitle">SnapClone Browser Extension</h1>
-                            <p class="panel-subtitle" data-i18n="extHeaderSub">Auto-detect video and audio streams on any page with one-click source capture, M3U8 merge, and cookie sync</p>
-                        </div>
-                    </header>
-
-                    <div class="feature-card ext-hero-card">
-                        <div class="ext-actions-row">
-                            <a href="/api/extension/download" class="btn-brand-primary" download="SnapClone-Extension.zip">
-                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-                                <span data-i18n="extDownloadZip">Download Extension (.zip)</span>
-                            </a>
-                            <span class="ext-compat-note" data-i18n="extCompat">Works on Chrome · Edge · Arc · Brave & Chromium browsers</span>
-                        </div>
-
-                        <div class="ext-features-grid">
-                            <div class="ext-mini-card">
-                                <h3 data-i18n="extFeature1Title">Stream Sniffer</h3>
-                                <p data-i18n="extFeature1Desc">Detects MP4, M3U8, audio streams, and HD thumbnails in real time.</p>
-                            </div>
-                            <div class="ext-mini-card">
-                                <h3 data-i18n="extFeature2Title">Desktop Bridge</h3>
-                                <p data-i18n="extFeature2Desc">Works seamlessly with your local SnapClone engine and saved cookies.</p>
-                            </div>
-                            <div class="ext-mini-card">
-                                <h3 data-i18n="extFeature3Title">1000+ Sites</h3>
-                                <p data-i18n="extFeature3Desc">Supports YouTube, Bilibili, TikTok, Instagram, X, and more.</p>
-                            </div>
-                        </div>
-
-                        <div class="ext-guide-box">
-                            <h3 data-i18n="extGuideTitle">Installation Guide</h3>
-                            <ol class="guide-steps">
-                                <li data-i18n="extStep1" data-i18n-html>Download and unzip <strong>SnapClone-Extension.zip</strong>.</li>
-                                <li data-i18n="extStep2" data-i18n-html>Open <code>chrome://extensions</code> (or <code>edge://extensions</code>) and enable <strong>Developer mode</strong>.</li>
-                                <li data-i18n="extStep3" data-i18n-html>Click <strong>Load unpacked</strong> and select the extracted <strong>SnapClone-Extension</strong> folder.</li>
-                            </ol>
                         </div>
                     </div>
                 </section>
@@ -715,8 +684,7 @@
                 <div class="footer-left">
                     <span class="footer-label" data-i18n="saveToLabel">Save to:</span>
                     <code id="footerSaveDir" class="footer-path" title="">~/Downloads</code>
-                    <button type="button" id="footerChangeFolderBtn" class="btn-secondary-xs" data-i18n="changeFolderBtn">Change Folder</button>
-                    <button type="button" id="footerOpenFolderBtn" class="icon-btn-xs" data-i18n-title="openFolderTooltip" title="Open Save Folder" aria-label="Open Save Folder">
+                    <button type="button" id="footerOpenFolderBtn" class="icon-btn-xs" data-i18n-title="openFolderTooltip" data-i18n-aria-label="openFolderTooltip" title="Open Save Folder" aria-label="Open Save Folder">
                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
                         </svg>
@@ -734,118 +702,281 @@
     <div id="rowMoreMenu" class="context-popover hidden" role="menu">
         <button type="button" class="popover-item" data-row-menu="copy" data-i18n="menuCopyUrl">Copy URL</button>
         <button type="button" class="popover-item" data-row-menu="reparse" data-i18n="menuReparse">Re-parse</button>
+        <button type="button" class="popover-item hidden" data-row-menu="redownload" data-i18n="menuRedownload">Re-download Other Format</button>
         <button type="button" class="popover-item" data-row-menu="transcribe" data-i18n="menuSendTranscribe">Send to Transcribe</button>
-        <button type="button" class="popover-item" data-row-menu="convert" data-i18n="menuSendConvert">Send to Convert</button>
-        <div class="popover-divider"></div>
-        <button type="button" class="popover-item popover-danger" data-row-menu="remove" data-i18n="menuRemove">Remove from queue</button>
+        <div class="popover-divider hidden" id="rowMoreDivider"></div>
+        <button type="button" class="popover-item popover-danger hidden" data-row-menu="delete-file" data-i18n="menuDeleteFile">Delete Local File</button>
     </div>
 
     <!-- Settings Modal -->
     <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
-        <div class="modal-dialog modal-lg">
+        <div class="modal-dialog modal-lg settings-modal-dialog">
             <div class="modal-header">
                 <h2 id="settingsModalTitle" data-i18n="settingsTitle">Settings</h2>
-                <button type="button" class="icon-btn modal-close-btn" data-close-modal="settingsModal" aria-label="Close">
+                <button type="button" class="icon-btn modal-close-btn" data-close-modal="settingsModal" data-i18n-aria-label="closeBtn" data-i18n-title="closeBtn" aria-label="Close" title="Close">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                 </button>
             </div>
-            <div class="modal-body">
-                <!-- General & Appearance -->
-                <div class="settings-section">
-                    <h3 class="settings-section-title" data-i18n="settingsGeneralGroup">General & Appearance</h3>
+            <div class="settings-tabs-bar" role="tablist" data-i18n-aria-label="ariaSettingsCategories" aria-label="Settings categories">
+                <button type="button" class="settings-tab-btn is-active" id="settingsTabBtn-general" data-settings-tab="general" role="tab" aria-selected="true" aria-controls="settingsTab-general">
+                    <span data-i18n="settingsTabGeneral">General</span>
+                </button>
+                <button type="button" class="settings-tab-btn" id="settingsTabBtn-downloads" data-settings-tab="downloads" role="tab" aria-selected="false" aria-controls="settingsTab-downloads">
+                    <span data-i18n="settingsTabDownloads">Downloads</span>
+                </button>
+                <button type="button" class="settings-tab-btn" id="settingsTabBtn-cookies" data-settings-tab="cookies" role="tab" aria-selected="false" aria-controls="settingsTab-cookies">
+                    <span class="cookie-dot tab-status-dot" id="tabCookieDot" aria-hidden="true"></span>
+                    <span data-i18n="settingsTabCookies">Cookies</span>
+                </button>
+                <button type="button" class="settings-tab-btn" id="settingsTabBtn-extension" data-settings-tab="extension" role="tab" aria-selected="false" aria-controls="settingsTab-extension">
+                    <span data-i18n="settingsTabExtension">Extension</span>
+                </button>
+                <button type="button" class="settings-tab-btn" id="settingsTabBtn-about" data-settings-tab="about" role="tab" aria-selected="false" aria-controls="settingsTab-about">
+                    <span data-i18n="settingsTabAbout">Updates &amp; About</span>
+                    <span class="tab-update-dot hidden" id="tabUpdateDot" aria-hidden="true"></span>
+                </button>
+            </div>
+            <div class="modal-body settings-modal-body">
+                <!-- Tab 1: General -->
+                <div class="settings-tab-panel is-active" id="settingsTab-general" role="tabpanel" aria-labelledby="settingsTabBtn-general">
+                    <div class="settings-section">
+                        <h3 class="settings-section-title" data-i18n="settingsGeneralGroup">General &amp; Appearance</h3>
 
-                    <div class="setting-row">
-                        <div class="setting-info">
-                            <span class="setting-label" data-i18n="settingsSaveDirLabel">Default Save Folder</span>
-                            <span class="setting-desc" data-i18n="settingsSaveDirHint">All desktop downloads and merged files will be saved to this directory.</span>
-                        </div>
-                        <div class="setting-control setting-folder-control">
-                            <code id="settingsSaveDir" class="setting-path-box">~/Downloads</code>
-                            <button type="button" id="settingsChooseFolderBtn" class="btn-secondary-sm" data-i18n="changeFolderBtn">Change Folder</button>
-                        </div>
-                    </div>
-
-                    <div class="setting-row">
-                        <div class="setting-info">
-                            <span class="setting-label" data-i18n="settingsThemeLabel">Theme</span>
-                        </div>
-                        <div class="setting-control">
-                            <div class="segmented-tabs">
-                                <button type="button" class="seg-tab" id="themeLightBtn" data-theme-val="light" data-i18n="themeLight">Light</button>
-                                <button type="button" class="seg-tab" id="themeDarkBtn" data-theme-val="dark" data-i18n="themeDark">Dark</button>
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <span class="setting-label" data-i18n="settingsThemeLabel">Theme</span>
+                            </div>
+                            <div class="setting-control">
+                                <div class="segmented-tabs">
+                                    <button type="button" class="seg-tab" id="themeLightBtn" data-theme-val="light" data-i18n="themeLight">Light</button>
+                                    <button type="button" class="seg-tab" id="themeDarkBtn" data-theme-val="dark" data-i18n="themeDark">Dark</button>
+                                </div>
                             </div>
                         </div>
-                    </div>
 
-                    <div class="setting-row">
-                        <div class="setting-info">
-                            <span class="setting-label" data-i18n="settingsLangLabel">Language</span>
-                        </div>
-                        <div class="setting-control">
-                            <div class="segmented-tabs">
-                                <button type="button" class="seg-tab" id="langZhBtn" data-lang-val="zh" data-i18n="langZh">简体中文</button>
-                                <button type="button" class="seg-tab" id="langEnBtn" data-lang-val="en" data-i18n="langEn">English</button>
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <span class="setting-label" data-i18n="settingsLangLabel">Language</span>
                             </div>
-                        </div>
-                    </div>
-
-                    <div class="setting-row">
-                        <div class="setting-info">
-                            <span class="setting-label" data-i18n="settingsAutoDlLabel">Default Auto Download</span>
-                        </div>
-                        <div class="setting-control">
-                            <select id="settingsAutoDlSelect" class="select-compact">
-                                <option value="all" data-i18n="autoDlAll">Default Format</option>
-                                <option value="video" data-i18n="autoDlVideo">Video MP4</option>
-                                <option value="audio" data-i18n="autoDlAudio">Audio MP3</option>
-                                <option value="cover" data-i18n="autoDlCover">Cover Image</option>
-                                <option value="off" data-i18n="autoDlOff">Off</option>
-                            </select>
-                        </div>
-                    </div>
-
-                    <div class="setting-row" id="settingsUpdateRow">
-                        <div class="setting-info">
-                            <span class="setting-label" data-i18n="settingsUpdateLabel">Software Updates</span>
-                            <span class="setting-desc" data-i18n="settingsUpdateHint">Silently downloads new GitHub releases in the background</span>
-                        </div>
-                        <div class="setting-control">
-                            <button type="button" id="settingsCheckUpdateBtn" class="btn-secondary-sm" data-i18n="settingsCheckUpdateBtn">Check for Updates</button>
+                            <div class="setting-control">
+                                <div class="segmented-tabs">
+                                    <button type="button" class="seg-tab" id="langZhBtn" data-lang-val="zh" data-i18n="langZh">简体中文</button>
+                                    <button type="button" class="seg-tab" id="langEnBtn" data-lang-val="en" data-i18n="langEn">English</button>
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </div>
 
-                <!-- Cookies Manager -->
-                <div class="settings-section">
-                    <h3 class="settings-section-title" data-i18n="cookiesTitle">Cookies Manager</h3>
-                    <p class="settings-desc" data-i18n="cookiesDesc">Most public videos work without cookies. Upload a Netscape-format cookies.txt only when login-gated access is needed.</p>
+                <!-- Tab 2: Downloads -->
+                <div class="settings-tab-panel" id="settingsTab-downloads" role="tabpanel" aria-labelledby="settingsTabBtn-downloads">
+                    <div class="settings-section">
+                        <h3 class="settings-section-title" data-i18n="settingsDownloadsGroup">Download Preferences</h3>
 
-                    <div class="cookies-status-box" id="cookiesStatusBox">
-                        <span class="cookie-dot" id="modalCookieDot"></span>
-                        <span id="cookiesStatusText" data-i18n="cookiesStatusNone">Status: Not configured (Guest mode)</span>
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <span class="setting-label" data-i18n="settingsSaveDirLabel">Default Save Folder</span>
+                                <span class="setting-desc" data-i18n="settingsSaveDirHint">All desktop downloads and merged files will be saved to this directory.</span>
+                            </div>
+                            <div class="setting-control setting-folder-control">
+                                <code id="settingsSaveDir" class="setting-path-box">~/Downloads</code>
+                                <button type="button" id="settingsChooseFolderBtn" class="btn-secondary-sm" data-i18n="changeFolderBtn">Change Folder</button>
+                                <button type="button" id="settingsOpenFolderBtn" class="icon-btn-sm" data-i18n-title="openFolderTooltip" data-i18n-aria-label="openFolderTooltip" title="Open Save Folder" aria-label="Open Save Folder">
+                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+                                    </svg>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <span class="setting-label" data-i18n="settingsAutoDlLabel">Auto Download After Parse</span>
+                                <span class="setting-desc" data-i18n="settingsAutoDlHint">Immediately start downloading after parsing using your chosen format</span>
+                            </div>
+                            <div class="setting-control">
+                                <label class="toggle-switch" for="settingsAutoDlSwitch">
+                                    <input type="checkbox" id="settingsAutoDlSwitch" class="toggle-switch-input" checked>
+                                    <span class="toggle-switch-track" aria-hidden="true">
+                                        <span class="toggle-switch-thumb"></span>
+                                    </span>
+                                </label>
+                            </div>
+                        </div>
+
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <span class="setting-label" data-i18n="settingsDefaultFmtLabel">Default Format</span>
+                                <span class="setting-desc" data-i18n="settingsDefaultFmtHint">Applied automatically to newly parsed URLs</span>
+                            </div>
+                            <div class="setting-control">
+                                <select id="settingsDefaultFmtSelect" class="select-compact">
+                                    <option value="keep" data-i18n="defaultFormatAuto">Auto (Original)</option>
+                                    <option value="best" data-i18n="batchFormatBest">Best Quality</option>
+                                    <option value="height:1080" data-i18n="batchFormat1080">1080P MP4</option>
+                                    <option value="height:720" data-i18n="batchFormat720">720P MP4</option>
+                                    <option value="audio:mp3" data-i18n="batchFormatAudio">Audio MP3</option>
+                                    <option value="cover:image" data-i18n="batchFormatImage">Cover Image</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <span class="setting-label" data-i18n="settingsMaxConcurrentLabel">Max Concurrent Downloads</span>
+                                <span class="setting-desc" data-i18n="settingsMaxConcurrentHint">Number of download tasks running simultaneously (1–6)</span>
+                            </div>
+                            <div class="setting-control">
+                                <select id="settingsMaxConcurrentSelect" class="select-compact">
+                                    <option value="1">1</option>
+                                    <option value="2">2</option>
+                                    <option value="3" selected>3</option>
+                                    <option value="4">4</option>
+                                    <option value="5">5</option>
+                                    <option value="6">6</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <span class="setting-label" data-i18n="settingsProxyLabel">Network Proxy (HTTP / SOCKS5)</span>
+                                <span class="setting-desc" data-i18n="settingsProxyHint">Used for yt-dlp parsing &amp; downloads (e.g. http://127.0.0.1:7890 or socks5://127.0.0.1:1080)</span>
+                            </div>
+                            <div class="setting-control setting-proxy-control">
+                                <input type="text" id="settingsProxyInput" class="text-input setting-proxy-input" data-i18n-placeholder="settingsProxyPlaceholder" placeholder="http://127.0.0.1:7890">
+                                <button type="button" id="settingsProxyApplyBtn" class="btn-secondary-sm" data-i18n="settingsProxyApplyBtn">Apply</button>
+                            </div>
+                        </div>
+
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <span class="setting-label" data-i18n="settingsNotifyLabel">Desktop Notification on Complete</span>
+                                <span class="setting-desc" data-i18n="settingsNotifyHint">Send a native system notification when each download finishes</span>
+                            </div>
+                            <div class="setting-control">
+                                <label class="toggle-switch" for="settingsNotifySwitch">
+                                    <input type="checkbox" id="settingsNotifySwitch" class="toggle-switch-input" checked>
+                                    <span class="toggle-switch-track" aria-hidden="true">
+                                        <span class="toggle-switch-thumb"></span>
+                                    </span>
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Tab 3: Cookies -->
+                <div class="settings-tab-panel" id="settingsTab-cookies" role="tabpanel" aria-labelledby="settingsTabBtn-cookies">
+                    <div class="settings-section">
+                        <h3 class="settings-section-title" data-i18n="cookiesTitle">Cookies Manager</h3>
+                        <p class="settings-desc" data-i18n="cookiesDesc">Most public videos work without cookies. Upload a Netscape-format cookies.txt only when login-gated access is needed.</p>
+
+                        <div class="cookies-status-box" id="cookiesStatusBox">
+                            <span class="cookie-dot" id="modalCookieDot"></span>
+                            <span id="cookiesStatusText" data-i18n="cookiesStatusNone">Status: Not configured (Guest mode)</span>
+                        </div>
+
+                        <label class="dropzone dropzone-compact" id="cookiesDropzone" for="cookiesFileInput">
+                            <input type="file" id="cookiesFileInput" accept=".txt,text/plain" class="sr-only">
+                            <span class="dropzone-hint" data-i18n="cookiesDropHint">Drop cookies.txt here, or click to browse</span>
+                            <span class="dropzone-filename" id="cookiesFileName" data-i18n="noFileChosen">No file chosen</span>
+                        </label>
+
+                        <div id="cookiesAlert" class="inline-alert hidden"></div>
+
+                        <div class="cookies-btn-row">
+                            <button type="button" id="cookiesUploadBtn" class="btn-brand-primary btn-sm" data-i18n="cookiesUploadBtn">Upload Cookies</button>
+                            <button type="button" id="cookiesDeleteBtn" class="btn-danger-outline btn-sm" data-i18n="cookiesDeleteBtn">Remove Cookies</button>
+                        </div>
+
+                        <details class="cookies-guide-details">
+                            <summary data-i18n="cookiesGuideSummary">How to export cookies.txt?</summary>
+                            <ol class="guide-steps">
+                                <li data-i18n="cookiesStep1" data-i18n-html>Install <strong>Get cookies.txt LOCALLY</strong> in Chrome or Edge.</li>
+                                <li data-i18n="cookiesStep2" data-i18n-html>Sign in to the target website (e.g., Bilibili, Instagram, Reddit).</li>
+                                <li data-i18n="cookiesStep3" data-i18n-html>Open the extension on that tab → Export (Netscape format) and upload the file here.</li>
+                            </ol>
+                        </details>
+                    </div>
+                </div>
+
+                <!-- Tab 4: Browser Extension -->
+                <div class="settings-tab-panel" id="settingsTab-extension" role="tabpanel" aria-labelledby="settingsTabBtn-extension">
+                    <div class="settings-section ext-settings-section">
+                        <div class="ext-settings-head">
+                            <span class="brand-badge" data-i18n="extBadge">Browser Extension · Chrome / Edge</span>
+                            <h3 class="settings-section-title" style="margin-top: 8px;" data-i18n="extHeaderTitle">SnapClone Browser Extension</h3>
+                            <p class="settings-desc" data-i18n="extHeaderSub">Auto-detect video and audio streams on any page with one-click source capture, M3U8 merge, and cookie sync</p>
+                        </div>
+
+                        <div class="ext-actions-row">
+                            <a href="/api/extension/download" class="btn-brand-primary btn-sm" download="SnapClone-Extension.zip">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                                <span data-i18n="extDownloadZip">Download Extension (.zip)</span>
+                            </a>
+                            <span class="ext-compat-note" data-i18n="extCompat">Works on Chrome · Edge · Arc · Brave &amp; Chromium browsers</span>
+                        </div>
+
+                        <div class="ext-features-grid ext-features-compact">
+                            <div class="ext-mini-card">
+                                <h3 data-i18n="extFeature1Title">Stream Sniffer</h3>
+                                <p data-i18n="extFeature1Desc">Detects MP4, M3U8, audio streams, and HD thumbnails in real time.</p>
+                            </div>
+                            <div class="ext-mini-card">
+                                <h3 data-i18n="extFeature2Title">Desktop Bridge</h3>
+                                <p data-i18n="extFeature2Desc">Works seamlessly with your local SnapClone engine and saved cookies.</p>
+                            </div>
+                            <div class="ext-mini-card">
+                                <h3 data-i18n="extFeature3Title">1000+ Sites</h3>
+                                <p data-i18n="extFeature3Desc">Supports YouTube, Bilibili, TikTok, Instagram, X, and more.</p>
+                            </div>
+                        </div>
+
+                        <div class="ext-guide-box ext-guide-compact">
+                            <h3 data-i18n="extGuideTitle">Installation Guide</h3>
+                            <ol class="guide-steps">
+                                <li data-i18n="extStep1" data-i18n-html>Download and unzip <strong>SnapClone-Extension.zip</strong>.</li>
+                                <li data-i18n="extStep2" data-i18n-html>Open <code>chrome://extensions</code> (or <code>edge://extensions</code>) and enable <strong>Developer mode</strong>.</li>
+                                <li data-i18n="extStep3" data-i18n-html>Click <strong>Load unpacked</strong> and select the extracted <strong>SnapClone-Extension</strong> folder.</li>
+                            </ol>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Tab 5: Updates & About -->
+                <div class="settings-tab-panel" id="settingsTab-about" role="tabpanel" aria-labelledby="settingsTabBtn-about">
+                    <div class="settings-section" id="settingsUpdateRow">
+                        <h3 class="settings-section-title" data-i18n="settingsUpdateLabel">Software Updates</h3>
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <span class="setting-label" id="settingsUpdateStatusText">Current version v1.0.0</span>
+                                <span class="setting-desc" data-i18n="settingsUpdateHint">Silently downloads new GitHub releases in the background</span>
+                            </div>
+                            <div class="setting-control setting-update-actions">
+                                <button type="button" id="settingsOpenUpdateModalBtn" class="btn-brand-primary btn-sm hidden" data-i18n="restartToUpdate">Restart to Update</button>
+                                <button type="button" id="settingsCheckUpdateBtn" class="btn-secondary-sm" data-i18n="settingsCheckUpdateBtn">Check for Updates</button>
+                            </div>
+                        </div>
                     </div>
 
-                    <label class="dropzone dropzone-compact" id="cookiesDropzone" for="cookiesFileInput">
-                        <input type="file" id="cookiesFileInput" accept=".txt,text/plain" class="sr-only">
-                        <span class="dropzone-hint" data-i18n="cookiesDropHint">Drop cookies.txt here, or click to browse</span>
-                        <span class="dropzone-filename" id="cookiesFileName" data-i18n="noFileChosen">No file chosen</span>
-                    </label>
-
-                    <div id="cookiesAlert" class="inline-alert hidden"></div>
-
-                    <div class="cookies-btn-row">
-                        <button type="button" id="cookiesUploadBtn" class="btn-brand-primary btn-sm" data-i18n="cookiesUploadBtn">Upload Cookies</button>
-                        <button type="button" id="cookiesDeleteBtn" class="btn-danger-outline btn-sm" data-i18n="cookiesDeleteBtn">Remove Cookies</button>
+                    <div class="settings-section">
+                        <h3 class="settings-section-title" data-i18n="aboutSectionTitle">About SnapClone</h3>
+                        <div class="about-card">
+                            <div class="about-row">
+                                <span class="about-key" data-i18n="aboutVersionLabel">Version</span>
+                                <code id="aboutVersionBadge" class="about-val-badge">v1.0.0</code>
+                            </div>
+                            <div class="about-row">
+                                <span class="about-key" data-i18n="aboutEngineLabel">Local Engine</span>
+                                <span id="aboutEngineStatus" class="about-val" data-i18n="aboutEngineReady">FFmpeg + yt-dlp Ready</span>
+                            </div>
+                            <div class="about-row">
+                                <span class="about-key" data-i18n="aboutRepoLabel">GitHub Repository</span>
+                                <a id="aboutRepoLink" href="https://github.com/cyyberlilai/SnapClone" target="_blank" rel="noopener noreferrer" class="about-link">cyyberlilai/SnapClone ↗</a>
+                            </div>
+                        </div>
                     </div>
-
-                    <details class="cookies-guide-details">
-                        <summary data-i18n="cookiesGuideSummary">How to export cookies.txt?</summary>
-                        <ol class="guide-steps">
-                            <li data-i18n="cookiesStep1" data-i18n-html>Install <strong>Get cookies.txt LOCALLY</strong> in Chrome or Edge.</li>
-                            <li data-i18n="cookiesStep2" data-i18n-html>Sign in to the target website (e.g., Bilibili, Instagram, Reddit).</li>
-                            <li data-i18n="cookiesStep3" data-i18n-html>Open the extension on that tab → Export (Netscape format) and upload the file here.</li>
-                        </ol>
-                    </details>
                 </div>
             </div>
         </div>
@@ -853,27 +984,90 @@
 
     <!-- Community / Feedback Modal -->
     <div id="communityModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="communityModalTitle">
-        <div class="modal-dialog">
+        <div class="modal-dialog modal-lg">
             <div class="modal-header">
-                <h2 id="communityModalTitle" data-i18n="communityTitle">Community, Shortcuts & Tips</h2>
-                <button type="button" class="icon-btn modal-close-btn" data-close-modal="communityModal" aria-label="Close">
+                <h2 id="communityModalTitle" data-i18n="communityTitle">Community, Feedback &amp; Diagnostics</h2>
+                <button type="button" class="icon-btn modal-close-btn" data-close-modal="communityModal" data-i18n-aria-label="closeBtn" data-i18n-title="closeBtn" aria-label="Close" title="Close">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                 </button>
             </div>
-            <div class="modal-body">
+            <div class="modal-body community-modal-body">
                 <div class="settings-section">
-                    <h3 class="settings-section-title" data-i18n="communityShortcutsTitle">Keyboard Shortcuts</h3>
+                    <h3 class="settings-section-title" data-i18n="communityFeedbackTitle">Feedback &amp; Community</h3>
+                    <div class="feedback-actions-grid">
+                        <a id="communityIssueLink" href="https://github.com/cyyberlilai/SnapClone/issues/new" target="_blank" rel="noopener noreferrer" class="feedback-action-card feedback-action-primary">
+                            <span class="feedback-action-icon" aria-hidden="true">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
+                            </span>
+                            <span class="feedback-action-text">
+                                <span class="feedback-action-title" data-i18n="communityReportIssue">Report Bug / Request Feature</span>
+                                <span class="feedback-action-sub" data-i18n="communityReportIssueSub">GitHub Issues ↗</span>
+                            </span>
+                        </a>
+                        <a id="communityReleasesLink" href="https://github.com/cyyberlilai/SnapClone/releases" target="_blank" rel="noopener noreferrer" class="feedback-action-card">
+                            <span class="feedback-action-icon" aria-hidden="true">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path><line x1="7" y1="7" x2="7.01" y2="7"></line></svg>
+                            </span>
+                            <span class="feedback-action-text">
+                                <span class="feedback-action-title" data-i18n="communityReleases">Changelog &amp; Releases</span>
+                                <span class="feedback-action-sub" data-i18n="communityReleasesSub">GitHub Releases ↗</span>
+                            </span>
+                        </a>
+                        <button type="button" id="communityOpenLogsBtn" class="feedback-action-card">
+                            <span class="feedback-action-icon" aria-hidden="true">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
+                            </span>
+                            <span class="feedback-action-text">
+                                <span class="feedback-action-title" data-i18n="communityOpenLogs">Open Logs Folder</span>
+                                <span class="feedback-action-sub" data-i18n="communityOpenLogsSub">Export diagnostics.txt</span>
+                            </span>
+                        </button>
+                        <button type="button" id="communityCopyDiagBtn" class="feedback-action-card">
+                            <span class="feedback-action-icon" aria-hidden="true">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                            </span>
+                            <span class="feedback-action-text">
+                                <span class="feedback-action-title" data-i18n="communityCopyDiag">Copy Diagnostics</span>
+                                <span class="feedback-action-sub" data-i18n="communityCopyDiagSub">Version &amp; engine info</span>
+                            </span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="settings-section">
+                    <h3 class="settings-section-title" data-i18n="communityDiagTitle">Version &amp; Engine Diagnostics</h3>
+                    <div class="diag-grid">
+                        <div class="diag-item">
+                            <span class="diag-key" data-i18n="diagAppVersionLabel">App Version</span>
+                            <code id="diagAppVersion" class="about-val-badge">v1.0.0</code>
+                        </div>
+                        <div class="diag-item">
+                            <span class="diag-key" data-i18n="diagYtdlpLabel">yt-dlp Engine</span>
+                            <code id="diagYtdlpVersion" class="about-val-badge">-</code>
+                        </div>
+                        <div class="diag-item">
+                            <span class="diag-key" data-i18n="diagFfmpegLabel">FFmpeg</span>
+                            <code id="diagFfmpegVersion" class="about-val-badge">-</code>
+                        </div>
+                        <div class="diag-item">
+                            <span class="diag-key" data-i18n="diagPlatformLabel">System</span>
+                            <span id="diagPlatform" class="diag-val">-</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="settings-section">
+                    <h3 class="settings-section-title" data-i18n="communityShortcutsTitle">Shortcuts &amp; Quick Tips</h3>
                     <div class="shortcut-list">
+                        <div class="shortcut-row"><kbd>Ctrl / Cmd + 1 ~ 4</kbd><span data-i18n="shortcutSwitchView">Switch views (Download / Channel / Transcribe / Toolbox)</span></div>
+                        <div class="shortcut-row"><kbd>Ctrl / Cmd + ,</kbd><span data-i18n="shortcutOpenSettings">Open Settings</span></div>
                         <div class="shortcut-row"><kbd>Ctrl / Cmd + Enter</kbd><span data-i18n="shortcutParse">Parse URLs in input box</span></div>
                         <div class="shortcut-row"><kbd>Esc</kbd><span data-i18n="shortcutClose">Close active modal</span></div>
                     </div>
-                </div>
-                <div class="settings-section">
-                    <h3 class="settings-section-title" data-i18n="communityTipsTitle">Quick Tips</h3>
-                    <ul class="tips-list">
+                    <ul class="tips-list community-tips-compact">
                         <li data-i18n="communityTip1">Multi-line batch parsing: paste one URL per line to detect videos, audio, images, and live streams together.</li>
-                        <li data-i18n="communityTip2">If Bilibili subtitles or Instagram posts require login, upload cookies.txt in Setting.</li>
-                        <li data-i18n="communityTip3">The Merge tab uses FFmpeg (-c copy) for instant lossless remuxing without re-encoding.</li>
+                        <li data-i18n="communityTip2">If Bilibili subtitles or Instagram posts require login, upload cookies.txt in Settings → Cookies.</li>
+                        <li data-i18n="communityTip3">Toolbox → Lossless Merge uses FFmpeg (-c copy) for instant remuxing without re-encoding.</li>
                     </ul>
                 </div>
             </div>
@@ -888,7 +1082,7 @@
         <div class="modal-dialog">
             <div class="modal-header">
                 <h2 id="updateModalTitle" data-i18n="updateModalTitleReady">Restart to Update</h2>
-                <button type="button" class="icon-btn modal-close-btn" data-close-modal="updateModal" aria-label="Close">
+                <button type="button" class="icon-btn modal-close-btn" data-close-modal="updateModal" data-i18n-aria-label="closeBtn" data-i18n-title="closeBtn" aria-label="Close" title="Close">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                 </button>
             </div>
@@ -909,7 +1103,7 @@
 
     <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
-    <script src="/static/desktop-i18n.js?v=10"></script>
-    <script src="/static/desktop.js?v=17"></script>
+    <script src="/static/desktop-i18n.js?v=21"></script>
+    <script src="/static/desktop.js?v=28"></script>
 </body>
 </html>

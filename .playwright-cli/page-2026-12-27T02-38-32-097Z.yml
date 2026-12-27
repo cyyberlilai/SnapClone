@@ -1,0 +1,50 @@
+- generic [ref=e2]:
+  - complementary "主导航栏" [ref=e3]:
+    - generic [ref=e4]: SnapClone
+    - tablist [ref=e12]:
+      - tab "下载" [selected] [ref=e13] [cursor=pointer]
+      - tab "频道" [ref=e19] [cursor=pointer]
+      - tab "字幕" [ref=e25] [cursor=pointer]
+      - tab "工具箱" [ref=e31] [cursor=pointer]
+    - generic [ref=e37]:
+      - 'button "Cookies: 10 域名" [ref=e38] [cursor=pointer]'
+      - button "社区 / 反馈" [ref=e41] [cursor=pointer]
+      - button "设置" [ref=e46] [cursor=pointer]
+  - generic [ref=e52]:
+    - generic [ref=e53]:
+      - button "收起侧边栏" [expanded] [ref=e55] [cursor=pointer]
+      - button "发现新版本" [ref=e61] [cursor=pointer]
+    - main [ref=e68]:
+      - tabpanel [ref=e69]:
+        - generic [ref=e70]:
+          - generic [ref=e71]:
+            - heading "视频 / 图片 / 音频 / 直播下载器" [level=1] [ref=e72]
+            - paragraph [ref=e73]: 粘贴单个或多个链接，自动识别平台并保留原画质与无损音画合流
+          - button "自动下载 · 自动匹配原格式" [ref=e75] [cursor=pointer]
+        - generic [ref=e78]:
+          - textbox "在此粘贴视频、音频、图片或直播链接（每行一个，支持直接拖入 .txt 链接文件）..." [ref=e79]
+          - button "Choose File" [ref=e80]
+          - generic [ref=e81]:
+            - generic [ref=e82]:
+              - button "粘贴" [ref=e83] [cursor=pointer]
+              - button "导入 .txt" [ref=e88] [cursor=pointer]
+              - button "清空" [ref=e93] [cursor=pointer]
+              - generic "开启后在复制视频链接时自动填入输入框" [ref=e98] [cursor=pointer]:
+                - checkbox "自动监听剪贴板"
+                - generic [ref=e101]: 自动监听剪贴板
+            - button "解析并下载" [ref=e102] [cursor=pointer]
+        - generic [ref=e107]:
+          - generic [ref=e108]:
+            - generic "全选" [ref=e109] [cursor=pointer]:
+              - checkbox "全选" [ref=e110]
+            - generic [ref=e111]: 共 0 项（0 视频 · 0 音频 · 0 图片）
+          - button "全部下载" [disabled] [ref=e113]
+        - generic [ref=e119]:
+          - heading "下载队列为空" [level=3] [ref=e124]
+          - paragraph [ref=e125]: 在上方粘贴链接并点击「解析并下载」，支持多行批量解析与一键原画下载。
+    - contentinfo [ref=e126]:
+      - generic [ref=e127]:
+        - generic [ref=e128]: "保存至:"
+        - code [ref=e129]: /Users/lilai/Downloads
+        - button "打开保存目录" [ref=e130] [cursor=pointer]
+      - generic [ref=e133]: 本地引擎就绪 · FFmpeg + yt-dlp

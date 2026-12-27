@@ -81,3 +81,56 @@ class TestDesktopConvertMp3(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(body["filename"], "杀戮尖塔 2_ 全新架构_测试视频.mp3")
             self.assertTrue(body["output_path"].startswith(save_dir + os.sep))
             self.assertTrue(os.path.isfile(body["output_path"]))
+
+    async def test_desktop_convert_supports_bitrate_and_multiple_formats(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            save_dir = os.path.join(tmp_dir, "custom_saves")
+            os.makedirs(save_dir, exist_ok=True)
+            captured_cmds = []
+
+            def fake_run(cmd, capture_output=True, text=True, timeout=600):
+                captured_cmds.append(cmd)
+                out_path = cmd[-1]
+                with open(out_path, "wb") as fh:
+                    fh.write(b"MOCKAUDIO")
+                return subprocess.CompletedProcess(cmd, 0, "", "")
+
+            with (
+                patch.object(main, "FFMPEG_BIN", "/usr/bin/ffmpeg"),
+                patch("main._load_desktop_settings", return_value={"save_dir": save_dir}),
+                patch("main.subprocess.run", side_effect=fake_run),
+            ):
+                mp3_upload = UploadFile(filename="clip.mp4", file=io.BytesIO(b"FAKE"))
+                res_mp3 = await main.desktop_convert_local_mp3(
+                    file=mp3_upload, output_format="mp3", bitrate="320k"
+                )
+                self.assertEqual(res_mp3["format"], "mp3")
+                self.assertEqual(res_mp3["bitrate"], "320k")
+                self.assertTrue(res_mp3["filename"].endswith(".mp3"))
+                self.assertIn("-b:a", captured_cmds[0])
+                self.assertIn("320k", captured_cmds[0])
+
+                m4a_upload = UploadFile(filename="song.webm", file=io.BytesIO(b"FAKE"))
+                res_m4a = await main.desktop_convert_local_mp3(
+                    file=m4a_upload, output_format="m4a", bitrate="128k"
+                )
+                self.assertEqual(res_m4a["format"], "m4a")
+                self.assertEqual(res_m4a["bitrate"], "128k")
+                self.assertTrue(res_m4a["filename"].endswith(".m4a"))
+                self.assertIn("aac", captured_cmds[1])
+                self.assertIn("128k", captured_cmds[1])
+
+                flac_upload = UploadFile(filename="master.mov", file=io.BytesIO(b"FAKE"))
+                res_flac = await main.desktop_convert_local_mp3(
+                    file=flac_upload, output_format="flac", bitrate="320k"
+                )
+                self.assertEqual(res_flac["format"], "flac")
+                self.assertIsNone(res_flac["bitrate"])
+                self.assertTrue(res_flac["filename"].endswith(".flac"))
+                self.assertIn("flac", captured_cmds[2])
+                self.assertNotIn("-b:a", captured_cmds[2])
+
+                bad_upload = UploadFile(filename="bad.mp4", file=io.BytesIO(b"FAKE"))
+                with self.assertRaises(main.HTTPException) as ctx:
+                    await main.desktop_convert_local_mp3(file=bad_upload, output_format="ogg")
+                self.assertEqual(ctx.exception.status_code, 400)

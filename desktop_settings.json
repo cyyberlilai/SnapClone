@@ -1,6 +1,7 @@
 {
-  "save_dir": "/var/folders/vr/xgrm_n251_v_xld88pp5rx9w0000gn/T/tmp.iYDLp2MiDB",
-  "auto_download": "cover",
+  "save_dir": "~/Downloads",
+  "auto_download": "on",
+  "default_format": "keep",
   "theme": "light",
   "lang": "zh"
 }

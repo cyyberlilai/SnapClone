@@ -263,6 +263,8 @@ class DesktopUpdater:
         return {
             "success": True,
             "enabled": enabled,
+            "current_version": self.current_version,
+            "github_repo": self.github_repo,
             "status": snap["status"] if enabled else "disabled",
             "ready": enabled and snap["status"] == "ready",
             "available": enabled and snap["status"] in ("ready", "available"),
