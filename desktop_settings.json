@@ -1,7 +1,10 @@
 {
-  "save_dir": "~/Downloads",
+  "save_dir": "/Users/lilai/Downloads",
   "auto_download": "on",
   "default_format": "keep",
   "theme": "light",
-  "lang": "zh"
+  "lang": "zh",
+  "max_concurrent": 3,
+  "proxy_url": "",
+  "desktop_notify": "on"
 }

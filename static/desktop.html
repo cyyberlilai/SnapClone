@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>SnapClone Desktop</title>
     <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-    <link rel="stylesheet" href="/static/desktop.css?v=22">
+    <link rel="stylesheet" href="/static/desktop.css?v=31">
     <script>
         (function () {
             try {
@@ -41,6 +41,17 @@
                     </svg>
                     <span class="brand-name" data-i18n="brandName">SnapClone</span>
                 </div>
+                <button type="button" id="sidebarToggleBtn" class="icon-pill-btn sidebar-toggle-pill" data-i18n-title="collapseSidebar" data-i18n-aria-label="collapseSidebar" title="Collapse sidebar" aria-label="Collapse sidebar" aria-expanded="true">
+                    <svg id="sidebarIconCollapse" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="3" y="4" width="6" height="16" rx="1.5" fill="currentColor" fill-opacity="0.22" stroke="none"></rect>
+                        <rect x="3" y="4" width="18" height="16" rx="3"></rect>
+                        <line x1="9" y1="4" x2="9" y2="20"></line>
+                    </svg>
+                    <svg id="sidebarIconExpand" class="hidden" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="3" y="4" width="18" height="16" rx="3"></rect>
+                        <line x1="9" y1="4" x2="9" y2="20"></line>
+                    </svg>
+                </button>
             </div>
 
             <nav class="sidebar-nav" role="tablist" aria-orientation="vertical">
@@ -91,6 +102,16 @@
             </nav>
 
             <div class="sidebar-bottom">
+                <button type="button" id="updateActionBtn" class="update-pill-btn hidden" aria-live="polite">
+                    <svg class="update-pill-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M21 2v6h-6"></path>
+                        <path d="M3 12a9 9 0 0 1 15-6.7L21 8"></path>
+                        <path d="M3 22v-6h6"></path>
+                        <path d="M21 12a9 9 0 0 1-15 6.7L3 16"></path>
+                    </svg>
+                    <span id="updateActionLabel" data-i18n="restartToUpdate">Restart to Update</span>
+                </button>
+
                 <button type="button" id="sidebarCookiesPill" class="cookies-status-pill" data-i18n-title="cookiesGuestShort" data-i18n-aria-label="cookiesGuestShort" title="Cookies: Guest" aria-label="Cookies: Guest">
                     <span class="cookie-dot" id="sidebarCookieDot"></span>
                     <span class="nav-label" id="sidebarCookiesLabel" data-i18n="cookiesGuestShort">Cookies: Guest</span>
@@ -119,21 +140,10 @@
 
         <!-- Main Workspace Shell -->
         <div class="main-shell">
-            <!-- Global Top Utility Bar -->
+            <!-- Global Top Utility Bar (macOS Unified Native Titlebar Only) -->
             <div class="global-topbar">
                 <div class="topbar-drag-left pywebview-drag-region" aria-hidden="true"></div>
                 <div class="global-topbar-left">
-                    <button type="button" id="sidebarToggleBtn" class="icon-pill-btn sidebar-toggle-pill" data-i18n-title="collapseSidebar" data-i18n-aria-label="collapseSidebar" title="Collapse sidebar" aria-label="Collapse sidebar" aria-expanded="true">
-                        <svg id="sidebarIconCollapse" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <rect x="3" y="4" width="6" height="16" rx="1.5" fill="currentColor" fill-opacity="0.22" stroke="none"></rect>
-                            <rect x="3" y="4" width="18" height="16" rx="3"></rect>
-                            <line x1="9" y1="4" x2="9" y2="20"></line>
-                        </svg>
-                        <svg id="sidebarIconExpand" class="hidden" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <rect x="3" y="4" width="18" height="16" rx="3"></rect>
-                            <line x1="9" y1="4" x2="9" y2="20"></line>
-                        </svg>
-                    </button>
                     <div class="topbar-brand pywebview-drag-region" aria-hidden="true">
                         <svg class="topbar-brand-logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
                             <defs>
@@ -152,17 +162,7 @@
                     </div>
                 </div>
                 <div class="topbar-drag-spacer pywebview-drag-region" aria-hidden="true"></div>
-                <div class="global-topbar-right">
-                    <button type="button" id="updateActionBtn" class="update-pill-btn hidden" aria-live="polite">
-                        <svg class="update-pill-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <path d="M21 2v6h-6"></path>
-                            <path d="M3 12a9 9 0 0 1 15-6.7L21 8"></path>
-                            <path d="M3 22v-6h6"></path>
-                            <path d="M21 12a9 9 0 0 1-15 6.7L3 16"></path>
-                        </svg>
-                        <span id="updateActionLabel" data-i18n="restartToUpdate">Restart to Update</span>
-                    </button>
-                </div>
+                <div class="global-topbar-right"></div>
             </div>
 
             <main class="workspace">
@@ -173,17 +173,6 @@
                         <div class="panel-header-titles">
                             <h1 class="panel-title" data-i18n="dlHeaderTitle">Video/Image/Audio/Live Downloader</h1>
                             <p class="panel-subtitle" data-i18n="dlHeaderSub">Paste one or multiple URLs to detect streams, preserve source quality, and merge losslessly</p>
-                        </div>
-                        <div class="panel-header-controls">
-                            <button type="button" id="dlModeStatusBtn" class="mode-status-pill" data-i18n-title="dlModeShortcutHint" title="Click to configure in Settings → Downloads">
-                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                    <line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line>
-                                    <line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line>
-                                    <line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line>
-                                    <line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line>
-                                </svg>
-                                <span id="dlModeStatusText">Auto Download · Auto (Original)</span>
-                            </button>
                         </div>
                     </header>
 
@@ -250,6 +239,15 @@
                             <span id="dlSummaryText" class="summary-text">0 items (0 Videos · 0 Audio · 0 Images)</span>
                         </div>
                         <div class="queue-toolbar-right">
+                            <button type="button" id="dlModeStatusBtn" class="mode-status-pill" data-i18n-title="dlModeShortcutHint" title="Click to configure in Settings → Downloads">
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line>
+                                    <line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line>
+                                    <line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line>
+                                    <line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line>
+                                </svg>
+                                <span id="dlModeStatusText">Auto Download · Auto (Original)</span>
+                            </button>
                             <button type="button" id="dlStopActiveBtn" class="btn-danger-outline hidden" data-i18n="channelStopActiveBtn">Stop Active</button>
                             <button type="button" id="dlClearCompletedBtn" class="btn-secondary-sm hidden" data-i18n="clearCompletedBtn">Clear Completed</button>
                             <button type="button" id="dlDownloadAllBtn" class="btn-dark-sm" disabled>
@@ -626,10 +624,12 @@
                                 <button type="button" id="mp3LocalOpenFolderBtn" class="btn-ghost-sm hidden" data-i18n="mergeOpenFolder">Reveal in Folder</button>
                             </div>
 
-                            <button type="button" id="mp3ConvertBtn" class="btn-brand-primary btn-full">
-                                <span class="btn-spinner hidden" id="mp3ConvertSpinner"></span>
-                                <span id="mp3ConvertBtnText" data-i18n="mp3ConvertBtn">Start Batch Convert</span>
-                            </button>
+                            <div class="card-footer-actions">
+                                <button type="button" id="mp3ConvertBtn" class="btn-brand-primary">
+                                    <span class="btn-spinner hidden" id="mp3ConvertSpinner"></span>
+                                    <span id="mp3ConvertBtnText" data-i18n="mp3ConvertBtn">Start Batch Convert</span>
+                                </button>
+                            </div>
                         </div>
                     </div>
 
@@ -668,7 +668,7 @@
                                 <button type="button" id="mergeOpenFolderBtn" class="btn-ghost-sm hidden" data-i18n="mergeOpenFolder">Reveal in Folder</button>
                             </div>
 
-                            <div style="margin-top: 16px;">
+                            <div class="card-footer-actions">
                                 <button type="button" id="mergeSubmitBtn" class="btn-brand-primary">
                                     <span class="btn-spinner hidden" id="mergeSpinner"></span>
                                     <span id="mergeBtnText" data-i18n="mergeBtn">Merge Losslessly</span>
@@ -697,6 +697,17 @@
             </footer>
         </div>
     </div>
+    <script>
+        (function () {
+            if (!document.documentElement.classList.contains('macos-native-titlebar')) return;
+            var topLeft = document.querySelector('.global-topbar-left');
+            var topRight = document.querySelector('.global-topbar-right');
+            var toggleBtn = document.getElementById('sidebarToggleBtn');
+            var updateBtn = document.getElementById('updateActionBtn');
+            if (topLeft && toggleBtn) topLeft.insertBefore(toggleBtn, topLeft.firstChild);
+            if (topRight && updateBtn) topRight.appendChild(updateBtn);
+        })();
+    </script>
 
     <!-- Row More Menu Popover -->
     <div id="rowMoreMenu" class="context-popover hidden" role="menu">
@@ -720,6 +731,7 @@
             <div class="settings-tabs-bar" role="tablist" data-i18n-aria-label="ariaSettingsCategories" aria-label="Settings categories">
                 <button type="button" class="settings-tab-btn is-active" id="settingsTabBtn-general" data-settings-tab="general" role="tab" aria-selected="true" aria-controls="settingsTab-general">
                     <span data-i18n="settingsTabGeneral">General</span>
+                    <span class="tab-update-dot hidden" id="tabUpdateDot" aria-hidden="true"></span>
                 </button>
                 <button type="button" class="settings-tab-btn" id="settingsTabBtn-downloads" data-settings-tab="downloads" role="tab" aria-selected="false" aria-controls="settingsTab-downloads">
                     <span data-i18n="settingsTabDownloads">Downloads</span>
@@ -731,13 +743,9 @@
                 <button type="button" class="settings-tab-btn" id="settingsTabBtn-extension" data-settings-tab="extension" role="tab" aria-selected="false" aria-controls="settingsTab-extension">
                     <span data-i18n="settingsTabExtension">Extension</span>
                 </button>
-                <button type="button" class="settings-tab-btn" id="settingsTabBtn-about" data-settings-tab="about" role="tab" aria-selected="false" aria-controls="settingsTab-about">
-                    <span data-i18n="settingsTabAbout">Updates &amp; About</span>
-                    <span class="tab-update-dot hidden" id="tabUpdateDot" aria-hidden="true"></span>
-                </button>
             </div>
             <div class="modal-body settings-modal-body">
-                <!-- Tab 1: General -->
+                <!-- Tab 1: General (Appearance, Updates & About) -->
                 <div class="settings-tab-panel is-active" id="settingsTab-general" role="tabpanel" aria-labelledby="settingsTabBtn-general">
                     <div class="settings-section">
                         <h3 class="settings-section-title" data-i18n="settingsGeneralGroup">General &amp; Appearance</h3>
@@ -763,6 +771,38 @@
                                     <button type="button" class="seg-tab" id="langZhBtn" data-lang-val="zh" data-i18n="langZh">简体中文</button>
                                     <button type="button" class="seg-tab" id="langEnBtn" data-lang-val="en" data-i18n="langEn">English</button>
                                 </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="settings-section" id="settingsUpdateRow">
+                        <h3 class="settings-section-title" data-i18n="settingsUpdateLabel">Software Updates</h3>
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <span class="setting-label" id="settingsUpdateStatusText">Current version v1.0.0</span>
+                                <span class="setting-desc" data-i18n="settingsUpdateHint">Silently downloads new GitHub releases in the background</span>
+                            </div>
+                            <div class="setting-control setting-update-actions">
+                                <button type="button" id="settingsOpenUpdateModalBtn" class="btn-brand-primary btn-sm hidden" data-i18n="restartToUpdate">Restart to Update</button>
+                                <button type="button" id="settingsCheckUpdateBtn" class="btn-secondary-sm" data-i18n="settingsCheckUpdateBtn">Check for Updates</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="settings-section">
+                        <h3 class="settings-section-title" data-i18n="aboutSectionTitle">About SnapClone</h3>
+                        <div class="about-card">
+                            <div class="about-row">
+                                <span class="about-key" data-i18n="aboutVersionLabel">Version</span>
+                                <code id="aboutVersionBadge" class="about-val-badge">v1.0.0</code>
+                            </div>
+                            <div class="about-row">
+                                <span class="about-key" data-i18n="aboutEngineLabel">Local Engine</span>
+                                <span id="aboutEngineStatus" class="about-val" data-i18n="aboutEngineReady">FFmpeg + yt-dlp Ready</span>
+                            </div>
+                            <div class="about-row">
+                                <span class="about-key" data-i18n="aboutRepoLabel">GitHub Repository</span>
+                                <a id="aboutRepoLink" href="https://github.com/cyyberlilai/SnapClone" target="_blank" rel="noopener noreferrer" class="about-link">cyyberlilai/SnapClone ↗</a>
                             </div>
                         </div>
                     </div>
@@ -890,7 +930,7 @@
                             <button type="button" id="cookiesDeleteBtn" class="btn-danger-outline btn-sm" data-i18n="cookiesDeleteBtn">Remove Cookies</button>
                         </div>
 
-                        <details class="cookies-guide-details">
+                        <details class="cookies-guide-details" open>
                             <summary data-i18n="cookiesGuideSummary">How to export cookies.txt?</summary>
                             <ol class="guide-steps">
                                 <li data-i18n="cookiesStep1" data-i18n-html>Install <strong>Get cookies.txt LOCALLY</strong> in Chrome or Edge.</li>
@@ -943,41 +983,6 @@
                         </div>
                     </div>
                 </div>
-
-                <!-- Tab 5: Updates & About -->
-                <div class="settings-tab-panel" id="settingsTab-about" role="tabpanel" aria-labelledby="settingsTabBtn-about">
-                    <div class="settings-section" id="settingsUpdateRow">
-                        <h3 class="settings-section-title" data-i18n="settingsUpdateLabel">Software Updates</h3>
-                        <div class="setting-row">
-                            <div class="setting-info">
-                                <span class="setting-label" id="settingsUpdateStatusText">Current version v1.0.0</span>
-                                <span class="setting-desc" data-i18n="settingsUpdateHint">Silently downloads new GitHub releases in the background</span>
-                            </div>
-                            <div class="setting-control setting-update-actions">
-                                <button type="button" id="settingsOpenUpdateModalBtn" class="btn-brand-primary btn-sm hidden" data-i18n="restartToUpdate">Restart to Update</button>
-                                <button type="button" id="settingsCheckUpdateBtn" class="btn-secondary-sm" data-i18n="settingsCheckUpdateBtn">Check for Updates</button>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="settings-section">
-                        <h3 class="settings-section-title" data-i18n="aboutSectionTitle">About SnapClone</h3>
-                        <div class="about-card">
-                            <div class="about-row">
-                                <span class="about-key" data-i18n="aboutVersionLabel">Version</span>
-                                <code id="aboutVersionBadge" class="about-val-badge">v1.0.0</code>
-                            </div>
-                            <div class="about-row">
-                                <span class="about-key" data-i18n="aboutEngineLabel">Local Engine</span>
-                                <span id="aboutEngineStatus" class="about-val" data-i18n="aboutEngineReady">FFmpeg + yt-dlp Ready</span>
-                            </div>
-                            <div class="about-row">
-                                <span class="about-key" data-i18n="aboutRepoLabel">GitHub Repository</span>
-                                <a id="aboutRepoLink" href="https://github.com/cyyberlilai/SnapClone" target="_blank" rel="noopener noreferrer" class="about-link">cyyberlilai/SnapClone ↗</a>
-                            </div>
-                        </div>
-                    </div>
-                </div>
             </div>
         </div>
     </div>
@@ -995,7 +1000,7 @@
                 <div class="settings-section">
                     <h3 class="settings-section-title" data-i18n="communityFeedbackTitle">Feedback &amp; Community</h3>
                     <div class="feedback-actions-grid">
-                        <a id="communityIssueLink" href="https://github.com/cyyberlilai/SnapClone/issues/new" target="_blank" rel="noopener noreferrer" class="feedback-action-card feedback-action-primary">
+                        <a id="communityIssueLink" href="https://github.com/cyyberlilai/SnapClone/issues/new" target="_blank" rel="noopener noreferrer" class="feedback-action-card">
                             <span class="feedback-action-icon" aria-hidden="true">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
                             </span>
@@ -1103,7 +1108,7 @@
 
     <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
-    <script src="/static/desktop-i18n.js?v=21"></script>
-    <script src="/static/desktop.js?v=28"></script>
+    <script src="/static/desktop-i18n.js?v=24"></script>
+    <script src="/static/desktop.js?v=30"></script>
 </body>
 </html>

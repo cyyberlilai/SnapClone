@@ -296,6 +296,19 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     refreshAuthState();
 
+    document.querySelectorAll('[data-tooltip]').forEach((el) => {
+        el.addEventListener('click', (e) => {
+            el.classList.add('tooltip-suppressed');
+            if (e.detail > 0) el.blur();
+        });
+        el.addEventListener('pointerleave', () => {
+            el.classList.remove('tooltip-suppressed');
+        });
+        el.addEventListener('mouseleave', () => {
+            el.classList.remove('tooltip-suppressed');
+        });
+    });
+
     langToggleBtn.addEventListener('click', () => {
         currentLang = (currentLang === 'zh') ? 'en' : 'zh';
         localStorage.setItem('snapclone_lang', currentLang);

@@ -8,14 +8,14 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Noto+Sans+SC:wght@400;500;700;900&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/style.css?v=83">
+    <link rel="stylesheet" href="/static/style.css?v=88">
     <script>
         (function() {
             const theme = localStorage.getItem('snapclone_theme') || 'light';
             if (theme === 'dark') document.documentElement.classList.add('dark-mode');
         })();
     </script>
-    <script src="/static/i18n.js?v=58"></script>
+    <script src="/static/i18n.js?v=59"></script>
 </head>
 <body>
     <!-- Background Ethereal Blobs -->
@@ -528,57 +528,55 @@
             <div class="desktop-visual" aria-hidden="true">
                 <div class="desk-app-window">
                     <div class="desk-win-bar">
-                        <div class="ext-dots">
-                            <span></span><span></span><span></span>
+                        <div class="desk-win-left">
+                            <div class="ext-dots">
+                                <span></span><span></span><span></span>
+                            </div>
+                            <span class="desk-win-toggle" aria-hidden="true">
+                                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <rect x="3" y="4" width="6" height="16" rx="1.5" fill="currentColor" fill-opacity="0.22" stroke="none"></rect>
+                                    <rect x="3" y="4" width="18" height="16" rx="3"></rect>
+                                    <line x1="9" y1="4" x2="9" y2="20"></line>
+                                </svg>
+                            </span>
+                            <div class="desk-win-brand">
+                                <svg class="desk-mock-brand-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="15" height="15" aria-hidden="true">
+                                    <defs>
+                                        <linearGradient id="deskMockLogoGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                                            <stop offset="0%" stop-color="#fde047" />
+                                            <stop offset="100%" stop-color="#f59e0b" />
+                                        </linearGradient>
+                                    </defs>
+                                    <g transform="translate(50, 50) scale(1.2) translate(-50, -50)">
+                                        <path d="M 20 35 L 35 35 L 40 20 L 60 20 L 65 35 L 80 35 A 5 5 0 0 1 85 40 L 85 75 A 5 5 0 0 1 80 80 L 20 80 A 5 5 0 0 1 15 75 L 15 40 A 5 5 0 0 1 20 35 Z" fill="url(#deskMockLogoGrad)" />
+                                        <path d="M 50 43 L 50 67 M 38 55 L 50 67 L 62 55" fill="none" stroke="#18181b" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
+                                        <circle cx="75" cy="48" r="4" fill="#18181b" />
+                                    </g>
+                                </svg>
+                                <span>SnapClone</span>
+                            </div>
                         </div>
-                        <span class="desk-win-title">SnapClone</span>
                         <span class="desk-win-spacer" aria-hidden="true"></span>
                     </div>
                     <div class="desk-app-shell">
                         <aside class="desk-mock-sidebar">
-                            <div>
-                                <div class="desk-mock-brand">
-                                    <svg class="desk-mock-brand-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="23" height="23" aria-hidden="true">
-                                        <defs>
-                                            <linearGradient id="deskMockLogoGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                                                <stop offset="0%" stop-color="#fde047" />
-                                                <stop offset="100%" stop-color="#f59e0b" />
-                                            </linearGradient>
-                                        </defs>
-                                        <g transform="translate(50, 50) scale(1.2) translate(-50, -50)">
-                                            <path d="M 20 35 L 35 35 L 40 20 L 60 20 L 65 35 L 80 35 A 5 5 0 0 1 85 40 L 85 75 A 5 5 0 0 1 80 80 L 20 80 A 5 5 0 0 1 15 75 L 15 40 A 5 5 0 0 1 20 35 Z" fill="url(#deskMockLogoGrad)" />
-                                            <path d="M 50 43 L 50 67 M 38 55 L 50 67 L 62 55" fill="none" stroke="#18181b" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
-                                            <circle cx="75" cy="48" r="4" fill="#18181b" />
-                                        </g>
-                                    </svg>
-                                    <span>SnapClone</span>
-                                </div>
-                                <div class="desk-mock-nav">
-                                    <span class="desk-mock-nav-item is-active">
-                                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                                        <span data-i18n="deskMockNavDl">下载</span>
-                                    </span>
-                                    <span class="desk-mock-nav-item">
-                                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><polyline points="17 2 12 7 7 2"/></svg>
-                                        <span data-i18n="deskMockNavChan">频道</span>
-                                    </span>
-                                    <span class="desk-mock-nav-item">
-                                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/></svg>
-                                        <span data-i18n="deskMockNavSub">字幕</span>
-                                    </span>
-                                    <span class="desk-mock-nav-item">
-                                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
-                                        <span data-i18n="deskMockNavConv">转换</span>
-                                    </span>
-                                    <span class="desk-mock-nav-item">
-                                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></svg>
-                                        <span data-i18n="deskMockNavMerge">合并</span>
-                                    </span>
-                                    <span class="desk-mock-nav-item">
-                                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z"/></svg>
-                                        <span data-i18n="deskMockNavExt">扩展</span>
-                                    </span>
-                                </div>
+                            <div class="desk-mock-nav">
+                                <span class="desk-mock-nav-item is-active">
+                                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                                    <span data-i18n="deskMockNavDl">下载</span>
+                                </span>
+                                <span class="desk-mock-nav-item">
+                                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><polyline points="17 2 12 7 7 2"/></svg>
+                                    <span data-i18n="deskMockNavChan">频道</span>
+                                </span>
+                                <span class="desk-mock-nav-item">
+                                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+                                    <span data-i18n="deskMockNavSub">字幕</span>
+                                </span>
+                                <span class="desk-mock-nav-item">
+                                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="3" y1="13" x2="21" y2="13"/></svg>
+                                    <span data-i18n="deskMockNavToolbox">工具箱</span>
+                                </span>
                             </div>
                             <div class="desk-mock-sidebar-bottom">
                                 <div class="desk-mock-cookie-pill">
@@ -586,8 +584,14 @@
                                     <span data-i18n="deskMockCookies">Cookies: 2 域名</span>
                                 </div>
                                 <div class="desk-mock-sidebar-links">
-                                    <span data-i18n="deskMockFeedback">社区 / 反馈</span>
-                                    <span data-i18n="deskMockSettings">设置</span>
+                                    <span class="desk-mock-sidebar-link">
+                                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+                                        <span data-i18n="deskMockFeedback">社区 / 反馈</span>
+                                    </span>
+                                    <span class="desk-mock-sidebar-link">
+                                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                                        <span data-i18n="deskMockSettings">设置</span>
+                                    </span>
                                 </div>
                             </div>
                         </aside>
@@ -596,11 +600,6 @@
                                 <div class="desk-mock-head-left">
                                     <span class="desk-mock-head-title" data-i18n="deskMockHeaderTitle">视频 / 图片 / 音频 / 直播下载器</span>
                                     <span class="desk-mock-head-sub" data-i18n="deskMockHeaderSub">粘贴单个或多个链接，自动识别平台并保留原画质与无损合流</span>
-                                </div>
-                                <div class="desk-mock-head-ctrl">
-                                    <span class="desk-mock-mini-chip" data-i18n="deskMockAutoDl">自动下载: 全部 ⌄</span>
-                                    <span class="desk-mock-mini-sq" data-i18n="deskMockLangMini">中</span>
-                                    <span class="desk-mock-mini-sq">☀</span>
                                 </div>
                             </div>
 
@@ -611,6 +610,7 @@
                                 <div class="desk-mock-input-bar">
                                     <div class="desk-mock-input-left">
                                         <span data-i18n="deskMockPaste">粘贴</span>
+                                        <span data-i18n="deskMockImportTxt">导入 .txt</span>
                                         <span data-i18n="deskMockClear">清空</span>
                                     </div>
                                     <span class="desk-mock-cta">
@@ -626,6 +626,7 @@
                                     <span data-i18n="deskMockItemsMeta">共 3 项 (2 视频 · 1 音频)</span>
                                 </span>
                                 <div class="desk-mock-toolbar-right">
+                                    <span class="desk-mock-mode-pill" data-i18n="deskMockAutoDl">自动下载 · 原画</span>
                                     <span class="desk-mock-ghost-btn" data-i18n="deskMockClearDone">清理已完成</span>
                                     <span class="desk-mock-white-btn" data-i18n="deskMockDlAll">↓ 全部下载</span>
                                 </div>
@@ -687,8 +688,11 @@
 
                             <div class="desk-mock-footer">
                                 <div class="desk-mock-footer-left">
-                                    <span class="desk-mock-savepath" data-i18n="deskMockSaveTo">保存至: ~/Downloads/SnapClone</span>
-                                    <span class="desk-mock-folder-btn" data-i18n="deskMockChangeFolder">更改目录</span>
+                                    <span data-i18n="deskMockSaveTo">保存至:</span>
+                                    <span class="desk-mock-savepath-chip">~/Downloads/SnapClone</span>
+                                    <span class="desk-mock-folder-icon" aria-hidden="true">
+                                        <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+                                    </span>
                                 </div>
                                 <div class="desk-mock-engine-ready">
                                     <span class="desk-mock-dot"></span>
@@ -955,6 +959,6 @@
         </div>
     </div>
 
-    <script src="/static/script.js?v=49"></script>
+    <script src="/static/script.js?v=50"></script>
 </body>
 </html>

@@ -494,10 +494,11 @@
         if (el) el.classList.add('hidden');
     }
 
-    const VALID_SETTINGS_TABS = ['general', 'downloads', 'cookies', 'extension', 'about'];
+    const VALID_SETTINGS_TABS = ['general', 'downloads', 'cookies', 'extension'];
 
     function switchSettingsTab(tabId) {
-        const target = VALID_SETTINGS_TABS.includes(tabId) ? tabId : 'general';
+        const normalized = tabId === 'about' ? 'general' : tabId;
+        const target = VALID_SETTINGS_TABS.includes(normalized) ? normalized : 'general';
         state.activeSettingsTab = target;
         document.querySelectorAll('.settings-tab-btn').forEach((btn) => {
             const active = btn.dataset.settingsTab === target;
@@ -4017,21 +4018,23 @@
         }
 
         btn.classList.remove('hidden');
+        let actionText = '';
         if (state.update.applying) {
             btn.classList.remove('is-available');
             btn.disabled = true;
-            lbl.textContent = t('restartingToUpdate');
-            return;
-        }
-
-        btn.disabled = false;
-        if (state.update.ready) {
+            actionText = t('restartingToUpdate');
+        } else if (state.update.ready) {
+            btn.disabled = false;
             btn.classList.remove('is-available');
-            lbl.textContent = t('restartToUpdate');
+            actionText = t('restartToUpdate');
         } else {
+            btn.disabled = false;
             btn.classList.add('is-available');
-            lbl.textContent = t('updateAvailableBtn');
+            actionText = t('updateAvailableBtn');
         }
+        lbl.textContent = actionText;
+        btn.title = actionText;
+        btn.setAttribute('aria-label', actionText);
     }
 
     function scheduleUpdatePolling() {
