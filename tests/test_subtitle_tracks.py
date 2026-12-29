@@ -1,4 +1,7 @@
 import unittest
+from unittest.mock import MagicMock, patch
+
+import requests
 
 import main
 
@@ -113,6 +116,64 @@ class TestSubtitleTrackLanguageAndErrors(unittest.TestCase):
         sub_fmts = [f for f in formats if f["id"].startswith("subtitle:track:")]
         self.assertEqual(len(sub_fmts), 2)
         self.assertEqual([f["label_zh"] for f in sub_fmts], ["字幕 · 英文", "字幕 · 中文（简体）"])
+
+    def test_get_subtitle_content_exposes_error_and_status_code_on_429(self):
+        fake_resp = MagicMock()
+        fake_resp.status_code = 429
+        http_err = requests.HTTPError(
+            "429 Client Error: Too Many Requests for url: https://www.youtube.com/api/timedtext?v=1&tlang=zh-Hans",
+            response=fake_resp,
+        )
+        req = main.SubtitleContentRequest(
+            url="https://www.youtube.com/api/timedtext?v=1&tlang=zh-Hans",
+            ext="srt",
+        )
+        with patch("main.fetch_subtitle_text", side_effect=http_err):
+            result = main.get_subtitle_content(req)
+        self.assertFalse(result["success"])
+        self.assertIn("429", result["error"])
+        self.assertEqual(result["status_code"], 429)
+
+    def test_dedupes_native_auto_en_and_en_orig_and_regional_duplicates(self):
+        info = {
+            "title": "Why Type Systems Matter",
+            "language": "en",
+            "subtitles": {
+                "en": [{"ext": "srt", "name": "English", "url": "https://www.youtube.com/api/timedtext?v=9&lang=en&manual=1"}],
+            },
+            "automatic_captions": {
+                "en-orig": [{"ext": "srt", "name": "English (Original)", "url": "https://www.youtube.com/api/timedtext?v=9&lang=en-orig"}],
+                "en-US": [{"ext": "vtt", "name": "English (US)", "url": "https://www.youtube.com/api/timedtext?v=9&lang=en-US"}],
+                "en": [{"ext": "vtt", "name": "English", "url": "https://manifest.googlevideo.com/api/manifest/hls_timedtext_playlist/9"}],
+                "zh-Hans-en": [{"ext": "srt", "name": "Chinese (Simplified) from English", "url": "https://www.youtube.com/api/timedtext?v=9&lang=en&tlang=zh-Hans"}],
+            },
+        }
+        tracks = main._extract_subtitle_tracks(info)
+        en_manual = [t for t in tracks if t["kind"] == "manual" and t["label"] == "English"]
+        en_auto = [t for t in tracks if t["kind"] == "auto" and t["label"] == "English"]
+        self.assertEqual(len(en_manual), 1)
+        self.assertEqual(len(en_auto), 1)
+        self.assertEqual(en_auto[0]["lang"], "en")
+
+    def test_dedupes_orig_for_unlisted_lang_while_keeping_distinct_chinese_scripts(self):
+        info = {
+            "title": "Multilingual Clip",
+            "subtitles": {
+                "zh-CN": [{"ext": "srt", "name": "中文（简体）", "url": "https://example.com/zh-cn.srt"}],
+                "zh-TW": [{"ext": "srt", "name": "中文（繁体）", "url": "https://example.com/zh-tw.srt"}],
+                "zh-Hans": [{"ext": "vtt", "name": "Chinese (Simplified)", "url": "https://example.com/zh-hans.vtt"}],
+            },
+            "automatic_captions": {
+                "sw-orig": [{"ext": "vtt", "name": "Swahili (Original)", "url": "https://example.com/sw-orig.vtt"}],
+                "sw": [{"ext": "vtt", "name": "Swahili", "url": "https://example.com/sw.vtt"}],
+            },
+        }
+        tracks = main._extract_subtitle_tracks(info)
+        zh_manual_labels = [t["label"] for t in tracks if t["kind"] == "manual" and t["lang_family"] == "zh"]
+        self.assertEqual(zh_manual_labels, ["中文（简体）", "中文（繁體）"])
+        sw_auto = [t for t in tracks if t["kind"] == "auto" and t["lang_family"] == "sw"]
+        self.assertEqual(len(sw_auto), 1)
+        self.assertEqual(sw_auto[0]["lang"], "sw")
 
 
 if __name__ == "__main__":

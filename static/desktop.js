@@ -172,8 +172,10 @@
         const resp = await fetch(url, options);
         const data = await resp.json().catch(() => ({}));
         if (!resp.ok || data.success === false) {
-            const msg = data.detail || data.error || data.message || `HTTP ${resp.status}`;
-            throw new Error(msg);
+            const msg = data.error || data.detail || data.message || `HTTP ${resp.status}`;
+            const err = new Error(msg);
+            err.status = data.status_code || resp.status;
+            throw err;
         }
         return data;
     }
@@ -2245,27 +2247,235 @@
         return cleaned;
     }
 
+    const SUBTITLE_ABBREV_RE = /(?:^|[\s([{"'“‘])(?:mr|mrs|ms|dr|prof|sr|jr|st|vs|etc|fig|no|vol|inc|ltd|corp|co|u\.s|u\.k|e\.g|i\.e)\.$/i;
+
+    function isSubtitleSentenceBoundary(text, idx) {
+        const ch = text[idx];
+        const next = text[idx + 1] || '';
+        if ('。！？…'.includes(ch)) return true;
+        if (ch === '.' || ch === '!' || ch === '?') {
+            if (next && !/[\s"'”’)\]）】》」』]/.test(next)) return false;
+            if (ch === '.') {
+                const prev = text[idx - 1] || '';
+                if (/\d/.test(prev) && /\d/.test(next)) return false;
+                const prefix = text.slice(Math.max(0, idx - 12), idx + 1);
+                if (SUBTITLE_ABBREV_RE.test(prefix)) return false;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    function isSubtitleClauseBoundary(text, idx) {
+        const ch = text[idx];
+        const next = text[idx + 1] || '';
+        if ('，；、：'.includes(ch)) return true;
+        if (ch === ',' || ch === ';' || ch === ':') {
+            if (next && !/[\s"'”’)\]）】》」』]/.test(next)) return false;
+            return true;
+        }
+        return false;
+    }
+
+    function advancePastClosingPunct(text, endIdx) {
+        let pos = endIdx;
+        while (pos < text.length && /["'”’)\]）】》」』.!?。！？…]/.test(text[pos])) {
+            pos += 1;
+        }
+        return pos;
+    }
+
+    function endsWithSentenceBoundary(text) {
+        const trimmed = String(text || '').trim();
+        if (!trimmed) return false;
+        let idx = trimmed.length - 1;
+        while (idx > 0 && /["'”’)\]）】》」』]/.test(trimmed[idx])) {
+            idx -= 1;
+        }
+        return isSubtitleSentenceBoundary(trimmed, idx);
+    }
+
+    function findBestParagraphSplit(text, minIdx, targetIdx, { allowClause = false, allowWhitespace = false } = {}) {
+        const len = text.length;
+        const lower = Math.max(1, minIdx);
+        const pickBest = (predicate) => {
+            let bestPos = -1;
+            let bestDist = Infinity;
+            for (let i = lower; i < len; i += 1) {
+                if (!predicate(text, i)) continue;
+                const pos = advancePastClosingPunct(text, i + 1);
+                if (pos < lower) continue;
+                const dist = Math.abs(pos - targetIdx);
+                if (dist < bestDist) {
+                    bestDist = dist;
+                    bestPos = pos;
+                }
+            }
+            return bestPos;
+        };
+        const sentencePos = pickBest(isSubtitleSentenceBoundary);
+        if (sentencePos !== -1) return sentencePos;
+        if (allowClause) {
+            const clausePos = pickBest(isSubtitleClauseBoundary);
+            if (clausePos !== -1) return clausePos;
+        }
+        if (allowWhitespace) {
+            let bestSpace = -1;
+            let bestDist = Infinity;
+            for (let i = lower; i < len; i += 1) {
+                if (/\s/.test(text[i])) {
+                    const dist = Math.abs(i - targetIdx);
+                    if (dist < bestDist) {
+                        bestDist = dist;
+                        bestSpace = i;
+                    }
+                }
+            }
+            if (bestSpace !== -1) return bestSpace;
+        }
+        return -1;
+    }
+
     function groupSubtitleParagraphs(cleanCues) {
+        const SOFT_LEN = 340;
+        const TARGET_LEN = 420;
+        const HARD_LEN = 540;
+        const MIN_SPLIT_LEN = 180;
+
+        const splitLongPlainBlock = (blockText, baseSec = 0) => {
+            const out = [];
+            let rest = String(blockText || '').trim();
+            while (rest.length > HARD_LEN) {
+                const splitPos = findBestParagraphSplit(rest, MIN_SPLIT_LEN, TARGET_LEN, {
+                    allowClause: true,
+                    allowWhitespace: true,
+                });
+                if (splitPos <= 0 || splitPos >= rest.length) break;
+                const head = rest.slice(0, splitPos).trim();
+                const tail = rest.slice(splitPos).trim();
+                if (!head || !tail) break;
+                out.push({ startSec: baseSec, text: head });
+                rest = tail;
+            }
+            if (rest) out.push({ startSec: baseSec, text: rest });
+            return out;
+        };
+
         if (!cleanCues.length) {
             const plain = (state.subtitles.content.plain_text || '').trim();
             if (!plain) return [];
-            return plain.split(/\r?\n\s*\r?\n+/).map((b) => b.trim()).filter(Boolean).map((text) => ({ startSec: 0, text }));
+            return plain.split(/\r?\n\s*\r?\n+/).map((b) => b.trim()).filter(Boolean).flatMap((b) => splitLongPlainBlock(b, 0));
         }
+
         const paragraphs = [];
         let current = null;
         let prevEnd = 0;
+
+        const resolveStartSecAt = (markers, offset) => {
+            let chosen = markers.length ? markers[0].startSec : 0;
+            for (const m of markers) {
+                if (m.offset <= offset) chosen = m.startSec;
+                else break;
+            }
+            return chosen;
+        };
+
+        const splitCurrentAt = (splitPos) => {
+            const rawText = current.text;
+            if (splitPos >= rawText.length) {
+                paragraphs.push({ startSec: current.startSec, text: rawText });
+                current = null;
+                return true;
+            }
+            const head = rawText.slice(0, splitPos).trim();
+            const tailRaw = rawText.slice(splitPos);
+            const leadingTrim = tailRaw.length - tailRaw.trimStart().length;
+            const tailStartOffset = splitPos + leadingTrim;
+            const tail = tailRaw.trim();
+            if (!head) return false;
+            paragraphs.push({ startSec: current.startSec, text: head });
+            if (!tail) {
+                current = null;
+                return true;
+            }
+            const tailSec = resolveStartSecAt(current.markers, tailStartOffset);
+            const nextMarkers = [{ offset: 0, startSec: tailSec }];
+            for (const m of current.markers) {
+                if (m.offset > tailStartOffset) {
+                    nextMarkers.push({ offset: m.offset - tailStartOffset, startSec: m.startSec });
+                }
+            }
+            current = { startSec: tailSec, text: tail, markers: nextMarkers };
+            return true;
+        };
+
         for (const cue of cleanCues) {
             const gap = current ? (cue.startSec - prevEnd) : 0;
-            const elapsed = current ? (cue.startSec - current.startSec) : 0;
-            if (current && (gap >= 2.8 || (elapsed >= 90 && current.text.length >= 180) || current.text.length >= 420)) {
-                paragraphs.push(current);
+            if (current && gap >= 2.8 && (current.text.length >= 80 || endsWithSentenceBoundary(current.text) || gap >= 4.0)) {
+                paragraphs.push({ startSec: current.startSec, text: current.text });
                 current = null;
             }
-            if (!current) current = { startSec: cue.startSec, text: cue.text };
-            else current.text = appendSubtitleFragment(current.text, cue.text);
+            if (!current) {
+                current = { startSec: cue.startSec, text: cue.text, markers: [{ offset: 0, startSec: cue.startSec }] };
+            } else {
+                const merged = appendSubtitleFragment(current.text, cue.text);
+                const cueOffset = Math.max(0, merged.length - cue.text.length);
+                current.text = merged;
+                current.markers.push({ offset: cueOffset, startSec: cue.startSec });
+            }
             prevEnd = cue.endSec;
+
+            while (current) {
+                const elapsed = cue.startSec - current.startSec;
+                const len = current.text.length;
+                const wantsBreak = len >= SOFT_LEN || (elapsed >= 75 && len >= MIN_SPLIT_LEN);
+                if (!wantsBreak) break;
+
+                if (endsWithSentenceBoundary(current.text)) {
+                    paragraphs.push({ startSec: current.startSec, text: current.text });
+                    current = null;
+                    break;
+                }
+                if (len >= TARGET_LEN || (elapsed >= 90 && len >= MIN_SPLIT_LEN)) {
+                    const sentencePos = findBestParagraphSplit(current.text, MIN_SPLIT_LEN, TARGET_LEN, {
+                        allowClause: false,
+                        allowWhitespace: false,
+                    });
+                    if (sentencePos > 0 && splitCurrentAt(sentencePos)) continue;
+                }
+                if (len >= HARD_LEN || (elapsed >= 120 && len >= 260)) {
+                    let splitPos = findBestParagraphSplit(current.text, MIN_SPLIT_LEN, TARGET_LEN, {
+                        allowClause: true,
+                        allowWhitespace: false,
+                    });
+                    if (splitPos === -1) {
+                        let bestMarker = -1;
+                        let bestDist = Infinity;
+                        for (const m of current.markers) {
+                            if (m.offset >= MIN_SPLIT_LEN && m.offset < len) {
+                                const d = Math.abs(m.offset - TARGET_LEN);
+                                if (d < bestDist) {
+                                    bestDist = d;
+                                    bestMarker = m.offset;
+                                }
+                            }
+                        }
+                        splitPos = bestMarker !== -1
+                            ? bestMarker
+                            : findBestParagraphSplit(current.text, MIN_SPLIT_LEN, TARGET_LEN, {
+                                allowClause: false,
+                                allowWhitespace: true,
+                            });
+                    }
+                    if (splitPos > 0 && splitCurrentAt(splitPos)) continue;
+                    paragraphs.push({ startSec: current.startSec, text: current.text });
+                    current = null;
+                    break;
+                }
+                break;
+            }
         }
-        if (current && current.text) paragraphs.push(current);
+        if (current && current.text) paragraphs.push({ startSec: current.startSec, text: current.text });
         return paragraphs;
     }
 
@@ -2330,12 +2540,23 @@
         }
     }
 
+    function isSubtitleDownloadDisabled() {
+        const split = $('subDlSplit');
+        return Boolean(split && split.classList.contains('is-disabled'));
+    }
+
+    function closeDesktopSubDlMenu() {
+        if ($('subDlMenu')) $('subDlMenu').classList.add('hidden');
+        if ($('subDlMenuToggle')) $('subDlMenuToggle').setAttribute('aria-expanded', 'false');
+    }
+
     function updateSubtitleDownloadLinks() {
         const sel = $('subTrackSelect');
         const opt = sel && sel.options[sel.selectedIndex];
         const hasTrack = Boolean(opt && opt.value);
         const split = $('subDlSplit');
         if (split) split.classList.toggle('hidden', !hasTrack);
+        const disabled = isSubtitleDownloadDisabled() || !hasTrack;
 
         [
             { el: $('subDlSrtOpt'), fmt: 'srt' },
@@ -2343,15 +2564,73 @@
             { el: $('subDlTxtOpt'), fmt: 'txt' },
         ].forEach(({ el, fmt }) => {
             if (!el) return;
-            el.href = buildSubtitleDownloadUrl(fmt);
+            el.href = disabled ? '#' : buildSubtitleDownloadUrl(fmt);
             el.classList.toggle('is-selected', fmt === state.subtitles.downloadFmt);
+            el.setAttribute('aria-disabled', String(disabled));
+            if (disabled) {
+                el.setAttribute('tabindex', '-1');
+                el.removeAttribute('download');
+            } else {
+                el.removeAttribute('tabindex');
+                el.setAttribute('download', '');
+            }
         });
 
         const mainBtn = $('subDlMainBtn');
         const mainLabel = $('subDlMainLabel');
-        if (mainBtn) mainBtn.href = buildSubtitleDownloadUrl(state.subtitles.downloadFmt);
+        const toggleBtn = $('subDlMenuToggle');
+        if (mainBtn) {
+            mainBtn.href = disabled ? '#' : buildSubtitleDownloadUrl(state.subtitles.downloadFmt);
+            mainBtn.classList.toggle('is-disabled', disabled);
+            mainBtn.setAttribute('aria-disabled', String(disabled));
+            if (disabled) {
+                mainBtn.setAttribute('tabindex', '-1');
+                mainBtn.removeAttribute('download');
+            } else {
+                mainBtn.removeAttribute('tabindex');
+                mainBtn.setAttribute('download', '');
+            }
+        }
+        if (toggleBtn) toggleBtn.disabled = disabled;
         if (mainLabel) mainLabel.textContent = `${t('subDlPrefix')}${state.subtitles.downloadFmt.toUpperCase()}`;
     }
+
+    function setSubtitleDownloadDisabled(disabled) {
+        const isDisabled = Boolean(disabled);
+        if (isDisabled) closeDesktopSubDlMenu();
+        const split = $('subDlSplit');
+        if (split) split.classList.toggle('is-disabled', isDisabled);
+        updateSubtitleDownloadLinks();
+    }
+
+    function formatSubtitleFetchError(rawMessage, trackUrl = '', httpStatus = 0) {
+        const msg = String(rawMessage || '').trim();
+        const isRateLimit = httpStatus === 429 || /\b429\b|too many requests|rate[- ]?limit/i.test(msg);
+        if (isRateLimit) {
+            const urlHint = `${trackUrl || ''} ${msg}`.toLowerCase();
+            const isYouTube = urlHint.includes('youtube.com')
+                || urlHint.includes('youtu.be')
+                || urlHint.includes('googlevideo.com');
+            return t(isYouTube ? 'subRateLimitYtErr' : 'subRateLimitErr');
+        }
+        return msg || t('errUnknown') || 'Unknown error';
+    }
+
+    function clearSubtitleHintBanner() {
+        const hintBanner = $('subHintBanner');
+        const hintText = $('subHintText');
+        if (hintBanner) {
+            hintBanner.classList.add('hidden');
+            hintBanner.classList.remove('inline-alert-success');
+            hintBanner.classList.add('inline-alert-warn');
+        }
+        if (hintText) hintText.textContent = '';
+        if ($('subOpenCookiesBtn')) $('subOpenCookiesBtn').classList.add('hidden');
+        if ($('subAiFallbackRow')) $('subAiFallbackRow').classList.add('hidden');
+        if ($('subGroqGuide')) $('subGroqGuide').classList.add('hidden');
+    }
+
+    let subtitleTrackRequestSeq = 0;
 
     function renderSubtitleContent() {
         const box = $('subPreviewBox');
@@ -2374,17 +2653,17 @@
         box.classList.toggle('hidden', !hasContent);
         const copyBtn = $('subCopyBtn');
         if (copyBtn) copyBtn.disabled = !hasContent;
+        setSubtitleDownloadDisabled(!hasContent);
 
         if (state.subtitles.mode === 'cues' && cleanCues.length > 0) {
             box.innerHTML = cleanCues.map((c) => `
                 <div class="subtitle-cue-row">
-                    <span class="subtitle-cue-time">[${formatCueTimestamp(c.startSec)}]</span>
-                    <span>${escapeHtml(c.text)}</span>
+                    <span class="subtitle-cue-time">[${formatCueTimestamp(c.startSec)}]</span> <span class="subtitle-cue-text">${escapeHtml(c.text)}</span>
                 </div>
             `).join('');
         } else if (state.subtitles.mode === 'timestamped' && paragraphs.length > 0) {
             box.innerHTML = paragraphs.map((p) => `
-                <p class="subtitle-paragraph"><span class="subtitle-inline-time">[${formatCueTimestamp(p.startSec)}]</span>${escapeHtml(p.text)}</p>
+                <p class="subtitle-paragraph"><span class="subtitle-inline-time">[${formatCueTimestamp(p.startSec)}]</span> ${escapeHtml(p.text)}</p>
             `).join('');
         } else if (paragraphs.length > 0) {
             box.innerHTML = paragraphs.map((p) => `<p class="subtitle-paragraph">${escapeHtml(p.text)}</p>`).join('');
@@ -2656,6 +2935,7 @@
     }
 
     async function extractSubtitles() {
+        subtitleTrackRequestSeq += 1;
         const input = $('subUrlInput');
         const errEl = $('subErrorBanner');
         const hintBanner = $('subHintBanner');
@@ -2737,15 +3017,27 @@
         const sel = $('subTrackSelect');
         const opt = sel && sel.options[sel.selectedIndex];
         if (!opt || !opt.value) return;
-        updateSubtitleDownloadLinks();
+        const reqSeq = ++subtitleTrackRequestSeq;
+        showInlineAlert($('subErrorBanner'), '');
+        clearSubtitleHintBanner();
+        state.subtitles.content = { cues: [], plain_text: '', srt_text: '', vtt_text: '' };
+        if ($('subCopyBtn')) $('subCopyBtn').disabled = true;
+        setSubtitleDownloadDisabled(true);
+        if ($('subStatsBar')) $('subStatsBar').classList.add('hidden');
         const box = $('subPreviewBox');
-        if (box) box.textContent = t('extractSubLoading');
+        if (box) {
+            box.classList.remove('hidden');
+            box.textContent = t('extractSubLoading');
+        }
         try {
             const data = await apiJson('/api/subtitles/content', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ url: opt.value, ext: opt.dataset.ext || 'vtt' }),
             });
+            if (reqSeq !== subtitleTrackRequestSeq) return;
+            showInlineAlert($('subErrorBanner'), '');
+            clearSubtitleHintBanner();
             state.subtitles.content = {
                 cues: data.cues || [],
                 plain_text: data.plain_text || '',
@@ -2754,7 +3046,11 @@
             };
             renderSubtitleContent();
         } catch (err) {
-            showInlineAlert($('subErrorBanner'), err.message, 'error');
+            if (reqSeq !== subtitleTrackRequestSeq) return;
+            state.subtitles.content = { cues: [], plain_text: '', srt_text: '', vtt_text: '' };
+            renderSubtitleContent();
+            const friendly = formatSubtitleFetchError(err && err.message, opt.value, err && err.status);
+            showInlineAlert($('subErrorBanner'), `${t('subFetchFail')}${friendly}`, 'error');
         }
     }
 
@@ -3842,12 +4138,17 @@
         if ($('subDlMainBtn')) {
             $('subDlMainBtn').addEventListener('click', (e) => {
                 e.preventDefault();
+                if (isSubtitleDownloadDisabled()) return;
                 saveSubtitleToFolder(state.subtitles.downloadFmt || 'srt');
             });
         }
         if ($('subDlMenuToggle') && $('subDlMenu')) {
             $('subDlMenuToggle').addEventListener('click', (e) => {
                 e.stopPropagation();
+                if ($('subDlMenuToggle').disabled || isSubtitleDownloadDisabled()) {
+                    closeDesktopSubDlMenu();
+                    return;
+                }
                 const isHidden = $('subDlMenu').classList.toggle('hidden');
                 $('subDlMenuToggle').setAttribute('aria-expanded', String(!isHidden));
             });
@@ -3855,6 +4156,10 @@
                 if (!optEl) return;
                 optEl.addEventListener('click', (e) => {
                     e.preventDefault();
+                    if (isSubtitleDownloadDisabled()) {
+                        closeDesktopSubDlMenu();
+                        return;
+                    }
                     const chosenFmt = optEl.dataset.fmt || 'srt';
                     state.subtitles.downloadFmt = chosenFmt;
                     updateSubtitleDownloadLinks();

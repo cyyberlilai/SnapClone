@@ -416,8 +416,11 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     setSearchMode(currentSearchMode);
     const resultDiv = document.getElementById('result');
+    const thumbPreviewWrap = document.getElementById('thumbPreviewWrap');
     const thumbnail = document.getElementById('thumbnail');
     const mediaTitle = document.getElementById('mediaTitle');
+    const mediaMetaBar = document.getElementById('mediaMetaBar');
+    let thumbLoadSeq = 0;
     const dlVideoBtn = document.getElementById('dlVideoBtn');
     const dlThumbnailBtn = document.getElementById('dlThumbnailBtn');
     const dlAudioBtn = document.getElementById('dlAudioBtn');
@@ -431,6 +434,139 @@ document.addEventListener('DOMContentLoaded', () => {
     const mediaPartSelect = document.getElementById('mediaPartSelect');
     const mediaPartAddBatchBtn = document.getElementById('mediaPartAddBatchBtn');
     const mediaPartDownloadAllBtn = document.getElementById('mediaPartDownloadAllBtn');
+
+    function formatMediaDuration(val) {
+        if (typeof val === 'string' && val.includes(':')) {
+            return val.trim();
+        }
+        const total = Math.max(0, Math.floor(Number(val) || 0));
+        if (!total) return '';
+        const h = Math.floor(total / 3600);
+        const m = Math.floor((total % 3600) / 60);
+        const s = total % 60;
+        const mm = String(m).padStart(2, '0');
+        const ss = String(s).padStart(2, '0');
+        return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+    }
+
+    function formatMediaFilesize(val) {
+        if (typeof val === 'string' && val.trim() && Number.isNaN(Number(val))) {
+            const cleaned = val.trim();
+            return cleaned.startsWith('~') ? cleaned : `~${cleaned}`;
+        }
+        const bytes = Number(val) || 0;
+        if (bytes <= 0) return '';
+        const KB = 1024;
+        const MB = KB * 1024;
+        const GB = MB * 1024;
+        if (bytes >= GB) {
+            const g = (bytes / GB).toFixed(bytes >= 10 * GB ? 1 : 2).replace(/\.?0+$/, '');
+            return `~${g} GB`;
+        }
+        if (bytes >= MB) {
+            const m = bytes >= 10 * MB
+                ? String(Math.round(bytes / MB))
+                : (bytes / MB).toFixed(1).replace(/\.0$/, '');
+            return `~${m} MB`;
+        }
+        if (bytes >= KB) {
+            return `~${Math.round(bytes / KB)} KB`;
+        }
+        return `~${Math.round(bytes)} B`;
+    }
+
+    function renderMediaMeta(data) {
+        if (!mediaMetaBar) return;
+        const items = [];
+        const fmt = String((data && data.format) || '').trim().toUpperCase();
+        const dur = formatMediaDuration(data && data.duration);
+        const size = formatMediaFilesize(data && data.filesize);
+        if (fmt) items.push({ text: fmt, isFormat: true });
+        if (dur) items.push({ text: dur, isFormat: false });
+        if (size) items.push({ text: size, isFormat: false });
+
+        mediaMetaBar.innerHTML = '';
+        if (!items.length) {
+            mediaMetaBar.classList.add('hidden');
+            return;
+        }
+        items.forEach((item, idx) => {
+            if (idx > 0) {
+                const sep = document.createElement('span');
+                sep.className = 'media-meta-sep';
+                sep.setAttribute('aria-hidden', 'true');
+                sep.textContent = '·';
+                mediaMetaBar.appendChild(sep);
+            }
+            const span = document.createElement('span');
+            span.className = item.isFormat ? 'media-meta-item is-format' : 'media-meta-item';
+            span.textContent = item.text;
+            mediaMetaBar.appendChild(span);
+        });
+        mediaMetaBar.classList.remove('hidden');
+    }
+
+    function resetThumbnailPreview() {
+        thumbLoadSeq += 1;
+        if (thumbPreviewWrap) {
+            thumbPreviewWrap.classList.add('hidden');
+            thumbPreviewWrap.classList.remove('is-loading', 'is-loaded');
+        }
+        if (thumbnail) {
+            thumbnail.onload = null;
+            thumbnail.onerror = null;
+            thumbnail.removeAttribute('src');
+            thumbnail.style.display = '';
+        }
+    }
+
+    function setThumbnailPreview(rawThumbUrl) {
+        if (!rawThumbUrl || !thumbnail) {
+            resetThumbnailPreview();
+            if (dlThumbnailBtn) dlThumbnailBtn.classList.add('hidden');
+            return;
+        }
+        const seq = ++thumbLoadSeq;
+        const proxiedThumb = `/api/proxy-image?url=${encodeURIComponent(rawThumbUrl)}`;
+        const downloadThumb = `/api/proxy-image?url=${encodeURIComponent(rawThumbUrl)}&download=true`;
+
+        if (thumbPreviewWrap) {
+            thumbPreviewWrap.classList.remove('hidden', 'is-loaded');
+            thumbPreviewWrap.classList.add('is-loading');
+        }
+        thumbnail.style.display = 'block';
+
+        const onReady = () => {
+            if (seq !== thumbLoadSeq) return;
+            if (thumbPreviewWrap) {
+                thumbPreviewWrap.classList.remove('is-loading');
+                thumbPreviewWrap.classList.add('is-loaded');
+            }
+        };
+        const onFail = () => {
+            if (seq !== thumbLoadSeq) return;
+            if (thumbPreviewWrap) {
+                thumbPreviewWrap.classList.remove('is-loading', 'is-loaded');
+                thumbPreviewWrap.classList.add('hidden');
+            }
+            thumbnail.style.display = 'none';
+        };
+
+        thumbnail.onload = onReady;
+        thumbnail.onerror = onFail;
+        if (thumbnail.getAttribute('src') !== proxiedThumb) {
+            thumbnail.removeAttribute('src');
+        }
+        thumbnail.src = proxiedThumb;
+        if (thumbnail.complete && thumbnail.naturalWidth > 0) {
+            onReady();
+        }
+
+        if (dlThumbnailBtn) {
+            dlThumbnailBtn.href = downloadThumb;
+            dlThumbnailBtn.classList.remove('hidden');
+        }
+    }
 
     function formatPartDuration(secs) {
         const total = Math.max(0, Math.floor(Number(secs) || 0));
@@ -593,20 +729,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 lastExtractedInputUrl = url;
                 currentMediaTitle = data.title || 'video';
                 mediaTitle.textContent = data.title;
+                renderMediaMeta(data);
                 renderPartsBar(data.parts);
-                if (data.thumbnail) {
-                    const proxiedThumb = `/api/proxy-image?url=${encodeURIComponent(data.thumbnail)}`;
-                    const downloadThumb = `/api/proxy-image?url=${encodeURIComponent(data.thumbnail)}&download=true`;
-                    thumbnail.src = proxiedThumb;
-                    thumbnail.style.display = 'block';
-                    dlThumbnailBtn.href = downloadThumb;
-                    dlThumbnailBtn.classList.remove('hidden');
-                } else {
-                    thumbnail.style.display = 'none';
-                    dlThumbnailBtn.classList.add('hidden');
-                }
-                
-                thumbnail.onerror = () => thumbnail.style.display = 'none';
+                setThumbnailPreview(data.thumbnail);
                 
                 dlVideoBtn.href = `/api/download?url=${encodeURIComponent(currentExtractedUrl)}`;
                 if (dlAudioBtn) {
@@ -619,13 +744,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     resultDlProgress.classList.add('hidden');
                     resultDlProgress.classList.remove('is-done', 'is-indeterminate');
                 }
-                if (subHintBanner) {
-                    subHintBanner.classList.add('hidden');
-                    subHintBanner.classList.remove('is-success');
-                    if (subHintText) subHintText.textContent = '';
-                    if (subAiFallbackRow) subAiFallbackRow.classList.add('hidden');
-                    if (subGroqGuide) subGroqGuide.classList.add('hidden');
-                }
+                subtitleTrackRequestSeq += 1;
+                clearSubtitleHint();
                 resultDiv.classList.remove('hidden');
 
                 const partSwitchOnly = isPartSwitchExtract;
@@ -1697,7 +1817,133 @@ document.addEventListener('DOMContentLoaded', () => {
         return cleaned;
     }
 
+    const SUBTITLE_ABBREV_RE = /(?:^|[\s([{"'“‘])(?:mr|mrs|ms|dr|prof|sr|jr|st|vs|etc|fig|no|vol|inc|ltd|corp|co|u\.s|u\.k|e\.g|i\.e)\.$/i;
+
+    function isSubtitleSentenceBoundary(text, idx) {
+        const ch = text[idx];
+        const next = text[idx + 1] || '';
+        if ('。！？…'.includes(ch)) {
+            return true;
+        }
+        if (ch === '.' || ch === '!' || ch === '?') {
+            if (next && !/[\s"'”’)\]）】》」』]/.test(next)) {
+                return false;
+            }
+            if (ch === '.') {
+                const prev = text[idx - 1] || '';
+                if (/\d/.test(prev) && /\d/.test(next)) return false;
+                const prefix = text.slice(Math.max(0, idx - 12), idx + 1);
+                if (SUBTITLE_ABBREV_RE.test(prefix)) return false;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    function isSubtitleClauseBoundary(text, idx) {
+        const ch = text[idx];
+        const next = text[idx + 1] || '';
+        if ('，；、：'.includes(ch)) {
+            return true;
+        }
+        if (ch === ',' || ch === ';' || ch === ':') {
+            if (next && !/[\s"'”’)\]）】》」』]/.test(next)) {
+                return false;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    function advancePastClosingPunct(text, endIdx) {
+        let pos = endIdx;
+        while (pos < text.length && /["'”’)\]）】》」』.!?。！？…]/.test(text[pos])) {
+            pos += 1;
+        }
+        return pos;
+    }
+
+    function endsWithSentenceBoundary(text) {
+        const trimmed = String(text || '').trim();
+        if (!trimmed) return false;
+        let idx = trimmed.length - 1;
+        while (idx > 0 && /["'”’)\]）】》」』]/.test(trimmed[idx])) {
+            idx -= 1;
+        }
+        return isSubtitleSentenceBoundary(trimmed, idx);
+    }
+
+    function findBestParagraphSplit(text, minIdx, targetIdx, { allowClause = false, allowWhitespace = false } = {}) {
+        const len = text.length;
+        const lower = Math.max(1, minIdx);
+
+        const pickBest = (predicate) => {
+            let bestPos = -1;
+            let bestDist = Infinity;
+            for (let i = lower; i < len; i += 1) {
+                if (!predicate(text, i)) continue;
+                const pos = advancePastClosingPunct(text, i + 1);
+                if (pos < lower) continue;
+                const dist = Math.abs(pos - targetIdx);
+                if (dist < bestDist) {
+                    bestDist = dist;
+                    bestPos = pos;
+                }
+            }
+            return bestPos;
+        };
+
+        const sentencePos = pickBest(isSubtitleSentenceBoundary);
+        if (sentencePos !== -1) return sentencePos;
+
+        if (allowClause) {
+            const clausePos = pickBest(isSubtitleClauseBoundary);
+            if (clausePos !== -1) return clausePos;
+        }
+
+        if (allowWhitespace) {
+            let bestSpace = -1;
+            let bestDist = Infinity;
+            for (let i = lower; i < len; i += 1) {
+                if (/\s/.test(text[i])) {
+                    const dist = Math.abs(i - targetIdx);
+                    if (dist < bestDist) {
+                        bestDist = dist;
+                        bestSpace = i;
+                    }
+                }
+            }
+            if (bestSpace !== -1) return bestSpace;
+        }
+
+        return -1;
+    }
+
     function groupSubtitleParagraphs(cleanCues) {
+        const SOFT_LEN = 340;
+        const TARGET_LEN = 420;
+        const HARD_LEN = 540;
+        const MIN_SPLIT_LEN = 180;
+
+        const splitLongPlainBlock = (blockText, baseSec = 0) => {
+            const out = [];
+            let rest = String(blockText || '').trim();
+            while (rest.length > HARD_LEN) {
+                const splitPos = findBestParagraphSplit(rest, MIN_SPLIT_LEN, TARGET_LEN, {
+                    allowClause: true,
+                    allowWhitespace: true,
+                });
+                if (splitPos <= 0 || splitPos >= rest.length) break;
+                const head = rest.slice(0, splitPos).trim();
+                const tail = rest.slice(splitPos).trim();
+                if (!head || !tail) break;
+                out.push({ startSec: baseSec, text: head });
+                rest = tail;
+            }
+            if (rest) out.push({ startSec: baseSec, text: rest });
+            return out;
+        };
+
         if (!cleanCues.length) {
             const plain = (subtitleContent.plain_text || '').trim();
             if (!plain) return [];
@@ -1705,34 +1951,131 @@ document.addEventListener('DOMContentLoaded', () => {
                 .split(/\r?\n\s*\r?\n+/)
                 .map((block) => block.trim())
                 .filter(Boolean)
-                .map((text) => ({ startSec: 0, text }));
+                .flatMap((block) => splitLongPlainBlock(block, 0));
         }
 
         const paragraphs = [];
         let current = null;
         let prevEnd = 0;
 
+        const resolveStartSecAt = (markers, offset) => {
+            let chosen = markers.length ? markers[0].startSec : 0;
+            for (const m of markers) {
+                if (m.offset <= offset) chosen = m.startSec;
+                else break;
+            }
+            return chosen;
+        };
+
+        const splitCurrentAt = (splitPos) => {
+            const rawText = current.text;
+            if (splitPos >= rawText.length) {
+                paragraphs.push({ startSec: current.startSec, text: rawText });
+                current = null;
+                return true;
+            }
+            const head = rawText.slice(0, splitPos).trim();
+            const tailRaw = rawText.slice(splitPos);
+            const leadingTrim = tailRaw.length - tailRaw.trimStart().length;
+            const tailStartOffset = splitPos + leadingTrim;
+            const tail = tailRaw.trim();
+            if (!head) return false;
+            paragraphs.push({ startSec: current.startSec, text: head });
+            if (!tail) {
+                current = null;
+                return true;
+            }
+            const tailSec = resolveStartSecAt(current.markers, tailStartOffset);
+            const nextMarkers = [{ offset: 0, startSec: tailSec }];
+            for (const m of current.markers) {
+                if (m.offset > tailStartOffset) {
+                    nextMarkers.push({ offset: m.offset - tailStartOffset, startSec: m.startSec });
+                }
+            }
+            current = { startSec: tailSec, text: tail, markers: nextMarkers };
+            return true;
+        };
+
         for (const cue of cleanCues) {
             const gap = current ? (cue.startSec - prevEnd) : 0;
-            const elapsed = current ? (cue.startSec - current.startSec) : 0;
-            const shouldBreak = current && (
-                gap >= 2.8 ||
-                (elapsed >= 90 && current.text.length >= 180) ||
-                current.text.length >= 420
-            );
-            if (shouldBreak) {
-                paragraphs.push(current);
+            if (current && gap >= 2.8 && (current.text.length >= 80 || endsWithSentenceBoundary(current.text) || gap >= 4.0)) {
+                paragraphs.push({ startSec: current.startSec, text: current.text });
                 current = null;
             }
+
             if (!current) {
-                current = { startSec: cue.startSec, text: cue.text };
+                current = {
+                    startSec: cue.startSec,
+                    text: cue.text,
+                    markers: [{ offset: 0, startSec: cue.startSec }],
+                };
             } else {
-                current.text = appendSubtitleFragment(current.text, cue.text);
+                const merged = appendSubtitleFragment(current.text, cue.text);
+                const cueOffset = Math.max(0, merged.length - cue.text.length);
+                current.text = merged;
+                current.markers.push({ offset: cueOffset, startSec: cue.startSec });
             }
             prevEnd = cue.endSec;
+
+            while (current) {
+                const elapsed = cue.startSec - current.startSec;
+                const len = current.text.length;
+                const wantsBreak = len >= SOFT_LEN || (elapsed >= 75 && len >= MIN_SPLIT_LEN);
+                if (!wantsBreak) break;
+
+                if (endsWithSentenceBoundary(current.text)) {
+                    paragraphs.push({ startSec: current.startSec, text: current.text });
+                    current = null;
+                    break;
+                }
+
+                if (len >= TARGET_LEN || (elapsed >= 90 && len >= MIN_SPLIT_LEN)) {
+                    const sentencePos = findBestParagraphSplit(current.text, MIN_SPLIT_LEN, TARGET_LEN, {
+                        allowClause: false,
+                        allowWhitespace: false,
+                    });
+                    if (sentencePos > 0) {
+                        if (splitCurrentAt(sentencePos)) continue;
+                    }
+                }
+
+                if (len >= HARD_LEN || (elapsed >= 120 && len >= 260)) {
+                    let splitPos = findBestParagraphSplit(current.text, MIN_SPLIT_LEN, TARGET_LEN, {
+                        allowClause: true,
+                        allowWhitespace: false,
+                    });
+                    if (splitPos === -1) {
+                        let bestMarker = -1;
+                        let bestDist = Infinity;
+                        for (const m of current.markers) {
+                            if (m.offset >= MIN_SPLIT_LEN && m.offset < len) {
+                                const d = Math.abs(m.offset - TARGET_LEN);
+                                if (d < bestDist) {
+                                    bestDist = d;
+                                    bestMarker = m.offset;
+                                }
+                            }
+                        }
+                        splitPos = bestMarker !== -1
+                            ? bestMarker
+                            : findBestParagraphSplit(current.text, MIN_SPLIT_LEN, TARGET_LEN, {
+                                allowClause: false,
+                                allowWhitespace: true,
+                            });
+                    }
+                    if (splitPos > 0) {
+                        if (splitCurrentAt(splitPos)) continue;
+                    }
+                    paragraphs.push({ startSec: current.startSec, text: current.text });
+                    current = null;
+                    break;
+                }
+
+                break;
+            }
         }
         if (current && current.text) {
-            paragraphs.push(current);
+            paragraphs.push({ startSec: current.startSec, text: current.text });
         }
         return paragraphs;
     }
@@ -1751,10 +2094,15 @@ document.addEventListener('DOMContentLoaded', () => {
         if (subDlMenuToggle) subDlMenuToggle.setAttribute('aria-expanded', 'false');
     }
 
+    function isSubtitleDownloadDisabled() {
+        return Boolean(subDlSplit && subDlSplit.classList.contains('is-disabled'));
+    }
+
     function updateSubtitleDownloadLinks() {
         if (!subTrackSelect) return;
         const selectedOpt = subTrackSelect.options[subTrackSelect.selectedIndex];
         const trackUrl = selectedOpt ? selectedOpt.value : '';
+        const disabled = isSubtitleDownloadDisabled() || !trackUrl;
         if (subDlSplit) subDlSplit.classList.toggle('hidden', !trackUrl);
 
         const optMap = [
@@ -1764,17 +2112,46 @@ document.addEventListener('DOMContentLoaded', () => {
         ];
         optMap.forEach(({ el, fmt }) => {
             if (!el) return;
-            el.href = buildSubtitleDownloadUrl(fmt);
+            el.href = disabled ? '#' : buildSubtitleDownloadUrl(fmt);
             el.classList.toggle('is-selected', fmt === subtitleDownloadFmt);
+            el.setAttribute('aria-disabled', String(disabled));
+            if (disabled) {
+                el.setAttribute('tabindex', '-1');
+                el.removeAttribute('download');
+            } else {
+                el.removeAttribute('tabindex');
+                el.setAttribute('download', '');
+            }
         });
 
         if (subDlMainBtn) {
-            subDlMainBtn.href = buildSubtitleDownloadUrl(subtitleDownloadFmt);
+            subDlMainBtn.href = disabled ? '#' : buildSubtitleDownloadUrl(subtitleDownloadFmt);
+            subDlMainBtn.classList.toggle('is-disabled', disabled);
+            subDlMainBtn.setAttribute('aria-disabled', String(disabled));
+            if (disabled) {
+                subDlMainBtn.setAttribute('tabindex', '-1');
+                subDlMainBtn.removeAttribute('download');
+            } else {
+                subDlMainBtn.removeAttribute('tabindex');
+                subDlMainBtn.setAttribute('download', '');
+            }
+        }
+        if (subDlMenuToggle) {
+            subDlMenuToggle.disabled = disabled;
         }
         if (subDlMainLabel) {
             const prefix = window.t('subDlPrefix') || '下载 ';
             subDlMainLabel.textContent = `${prefix}${subtitleDownloadFmt.toUpperCase()}`;
         }
+    }
+
+    function setSubtitleDownloadDisabled(disabled) {
+        const isDisabled = Boolean(disabled);
+        if (isDisabled) closeSubtitleDlMenu();
+        if (subDlSplit) {
+            subDlSplit.classList.toggle('is-disabled', isDisabled);
+        }
+        updateSubtitleDownloadLinks();
     }
 
     function updateSubtitleModeButtons() {
@@ -1812,6 +2189,7 @@ document.addEventListener('DOMContentLoaded', () => {
             subCopyBtn.disabled = empty;
             subCopyBtn.classList.remove('hidden');
         }
+        setSubtitleDownloadDisabled(empty);
         if (subModeTabs) {
             subModeTabs.classList.remove('hidden');
         }
@@ -1837,14 +2215,14 @@ document.addEventListener('DOMContentLoaded', () => {
         if (subtitleMode === 'cues' && cleanCues.length > 0) {
             subPreviewBox.innerHTML = `<div class="subtitle-cues-list">${cleanCues.map((cue) => (
                 `<div class="subtitle-cue-row">` +
-                `<span class="subtitle-cue-time">[${formatCueTimestamp(cue.startSec)}]</span>` +
+                `<span class="subtitle-cue-time">[${formatCueTimestamp(cue.startSec)}]</span> ` +
                 `<span class="subtitle-cue-text">${escapeHtml(cue.text)}</span>` +
                 `</div>`
             )).join('')}</div>`;
         } else if (subtitleMode === 'timestamped' && paragraphs.length > 0) {
             subPreviewBox.innerHTML = `<div class="subtitle-paragraphs">${paragraphs.map((p) => (
                 `<p class="subtitle-paragraph">` +
-                `<span class="subtitle-inline-time">[${formatCueTimestamp(p.startSec)}]</span>` +
+                `<span class="subtitle-inline-time">[${formatCueTimestamp(p.startSec)}]</span> ` +
                 `${escapeHtml(p.text)}` +
                 `</p>`
             )).join('')}</div>`;
@@ -1878,6 +2256,34 @@ document.addEventListener('DOMContentLoaded', () => {
         const cleanCues = getCleanSubtitleCues();
         updateSubtitleStats(groupSubtitleParagraphs(cleanCues), cleanCues);
     }
+
+    function clearSubtitleHint() {
+        if (!subHintBanner) return;
+        subHintBanner.classList.add('hidden');
+        subHintBanner.classList.remove('is-success');
+        if (subHintText) {
+            subHintText.textContent = '';
+        } else {
+            subHintBanner.textContent = '';
+        }
+        if (subAiFallbackRow) subAiFallbackRow.classList.add('hidden');
+        if (subGroqGuide) subGroqGuide.classList.add('hidden');
+    }
+
+    function formatSubtitleFetchError(rawMessage, trackUrl = '', httpStatus = 0) {
+        const msg = String(rawMessage || '').trim();
+        const isRateLimit = httpStatus === 429 || /\b429\b|too many requests|rate[- ]?limit/i.test(msg);
+        if (isRateLimit) {
+            const urlHint = `${trackUrl || ''} ${msg}`.toLowerCase();
+            const isYouTube = urlHint.includes('youtube.com')
+                || urlHint.includes('youtu.be')
+                || urlHint.includes('googlevideo.com');
+            return window.t(isYouTube ? 'subRateLimitYtErr' : 'subRateLimitErr');
+        }
+        return msg || window.t('errUnknown');
+    }
+
+    let subtitleTrackRequestSeq = 0;
 
     function showSubtitleHint({ message, isSuccess = false, showAiFallback = false, asrInfo = null }) {
         if (!subHintBanner) return;
@@ -1939,15 +2345,10 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!extractSubBtn || !subtitlePanel) return;
 
         const prevText = extractSubBtn.textContent;
+        subtitleTrackRequestSeq += 1;
         extractSubBtn.disabled = true;
         extractSubBtn.textContent = window.t('extractSubLoading');
-        if (subHintBanner) {
-            subHintBanner.classList.add('hidden');
-            subHintBanner.classList.remove('is-success');
-            if (subHintText) subHintText.textContent = '';
-            if (subAiFallbackRow) subAiFallbackRow.classList.add('hidden');
-            if (subGroqGuide) subGroqGuide.classList.add('hidden');
-        }
+        clearSubtitleHint();
 
         try {
             const resp = await fetch('/api/subtitles', {
@@ -1955,9 +2356,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ url: targetUrl })
             });
-            const data = await resp.json();
+            const data = await resp.json().catch(() => ({}));
             if (!resp.ok || !data.success) {
-                throw new Error(data.error || data.detail || window.t('errUnknown'));
+                const rawErr = data.error || data.detail || (resp.ok ? '' : `HTTP ${resp.status}`);
+                throw new Error(formatSubtitleFetchError(rawErr, targetUrl, data.status_code || resp.status));
             }
 
             if (data.title) currentMediaTitle = data.title;
@@ -2021,6 +2423,7 @@ document.addEventListener('DOMContentLoaded', () => {
             subAiTranscribeBtn.innerHTML = `<span class="btn-inline-spinner" aria-hidden="true"></span><span>${escapeHtml(window.t('subAiTranscribing'))}</span>`;
 
             try {
+                subtitleTrackRequestSeq += 1;
                 const resp = await fetch('/api/subtitles/transcribe', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -2030,9 +2433,10 @@ document.addEventListener('DOMContentLoaded', () => {
                         groq_api_key: groqKey || null,
                     }),
                 });
-                const data = await resp.json();
+                const data = await resp.json().catch(() => ({}));
                 if (!resp.ok || !data.success) {
-                    throw new Error(data.detail || data.error || window.t('errUnknown'));
+                    const rawErr = data.error || data.detail || (resp.ok ? '' : `HTTP ${resp.status}`);
+                    throw new Error(formatSubtitleFetchError(rawErr, targetUrl, data.status_code || resp.status));
                 }
                 if (data.title) currentMediaTitle = data.title;
                 subtitleTracks = data.track ? [data.track] : [];
@@ -2070,8 +2474,16 @@ document.addEventListener('DOMContentLoaded', () => {
         subTrackSelect.addEventListener('change', async () => {
             const opt = subTrackSelect.options[subTrackSelect.selectedIndex];
             if (!opt || !opt.value) return;
-            updateSubtitleDownloadLinks();
+            const reqSeq = ++subtitleTrackRequestSeq;
+            clearSubtitleHint();
+            subtitleContent = { cues: [], plain_text: '', srt_text: '', vtt_text: '' };
             setSubtitleEmptyUi(false);
+            if (subCopyBtn) subCopyBtn.disabled = true;
+            setSubtitleDownloadDisabled(true);
+            if (subStatsBar) {
+                subStatsBar.classList.add('hidden');
+                subStatsBar.textContent = '';
+            }
             if (subPreviewBox) subPreviewBox.textContent = window.t('extractSubLoading');
             try {
                 const resp = await fetch('/api/subtitles/content', {
@@ -2079,8 +2491,13 @@ document.addEventListener('DOMContentLoaded', () => {
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ url: opt.value, ext: opt.dataset.ext || 'vtt' })
                 });
-                const data = await resp.json();
-                if (!resp.ok || !data.success) throw new Error(data.detail || window.t('errUnknown'));
+                const data = await resp.json().catch(() => ({}));
+                if (reqSeq !== subtitleTrackRequestSeq) return;
+                if (!resp.ok || !data.success) {
+                    const rawErr = data.error || data.detail || (resp.ok ? '' : `HTTP ${resp.status}`);
+                    throw new Error(formatSubtitleFetchError(rawErr, opt.value, data.status_code || resp.status));
+                }
+                clearSubtitleHint();
                 subtitleContent = {
                     cues: data.cues || [],
                     plain_text: data.plain_text || '',
@@ -2089,10 +2506,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 };
                 renderSubtitleContent();
             } catch (e) {
+                if (reqSeq !== subtitleTrackRequestSeq) return;
                 subtitleContent = { cues: [], plain_text: '', srt_text: '', vtt_text: '' };
                 renderSubtitleContent();
                 showSubtitleHint({
-                    message: window.t('subFetchFail') + e.message,
+                    message: window.t('subFetchFail') + formatSubtitleFetchError(e && e.message, opt.value, 0),
                     isSuccess: false,
                     showAiFallback: false,
                 });
@@ -2108,9 +2526,22 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 
+    if (subDlMainBtn) {
+        subDlMainBtn.addEventListener('click', (e) => {
+            if (isSubtitleDownloadDisabled()) {
+                e.preventDefault();
+                e.stopPropagation();
+            }
+        });
+    }
+
     if (subDlMenuToggle && subDlMenu) {
         subDlMenuToggle.addEventListener('click', (e) => {
             e.stopPropagation();
+            if (subDlMenuToggle.disabled || isSubtitleDownloadDisabled()) {
+                closeSubtitleDlMenu();
+                return;
+            }
             const willOpen = subDlMenu.classList.contains('hidden');
             subDlMenu.classList.toggle('hidden', !willOpen);
             subDlMenuToggle.setAttribute('aria-expanded', String(willOpen));
@@ -2118,7 +2549,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
         [subDlSrtOpt, subDlVttOpt, subDlTxtOpt].forEach((item) => {
             if (!item) return;
-            item.addEventListener('click', () => {
+            item.addEventListener('click', (e) => {
+                if (isSubtitleDownloadDisabled()) {
+                    e.preventDefault();
+                    closeSubtitleDlMenu();
+                    return;
+                }
                 subtitleDownloadFmt = item.dataset.fmt || 'srt';
                 updateSubtitleDownloadLinks();
                 closeSubtitleDlMenu();
@@ -2611,6 +3047,16 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
                 if (action === 'video-subtitles') {
                     focusTopSearchForMode('subtitles', 'subtitles');
+                    return;
+                }
+                if (action === 'scroll-desktop') {
+                    const deskEl = document.getElementById('desktopAppSection');
+                    if (deskEl) deskEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    return;
+                }
+                if (action === 'scroll-extension') {
+                    const extEl = document.getElementById('extensionSection');
+                    if (extEl) extEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
                 }
             });
         });

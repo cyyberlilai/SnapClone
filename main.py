@@ -2308,6 +2308,28 @@ class _SubtitleWarnLogger:
         pass
 
 
+_SUBTITLE_EXT_PRIORITY = {
+    "srt": 0,
+    "vtt": 1,
+    "json3": 2,
+    "bcc": 3,
+    "json": 4,
+    "ttml": 5,
+    "srv3": 6,
+    "srv2": 7,
+    "srv1": 8,
+}
+
+
+def _native_subtitle_track_priority(track: dict) -> tuple:
+    raw_lang = (track.get("lang") or "").strip().lower()
+    is_orig = 1 if raw_lang.endswith("-orig") else 0
+    clean_lang = raw_lang[:-5] if is_orig else raw_lang
+    is_regional = 1 if "-" in clean_lang else 0
+    ext_rank = _SUBTITLE_EXT_PRIORITY.get((track.get("ext") or "").lower(), 99)
+    return (is_orig, is_regional, ext_rank, len(raw_lang), raw_lang)
+
+
 def _extract_subtitle_tracks(info_dict: dict) -> list[dict]:
     """Extract, label, deduplicate, and sort manual + auto subtitle tracks from a yt-dlp info_dict."""
     raw_tracks = []
@@ -2368,16 +2390,41 @@ def _extract_subtitle_tracks(info_dict: dict) -> list[dict]:
 
     video_family = _infer_video_primary_lang_family(info_dict, raw_tracks)
 
-    # Collapse duplicate auto-translated tracks targeting the same language (e.g. zh-Hans-de vs zh-Hans-en),
-    # preferring translations sourced from the video's primary language.
+    # Deduplicate tracks:
+    # 1) Non-translated tracks (e.g. YouTube auto `en` + `en-orig`, or `en` + `en-US`) by (kind, canonical lang)
+    #    and (kind, display label), preferring canonical non-`-orig` base codes.
+    # 2) Auto-translated tracks targeting the same language (e.g. zh-Hans-de vs zh-Hans-en),
+    #    preferring translations sourced from the video's primary language.
     deduped_tracks: list[dict] = []
+    seen_native_by_lang: dict[tuple[str, str], int] = {}
+    seen_native_by_label: dict[tuple[str, str], int] = {}
     seen_translated_keys: dict[str, int] = {}
     for tr in raw_tracks:
         tr["video_lang"] = video_family
         if not tr["is_translated"]:
-            deduped_tracks.append(tr)
+            raw_lang = (tr.get("lang") or "").strip().lower()
+            clean_lang = raw_lang[:-5] if raw_lang.endswith("-orig") else raw_lang
+            label_key = (tr.get("label") or raw_lang).strip().lower()
+            lang_dedup_key = (tr["kind"], clean_lang)
+            label_dedup_key = (tr["kind"], label_key)
+
+            existing_idx = seen_native_by_lang.get(lang_dedup_key)
+            if existing_idx is None:
+                existing_idx = seen_native_by_label.get(label_dedup_key)
+
+            if existing_idx is None:
+                idx = len(deduped_tracks)
+                deduped_tracks.append(tr)
+                seen_native_by_lang[lang_dedup_key] = idx
+                seen_native_by_label[label_dedup_key] = idx
+            else:
+                if _native_subtitle_track_priority(tr) < _native_subtitle_track_priority(deduped_tracks[existing_idx]):
+                    deduped_tracks[existing_idx] = tr
+                seen_native_by_lang[lang_dedup_key] = existing_idx
+                seen_native_by_label[label_dedup_key] = existing_idx
             continue
-        target_key = _extract_translated_target_code(tr["lang"]) or tr["lang_family"]
+
+        target_key = (tr.get("label") or _extract_translated_target_code(tr["lang"]) or tr["lang_family"]).strip().lower()
         existing_idx = seen_translated_keys.get(target_key)
         matches_src = bool(video_family and tr.get("source_family") == video_family)
         if existing_idx is None:
@@ -2719,7 +2766,12 @@ def get_subtitle_content(request: SubtitleContentRequest):
     except HTTPException:
         raise
     except Exception as e:
-        return {"success": False, "error": str(e)}
+        payload = {"success": False, "error": str(e)}
+        resp = getattr(e, "response", None)
+        status_code = getattr(resp, "status_code", None)
+        if isinstance(status_code, int):
+            payload["status_code"] = status_code
+        return payload
 
 
 @app.post("/api/subtitles/transcribe")

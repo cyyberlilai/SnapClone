@@ -9,14 +9,14 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" media="print" onload="this.media='all'">
     <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"></noscript>
-    <link rel="stylesheet" href="/static/style.css?v=90">
+    <link rel="stylesheet" href="/static/style.css?v=98">
     <script>
         (function() {
             const theme = localStorage.getItem('snapclone_theme') || 'light';
             if (theme === 'dark') document.documentElement.classList.add('dark-mode');
         })();
     </script>
-    <script src="/static/i18n.js?v=60"></script>
+    <script src="/static/i18n.js?v=64"></script>
 </head>
 <body>
     <!-- Background Ethereal Blobs -->
@@ -105,6 +105,31 @@
                                 <span class="nav-tools-desc" data-i18n="toolBatchDownloadDesc">多行粘贴或 .txt 批量打包封面 / 视频 ZIP</span>
                             </span>
                         </button>
+                        <div class="nav-tools-divider nav-tools-mobile-only" role="separator"></div>
+                        <button type="button" class="nav-tools-item nav-tools-mobile-only" data-tool-action="scroll-desktop" role="menuitem">
+                            <span class="nav-tools-icon" aria-hidden="true">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                                    <rect x="2" y="3" width="20" height="14" rx="2"></rect>
+                                    <line x1="8" y1="21" x2="16" y2="21"></line>
+                                    <line x1="12" y1="17" x2="12" y2="21"></line>
+                                </svg>
+                            </span>
+                            <span class="nav-tools-meta">
+                                <span class="nav-tools-title" data-i18n="toolDesktopApp">桌面客户端</span>
+                                <span class="nav-tools-desc" data-i18n="toolDesktopAppDesc">Win / Mac 满速下载与多任务队列</span>
+                            </span>
+                        </button>
+                        <button type="button" class="nav-tools-item nav-tools-mobile-only" data-tool-action="scroll-extension" role="menuitem">
+                            <span class="nav-tools-icon" aria-hidden="true">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z"></path>
+                                </svg>
+                            </span>
+                            <span class="nav-tools-meta">
+                                <span class="nav-tools-title" data-i18n="toolExtensionApp">浏览器扩展</span>
+                                <span class="nav-tools-desc" data-i18n="toolExtensionAppDesc">自动嗅探网页音视频流与同步 Cookies</span>
+                            </span>
+                        </button>
                     </div>
                 </div>
                 <nav class="nav-anchor-links" aria-label="Page sections">
@@ -182,9 +207,13 @@
             <div id="result" class="hidden">
                 <div class="result-divider"></div>
                 <div class="media-display">
-                    <img id="thumbnail" class="thumb-preview" src="" alt="Thumbnail">
+                    <div id="thumbPreviewWrap" class="thumb-preview-wrap hidden">
+                        <div class="thumb-skeleton" aria-hidden="true"></div>
+                        <img id="thumbnail" class="thumb-preview" src="" alt="Thumbnail">
+                    </div>
                     <div class="media-info">
                         <h2 id="mediaTitle" class="media-title"></h2>
+                        <div id="mediaMetaBar" class="media-meta-bar hidden" aria-label="Media metadata"></div>
                         <div id="mediaPartBar" class="media-part-bar hidden">
                             <span id="mediaPartBadge" class="media-part-badge"></span>
                             <select id="mediaPartSelect" class="media-part-select" aria-label="Select Video Part"></select>
@@ -215,12 +244,19 @@
                 <!-- Inline Subtitle / Transcript Panel -->
                 <div id="subtitlePanel" class="subtitle-panel hidden">
                     <div class="subtitle-panel-header">
-                        <div class="subtitle-panel-title-group">
-                            <span class="subtitle-lang-icon" aria-hidden="true">
-                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg>
-                            </span>
-                            <select id="subTrackSelect" class="subtitle-track-select" aria-label="Subtitle Language"></select>
-                            <span id="subPanelTitleFallback" class="subtitle-panel-title hidden" data-i18n="subPanelTitle">字幕 / 逐字稿</span>
+                        <div class="subtitle-panel-controls">
+                            <div class="subtitle-panel-title-group">
+                                <span class="subtitle-lang-icon" aria-hidden="true">
+                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg>
+                                </span>
+                                <select id="subTrackSelect" class="subtitle-track-select" aria-label="Subtitle Language"></select>
+                                <span id="subPanelTitleFallback" class="subtitle-panel-title hidden" data-i18n="subPanelTitle">字幕 / 逐字稿</span>
+                            </div>
+                            <div id="subModeTabs" class="subtitle-mode-tabs" role="tablist">
+                                <button type="button" id="subModeTranscriptBtn" class="subtitle-mode-btn is-active" data-mode="transcript" data-i18n="subModeTranscript">文字稿</button>
+                                <button type="button" id="subModeTimestampedBtn" class="subtitle-mode-btn" data-mode="timestamped" data-i18n="subModeTimestamped">带时间戳</button>
+                                <button type="button" id="subModeCuesBtn" class="subtitle-mode-btn" data-mode="cues" data-i18n="subModeCues">逐句字幕</button>
+                            </div>
                         </div>
                         <div class="subtitle-panel-actions">
                             <button type="button" id="subCopyBtn" class="subtitle-action-btn">
@@ -250,11 +286,6 @@
                                     </a>
                                 </div>
                             </div>
-                        </div>
-                        <div id="subModeTabs" class="subtitle-mode-tabs" role="tablist">
-                            <button type="button" id="subModeTranscriptBtn" class="subtitle-mode-btn is-active" data-mode="transcript" data-i18n="subModeTranscript">文字稿</button>
-                            <button type="button" id="subModeTimestampedBtn" class="subtitle-mode-btn" data-mode="timestamped" data-i18n="subModeTimestamped">带时间戳</button>
-                            <button type="button" id="subModeCuesBtn" class="subtitle-mode-btn" data-mode="cues" data-i18n="subModeCues">逐句字幕</button>
                         </div>
                     </div>
                     <div id="subHintBanner" class="subtitle-hint-banner hidden">
@@ -874,7 +905,7 @@
                                 </div>
 
                                 <div class="ext-pop-result">
-                                    <img src="/static/img/mock-youtube.webp" width="58" height="36" class="ext-pop-result-thumb" alt="" loading="lazy" decoding="async">
+                                    <img src="/static/img/mock-youtube.webp" width="58" height="36" class="ext-pop-result-thumb" alt="" decoding="async">
                                     <div class="ext-pop-result-info">
                                         <div class="ext-pop-result-title" data-i18n="extMockYtTitle">东京雨夜漫步 4K 城市纪实 · HDR</div>
                                         <div class="ext-pop-result-btns">
@@ -888,7 +919,7 @@
                             <!-- Card 2: Sniffed Media Item -->
                             <div class="ext-pop-item">
                                 <div class="ext-pop-thumb-wrap">
-                                    <img src="/static/img/mock-tiktok.webp" width="56" height="36" class="ext-pop-thumb" alt="" loading="lazy" decoding="async">
+                                    <img src="/static/img/mock-tiktok.webp" width="56" height="36" class="ext-pop-thumb" alt="" decoding="async">
                                     <span class="ext-pop-play-overlay">▶</span>
                                 </div>
                                 <div class="ext-pop-meta">
@@ -960,6 +991,6 @@
         </div>
     </div>
 
-    <script src="/static/script.js?v=51"></script>
+    <script src="/static/script.js?v=55"></script>
 </body>
 </html>

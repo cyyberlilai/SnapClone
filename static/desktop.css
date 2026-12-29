@@ -2142,6 +2142,19 @@ html.macos-native-titlebar.dark-mode .global-topbar-right .icon-pill-btn:active 
     border-left-color: rgba(253, 224, 71, 0.28);
 }
 
+.sub-split-wrap.is-disabled {
+    opacity: 0.48;
+    cursor: not-allowed;
+}
+
+.sub-split-wrap.is-disabled .sub-split-main,
+.sub-split-wrap.is-disabled .sub-split-caret,
+.sub-split-main.is-disabled,
+.sub-split-caret:disabled {
+    cursor: not-allowed;
+    pointer-events: none;
+}
+
 .sub-dl-menu {
     position: absolute;
     right: 0;
@@ -2250,7 +2263,16 @@ html.macos-native-titlebar.dark-mode .global-topbar-right .icon-pill-btn:active 
     font-family: var(--font-mono);
     font-size: 12px;
     color: #b45309;
-    margin-right: 8px;
+    white-space: nowrap;
+}
+
+.subtitle-inline-time {
+    display: inline-block;
+    margin-right: 6px;
+}
+
+.subtitle-cue-time {
+    flex-shrink: 0;
 }
 
 :root.dark-mode .subtitle-inline-time,
@@ -2260,7 +2282,8 @@ html.macos-native-titlebar.dark-mode .global-topbar-right .icon-pill-btn:active 
 
 .subtitle-cue-row {
     display: flex;
-    gap: 8px;
+    align-items: baseline;
+    gap: 10px;
     padding: 4px 0;
     border-bottom: 1px solid var(--border-subtle);
 }
