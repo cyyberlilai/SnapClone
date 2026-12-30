@@ -270,8 +270,10 @@ class CachedStaticFiles(StaticFiles):
         response = await super().get_response(path, scope)
         if response.status_code == 200 and "cache-control" not in response.headers:
             query_bytes = scope.get("query_string") or b""
-            max_age = 86400 if b"v=" in query_bytes else 3600
-            response.headers["Cache-Control"] = f"public, max-age={max_age}"
+            if b"v=" in query_bytes:
+                response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+            else:
+                response.headers["Cache-Control"] = "public, max-age=3600"
         return response
 
 
@@ -915,12 +917,25 @@ def logout_auth():
     return resp
 
 
+_cookies_status_cache: dict = {"key": None, "payload": None}
+
+
 @app.get("/api/cookies/status")
 def cookies_status():
-    configured = os.path.isfile(COOKIE_FILE) and os.path.getsize(COOKIE_FILE) > 0
     readonly = is_public_readonly_cookies()
+    try:
+        st = os.stat(COOKIE_FILE)
+        configured = st.st_size > 0
+        cache_key = (COOKIE_FILE, st.st_mtime_ns, st.st_size, readonly)
+    except OSError:
+        configured = False
+        cache_key = (COOKIE_FILE, 0, 0, readonly)
+
+    if _cookies_status_cache["key"] == cache_key and _cookies_status_cache["payload"] is not None:
+        return dict(_cookies_status_cache["payload"])
+
     if readonly:
-        return {
+        payload = {
             "success": True,
             "configured": configured,
             "readonly": True,
@@ -928,14 +943,18 @@ def cookies_status():
             "bilibili_logged_in": False,
             "size": 0,
         }
-    return {
-        "success": True,
-        "configured": configured,
-        "readonly": False,
-        "domains": cookie_file_domains() if configured else [],
-        "bilibili_logged_in": has_bilibili_login_cookies() if configured else False,
-        "size": os.path.getsize(COOKIE_FILE) if configured else 0,
-    }
+    else:
+        payload = {
+            "success": True,
+            "configured": configured,
+            "readonly": False,
+            "domains": cookie_file_domains() if configured else [],
+            "bilibili_logged_in": has_bilibili_login_cookies() if configured else False,
+            "size": cache_key[2] if configured else 0,
+        }
+    _cookies_status_cache["key"] = cache_key
+    _cookies_status_cache["payload"] = payload
+    return dict(payload)
 
 
 @app.post("/api/cookies/upload")
@@ -1000,9 +1019,36 @@ def _static_asset_response(filename: str, media_type: str) -> FileResponse:
     )
 
 
+_index_html_cache: dict = {"mtime_ns": None, "text": None}
+
+
+def _load_index_html_template() -> str:
+    index_path = os.path.join(STATIC_DIR, "index.html")
+    mtime_ns = os.stat(index_path).st_mtime_ns
+    if _index_html_cache["mtime_ns"] != mtime_ns or _index_html_cache["text"] is None:
+        with open(index_path, "r", encoding="utf-8") as fh:
+            _index_html_cache["text"] = fh.read()
+        _index_html_cache["mtime_ns"] = mtime_ns
+    return _index_html_cache["text"]
+
+
 @app.get("/")
-def read_root():
-    return FileResponse(os.path.join(STATIC_DIR, "index.html"))
+def read_root(request: Request):
+    html_text = _load_index_html_template()
+    init_state = {
+        "auth": get_auth_state(request),
+        "cookies": cookies_status(),
+    }
+    serialized = json.dumps(init_state, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    init_script = f"<script>window.__SNAPCLONE_INIT__={serialized};</script>"
+    if "</body>" in html_text:
+        rendered = html_text.replace("</body>", f"    {init_script}\n</body>", 1)
+    else:
+        rendered = html_text + init_script
+    return HTMLResponse(
+        content=rendered,
+        headers={"Cache-Control": "private, no-cache"},
+    )
 
 
 @app.get("/favicon.ico", include_in_schema=False)

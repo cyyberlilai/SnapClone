@@ -4,9 +4,15 @@ document.addEventListener('DOMContentLoaded', () => {
     const themeIcon = document.getElementById('themeIcon');
     const langToggleBtn = document.getElementById('langToggleBtn');
     
+    const hydratedInit = (window.__SNAPCLONE_INIT__ && typeof window.__SNAPCLONE_INIT__ === 'object')
+        ? window.__SNAPCLONE_INIT__
+        : null;
+    const hasHydratedAuth = Boolean(hydratedInit && hydratedInit.auth && typeof hydratedInit.auth === 'object');
+    const hasHydratedCookies = Boolean(hydratedInit && hydratedInit.cookies && typeof hydratedInit.cookies === 'object');
+
     let currentTheme = localStorage.getItem('snapclone_theme') || 'light';
     let currentLang = localStorage.getItem('snapclone_lang') || 'zh';
-    let cookiesState = { configured: false, domains: [] };
+    let cookiesState = hasHydratedCookies ? hydratedInit.cookies : { configured: false, domains: [] };
     let cookiesNoticeKey = '';
     let cookiesExpanded = false;
 
@@ -38,7 +44,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const accessSubmitBtn = document.getElementById('accessSubmitBtn');
     let selectedCookiesFile = null;
     let cookiesHelpOpen = false;
-    let authState = { protected: false, authenticated: true, mode: 'actions', cookies_readonly: false };
+    let authState = hasHydratedAuth
+        ? hydratedInit.auth
+        : { protected: false, authenticated: true, mode: 'actions', cookies_readonly: false };
     let activeAccessModalPromise = null;
 
     const subTrackSelect = document.getElementById('subTrackSelect');
@@ -311,7 +319,9 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         } catch (_) {}
     }
-    refreshAuthState();
+    if (!hasHydratedAuth) {
+        refreshAuthState();
+    }
 
     document.querySelectorAll('[data-tooltip]').forEach((el) => {
         el.addEventListener('click', (e) => {
@@ -2451,7 +2461,9 @@ document.addEventListener('DOMContentLoaded', () => {
             if (cookiesStatusEl) cookiesStatusEl.textContent = e.message;
         }
     }
-    refreshCookiesStatus();
+    if (!hasHydratedCookies) {
+        refreshCookiesStatus();
+    }
 
     function setSelectedCookiesFile(file) {
         selectedCookiesFile = file || null;
