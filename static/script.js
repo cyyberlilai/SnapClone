@@ -131,7 +131,6 @@ document.addEventListener('DOMContentLoaded', () => {
     let syncSingleDlProgressLanguage = null;
     let activeYtRecoveryState = null;
     let ytRecoveryRenderFn = null;
-    let ytRecoveryCopyTimer = null;
     let desktopHighlightTimer = null;
     let activeSingleDlCleanup = null;
     let deskMacArch = 'arm64';
@@ -359,7 +358,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // --- 2. COMMON UTILS ---
     const ytErrorRecoveryCard = document.getElementById('ytErrorRecoveryCard');
-    const ercStatusTag = document.getElementById('ercStatusTag');
     const ercPlatformTag = document.getElementById('ercPlatformTag');
     const ercTitle = document.getElementById('ercTitle');
     const ercDesc = document.getElementById('ercDesc');
@@ -369,9 +367,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const ercActionsRow = document.getElementById('ercActionsRow');
     const ercPrimaryBtn = document.getElementById('ercPrimaryBtn');
     const ercPrimaryLabel = document.getElementById('ercPrimaryLabel');
-    const ercCopyBtn = document.getElementById('ercCopyBtn');
-    const ercCopyLabel = document.getElementById('ercCopyLabel');
-    const ercRetryBtn = document.getElementById('ercRetryBtn');
     const ercCloseBtn = document.getElementById('ercCloseBtn');
     const ercFooterNote = document.getElementById('ercFooterNote');
 
@@ -982,9 +977,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
         ytErrorRecoveryCard.classList.toggle('is-unavailable', isUnavailable);
 
-        if (ercStatusTag) {
-            ercStatusTag.textContent = window.t(isUnavailable ? 'ytErrTagUnavailable' : 'ytErrTagLimited');
-        }
         if (ercPlatformTag) {
             const platformKeyMap = {
                 yt_bot_check: 'ytErrPlatformBot',
@@ -1029,11 +1021,11 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         }
 
+        if (ercActionsRow) {
+            ercActionsRow.classList.toggle('hidden', isUnavailable);
+        }
         if (ercPrimaryBtn) {
             ercPrimaryBtn.classList.toggle('hidden', isUnavailable);
-        }
-        if (ercCopyBtn) {
-            ercCopyBtn.classList.toggle('hidden', isUnavailable || isMobile);
         }
         if (!isUnavailable && ercPrimaryLabel) {
             ercPrimaryLabel.textContent = window.t(isMobile ? 'ytErrCtaMobile' : getDesktopPrimaryCtaKey());
@@ -1089,35 +1081,6 @@ document.addEventListener('DOMContentLoaded', () => {
             renderYouTubeErrorRecoveryCard();
             if (!isMobileRecoveryViewport()) {
                 focusDesktopAppSection();
-            }
-        });
-    }
-
-    if (ercCopyBtn) {
-        ercCopyBtn.addEventListener('click', async () => {
-            if (!activeYtRecoveryState) return;
-            const copied = await copyTextToClipboard(activeYtRecoveryState.url);
-            if (!copied) return;
-            activeYtRecoveryState.copiedFooter = true;
-            renderYouTubeErrorRecoveryCard();
-            ercCopyBtn.classList.add('is-copied');
-            if (ercCopyLabel) ercCopyLabel.textContent = window.t('ytErrCopiedLink');
-            if (ytRecoveryCopyTimer) clearTimeout(ytRecoveryCopyTimer);
-            ytRecoveryCopyTimer = setTimeout(() => {
-                ercCopyBtn.classList.remove('is-copied');
-                if (ercCopyLabel) ercCopyLabel.textContent = window.t('ytErrCopyLink');
-            }, 2200);
-        });
-    }
-
-    if (ercRetryBtn) {
-        ercRetryBtn.addEventListener('click', () => {
-            const action = activeYtRecoveryState ? activeYtRecoveryState.retryAction : 'extract';
-            hideMainErrorDisplays();
-            if (action === 'subtitles' && typeof fetchAndRenderSubtitles === 'function') {
-                fetchAndRenderSubtitles();
-            } else if (extractBtn) {
-                extractBtn.click();
             }
         });
     }

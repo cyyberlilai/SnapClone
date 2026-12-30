@@ -101,18 +101,23 @@ class TestYouTubeErrorClassification(unittest.TestCase):
 
 
 class TestYouTubeRecoveryFrontendAssets(unittest.TestCase):
-    def test_index_html_contains_recovery_card_without_cookies_retry(self):
+    def test_index_html_contains_recovery_card_without_redundant_buttons(self):
         with open(os.path.join(REPO_ROOT, "static", "index.html"), "r", encoding="utf-8") as fh:
             html = fh.read()
         for elem_id in (
             "ytErrorRecoveryCard",
+            "ercPlatformTag",
             "ercPrimaryBtn",
-            "ercCopyBtn",
-            "ercRetryBtn",
             "ercTechDetails",
         ):
             self.assertIn(f'id="{elem_id}"', html)
-        self.assertNotIn("ercCookiesBtn", html)
+        for removed_id in (
+            "ercStatusTag",
+            "ercCopyBtn",
+            "ercRetryBtn",
+            "ercCookiesBtn",
+        ):
+            self.assertNotIn(f'id="{removed_id}"', html)
         self.assertNotIn("同步 Cookies 后重试", html)
 
     def test_i18n_keys_match_between_zh_and_en(self):

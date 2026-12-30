@@ -25,7 +25,7 @@
     <meta name="twitter:title" content="SnapClone - 专业万能视频解析下载">
     <meta name="twitter:description" content="支持 1000+ 平台原画视频、无损 FFmpeg 合流、高品质 MP3、AI 字幕提取及批量打包下载。">
     <meta name="twitter:image" content="/static/img/og-cover.png?v=1">
-    <link rel="stylesheet" href="/static/style.css?v=117">
+    <link rel="stylesheet" href="/static/style.css?v=119">
     <script>
         (function() {
             const theme = localStorage.getItem('snapclone_theme') || 'light';
@@ -239,11 +239,10 @@
                         </span>
                         <div class="erc-copy-wrap">
                             <div class="erc-title-row">
-                                <span id="ercStatusTag" class="erc-tag" data-i18n="ytErrTagLimited">网页解析受限</span>
                                 <span id="ercPlatformTag" class="erc-platform-pill" data-i18n="ytErrPlatformBot">YouTube 风控拦截</span>
                             </div>
-                            <h3 id="ercTitle" class="erc-title" data-i18n="ytErrTitleBlocked">网页端暂无法直接解析，请使用桌面端下载</h3>
-                            <p id="ercDesc" class="erc-desc" data-i18n="ytErrDescBlocked">改用 SnapClone 桌面端本地直连即可下载原画视频与播放列表。</p>
+                            <h3 id="ercTitle" class="erc-title" data-i18n="ytErrTitleBlocked">网页端暂无法解析该视频</h3>
+                            <p id="ercDesc" class="erc-desc" data-i18n="ytErrDescBlocked">改用桌面端本地直连即可稳定下载。</p>
                             <details id="ercTechDetails" class="erc-tech-details hidden">
                                 <summary id="ercTechSummary" class="erc-tech-pill"></summary>
                                 <pre id="ercTechRaw" class="erc-tech-raw"></pre>
@@ -261,20 +260,6 @@
                             <line x1="12" y1="17" x2="12" y2="21"></line>
                         </svg>
                         <span id="ercPrimaryLabel">桌面端下载</span>
-                    </button>
-                    <button type="button" id="ercCopyBtn" class="erc-btn-secondary">
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <rect width="14" height="14" x="8" y="8" rx="2" ry="2"></rect>
-                            <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path>
-                        </svg>
-                        <span id="ercCopyLabel" data-i18n="ytErrCopyLink">复制视频链接</span>
-                    </button>
-                    <button type="button" id="ercRetryBtn" class="erc-btn-ghost">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <polyline points="23 4 23 10 17 10"></polyline>
-                            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
-                        </svg>
-                        <span id="ercRetryLabel" data-i18n="ytErrRetry">重试网页解析</span>
                     </button>
                 </div>
 
