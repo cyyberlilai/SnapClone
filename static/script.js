@@ -369,7 +369,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const ercActionsRow = document.getElementById('ercActionsRow');
     const ercPrimaryBtn = document.getElementById('ercPrimaryBtn');
     const ercPrimaryLabel = document.getElementById('ercPrimaryLabel');
-    const ercPrimarySub = document.getElementById('ercPrimarySub');
     const ercCopyBtn = document.getElementById('ercCopyBtn');
     const ercCopyLabel = document.getElementById('ercCopyLabel');
     const ercRetryBtn = document.getElementById('ercRetryBtn');
@@ -842,20 +841,19 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    function focusDesktopAppSection() {
+        const deskEl = document.getElementById('desktopAppSection');
+        if (!deskEl) return;
+        deskEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        deskEl.classList.add('is-highlighted');
+        if (desktopHighlightTimer) clearTimeout(desktopHighlightTimer);
+        desktopHighlightTimer = setTimeout(() => {
+            deskEl.classList.remove('is-highlighted');
+        }, 1700);
+    }
+
     if (mediaPartDesktopBtn) {
-        mediaPartDesktopBtn.addEventListener('click', () => {
-            const deskEl = document.getElementById('desktopAppSection');
-            if (deskEl) {
-                deskEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                deskEl.classList.remove('is-highlighted');
-                void deskEl.offsetWidth;
-                deskEl.classList.add('is-highlighted');
-                if (desktopHighlightTimer) clearTimeout(desktopHighlightTimer);
-                desktopHighlightTimer = setTimeout(() => {
-                    deskEl.classList.remove('is-highlighted');
-                }, 1700);
-            }
-        });
+        mediaPartDesktopBtn.addEventListener('click', focusDesktopAppSection);
     }
 
     if (mediaPartSelect) {
@@ -1022,9 +1020,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (ercTechDetails && ercTechSummary && ercTechRaw) {
             const cleanedRaw = String(rawError || '').trim();
             if (cleanedRaw) {
-                const oneLine = cleanedRaw.replace(/\s+/g, ' ').trim();
-                const shortSnippet = oneLine.length > 72 ? `${oneLine.slice(0, 72)}...` : oneLine;
-                ercTechSummary.textContent = `▸ ${window.t('ytErrTechPrefix')}${shortSnippet}`;
+                ercTechSummary.textContent = `▸ ${window.t('ytErrTechPrefix')}`;
                 ercTechRaw.textContent = cleanedRaw;
                 ercTechDetails.open = false;
                 ercTechDetails.classList.remove('hidden');
@@ -1039,15 +1035,14 @@ document.addEventListener('DOMContentLoaded', () => {
         if (ercCopyBtn) {
             ercCopyBtn.classList.toggle('hidden', isUnavailable || isMobile);
         }
-        if (!isUnavailable) {
-            if (ercPrimaryLabel) {
-                ercPrimaryLabel.textContent = window.t(isMobile ? 'ytErrCtaMobile' : getDesktopPrimaryCtaKey());
-            }
-            if (ercPrimarySub) {
-                ercPrimarySub.textContent = window.t(isMobile ? 'ytErrCtaSubWinMac' : 'ytErrCtaSubAutoCopy');
-            }
+        if (!isUnavailable && ercPrimaryLabel) {
+            ercPrimaryLabel.textContent = window.t(isMobile ? 'ytErrCtaMobile' : getDesktopPrimaryCtaKey());
         }
 
+        const ercFooterNoteWrap = document.getElementById('ercFooterNoteWrap');
+        if (ercFooterNoteWrap) {
+            ercFooterNoteWrap.classList.toggle('hidden', !copiedFooter && !isUnavailable);
+        }
         if (ercFooterNote) {
             if (isUnavailable) {
                 ercFooterNote.textContent = window.t('ytErrFooterUnavailable');
@@ -1093,17 +1088,7 @@ document.addEventListener('DOMContentLoaded', () => {
             activeYtRecoveryState.copiedFooter = true;
             renderYouTubeErrorRecoveryCard();
             if (!isMobileRecoveryViewport()) {
-                const deskEl = document.getElementById('desktopAppSection');
-                if (deskEl) {
-                    deskEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                    deskEl.classList.remove('is-highlighted');
-                    void deskEl.offsetWidth;
-                    deskEl.classList.add('is-highlighted');
-                    if (desktopHighlightTimer) clearTimeout(desktopHighlightTimer);
-                    desktopHighlightTimer = setTimeout(() => {
-                        deskEl.classList.remove('is-highlighted');
-                    }, 1700);
-                }
+                focusDesktopAppSection();
             }
         });
     }

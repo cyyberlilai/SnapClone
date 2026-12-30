@@ -25,15 +25,15 @@
     <meta name="twitter:title" content="SnapClone - 专业万能视频解析下载">
     <meta name="twitter:description" content="支持 1000+ 平台原画视频、无损 FFmpeg 合流、高品质 MP3、AI 字幕提取及批量打包下载。">
     <meta name="twitter:image" content="/static/img/og-cover.png?v=1">
-    <link rel="stylesheet" href="/static/style.css?v=115">
+    <link rel="stylesheet" href="/static/style.css?v=117">
     <script>
         (function() {
             const theme = localStorage.getItem('snapclone_theme') || 'light';
             if (theme === 'dark') document.documentElement.classList.add('dark-mode');
         })();
     </script>
-    <script src="/static/i18n.js?v=73" defer></script>
-    <script src="/static/script.js?v=65" defer></script>
+    <script src="/static/i18n.js?v=76" defer></script>
+    <script src="/static/script.js?v=67" defer></script>
 </head>
 <body>
     <!-- Background Ethereal Blobs -->
@@ -242,8 +242,8 @@
                                 <span id="ercStatusTag" class="erc-tag" data-i18n="ytErrTagLimited">网页解析受限</span>
                                 <span id="ercPlatformTag" class="erc-platform-pill" data-i18n="ytErrPlatformBot">YouTube 风控拦截</span>
                             </div>
-                            <h3 id="ercTitle" class="erc-title" data-i18n="ytErrTitleBlocked">当前网页服务器暂无法直接解析此 YouTube 视频</h3>
-                            <p id="ercDesc" class="erc-desc" data-i18n="ytErrDescBlocked">YouTube 对云端共用 IP 触发了人机验证或频控限制。改用桌面端本地网络直连，通常即可正常下载原画视频。</p>
+                            <h3 id="ercTitle" class="erc-title" data-i18n="ytErrTitleBlocked">网页端暂无法直接解析，请使用桌面端下载</h3>
+                            <p id="ercDesc" class="erc-desc" data-i18n="ytErrDescBlocked">改用 SnapClone 桌面端本地直连即可下载原画视频与播放列表。</p>
                             <details id="ercTechDetails" class="erc-tech-details hidden">
                                 <summary id="ercTechSummary" class="erc-tech-pill"></summary>
                                 <pre id="ercTechRaw" class="erc-tech-raw"></pre>
@@ -260,8 +260,7 @@
                             <line x1="8" y1="21" x2="16" y2="21"></line>
                             <line x1="12" y1="17" x2="12" y2="21"></line>
                         </svg>
-                        <span id="ercPrimaryLabel">前往桌面端下载此视频</span>
-                        <span id="ercPrimarySub" class="erc-btn-primary-sub">自动复制链接</span>
+                        <span id="ercPrimaryLabel">桌面端下载</span>
                     </button>
                     <button type="button" id="ercCopyBtn" class="erc-btn-secondary">
                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -279,9 +278,9 @@
                     </button>
                 </div>
 
-                <div id="ercFooterNoteWrap" class="erc-footer-note">
+                <div id="ercFooterNoteWrap" class="erc-footer-note hidden">
                     <span class="erc-footer-dot" aria-hidden="true"></span>
-                    <span id="ercFooterNote" data-i18n="ytErrFooterDesktop">已为您准备桌面端渠道：点击主按钮将自动复制当前链接并跳转到底部桌面端下载区，打开桌面端后可直接粘贴并支持 4K 合流。</span>
+                    <span id="ercFooterNote" data-i18n="ytErrFooterDesktop">点击主按钮将自动复制链接并定位到下方桌面端。</span>
                 </div>
             </div>
 

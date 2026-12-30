@@ -396,13 +396,6 @@ main section[id],
     transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
-/* Defer layout/paint of heavy below-the-fold showcase cards until scrolled near viewport */
-#desktopAppSection,
-#extensionSection {
-    content-visibility: auto;
-    contain-intrinsic-size: auto 460px;
-}
-
 .main-search-card {
     margin-bottom: 2.25rem;
 }
@@ -4524,14 +4517,6 @@ main section[id],
     box-shadow: 0 10px 24px rgba(245, 158, 11, 0.34);
 }
 
-.erc-btn-primary-sub {
-    padding: 0.12rem 0.45rem;
-    border-radius: 999px;
-    background: rgba(24, 24, 27, 0.14);
-    font-size: 0.68rem;
-    font-weight: 700;
-}
-
 .erc-btn-secondary {
     display: inline-flex;
     align-items: center;
@@ -4628,20 +4613,18 @@ main section[id],
     margin-top: 0.42rem;
 }
 
-@keyframes desktopShowcaseFocus {
-    0% {
-        box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.5);
-    }
-    40% {
-        box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.42), 0 22px 48px rgba(245, 158, 11, 0.18);
-    }
-    100% {
-        box-shadow: var(--shadow-lg);
-    }
+.desktop-showcase {
+    transition: background-color 0.2s ease, border-color 0.35s ease, box-shadow 0.35s ease;
 }
 
 .desktop-showcase.is-highlighted {
-    animation: desktopShowcaseFocus 1.6s ease-out;
+    border-color: rgba(245, 158, 11, 0.72);
+    box-shadow: var(--shadow-lg), var(--inner-shadow), 0 0 0 4px rgba(245, 158, 11, 0.26);
+}
+
+:root.dark-mode .desktop-showcase.is-highlighted {
+    border-color: rgba(250, 204, 21, 0.72);
+    box-shadow: var(--shadow-lg), var(--inner-shadow), 0 0 0 4px rgba(250, 204, 21, 0.22);
 }
 
 .media-part-btn.is-primary {
