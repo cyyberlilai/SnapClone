@@ -98,6 +98,8 @@ document.addEventListener('DOMContentLoaded', () => {
     let lastExtractedInputUrl = '';
     let currentMediaTitle = 'video';
     let currentPartsState = null;
+    let cachedCollectionParts = null;
+    let playlistPreviewSeq = 0;
     let partBatchFeedbackTimer = null;
     let subtitleTracks = [];
     let subtitleContent = { cues: [], plain_text: '', srt_text: '', vtt_text: '' };
@@ -118,6 +120,10 @@ document.addEventListener('DOMContentLoaded', () => {
     let videoBatchPanel = null;
     let syncBatchCardUi = null;
     let syncSingleDlProgressLanguage = null;
+    let activeYtRecoveryState = null;
+    let ytRecoveryRenderFn = null;
+    let ytRecoveryCopyTimer = null;
+    let desktopHighlightTimer = null;
     let activeSingleDlCleanup = null;
     let deskMacArch = 'arm64';
     const deskCtaRow = document.getElementById('deskCtaRow');
@@ -179,6 +185,9 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         if (typeof currentPartsState !== 'undefined' && currentPartsState && typeof renderPartsBar === 'function') {
             renderPartsBar(currentPartsState);
+        }
+        if (typeof ytRecoveryRenderFn === 'function' && activeYtRecoveryState) {
+            ytRecoveryRenderFn();
         }
         if (lang === 'zh') {
             langBoxPrimary.textContent = '中';
@@ -336,7 +345,36 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // --- 2. COMMON UTILS ---
+    const ytErrorRecoveryCard = document.getElementById('ytErrorRecoveryCard');
+    const ercStatusTag = document.getElementById('ercStatusTag');
+    const ercPlatformTag = document.getElementById('ercPlatformTag');
+    const ercTitle = document.getElementById('ercTitle');
+    const ercDesc = document.getElementById('ercDesc');
+    const ercTechDetails = document.getElementById('ercTechDetails');
+    const ercTechSummary = document.getElementById('ercTechSummary');
+    const ercTechRaw = document.getElementById('ercTechRaw');
+    const ercActionsRow = document.getElementById('ercActionsRow');
+    const ercPrimaryBtn = document.getElementById('ercPrimaryBtn');
+    const ercPrimaryLabel = document.getElementById('ercPrimaryLabel');
+    const ercPrimarySub = document.getElementById('ercPrimarySub');
+    const ercCopyBtn = document.getElementById('ercCopyBtn');
+    const ercCopyLabel = document.getElementById('ercCopyLabel');
+    const ercRetryBtn = document.getElementById('ercRetryBtn');
+    const ercCloseBtn = document.getElementById('ercCloseBtn');
+    const ercFooterNote = document.getElementById('ercFooterNote');
+
+    function hideMainErrorDisplays() {
+        const errEl = document.getElementById('error');
+        if (errEl) errEl.classList.add('hidden');
+        if (ytErrorRecoveryCard) ytErrorRecoveryCard.classList.add('hidden');
+        activeYtRecoveryState = null;
+    }
+
     function showError(msg, elId = 'error') {
+        if (elId === 'error' && ytErrorRecoveryCard) {
+            ytErrorRecoveryCard.classList.add('hidden');
+            activeYtRecoveryState = null;
+        }
         const el = document.getElementById(elId);
         const iconSvg = `
             <svg viewBox="0 0 24 24" style="width: 1.2rem; height: 1.2rem; flex-shrink: 0;" xmlns="http://www.w3.org/2000/svg">
@@ -346,6 +384,32 @@ document.addEventListener('DOMContentLoaded', () => {
         `;
         el.innerHTML = `${iconSvg} <span>${msg}</span>`;
         el.classList.remove('hidden');
+    }
+
+    async function copyTextToClipboard(text) {
+        const val = String(text || '').trim();
+        if (!val) return false;
+        try {
+            if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+                await navigator.clipboard.writeText(val);
+                return true;
+            }
+        } catch (_) {}
+        try {
+            const ta = document.createElement('textarea');
+            ta.value = val;
+            ta.setAttribute('readonly', '');
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            ta.style.pointerEvents = 'none';
+            document.body.appendChild(ta);
+            ta.select();
+            const ok = document.execCommand('copy');
+            document.body.removeChild(ta);
+            return Boolean(ok);
+        } catch (_) {
+            return false;
+        }
     }
 
     async function triggerDownload(url, filename) {
@@ -396,7 +460,12 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     if (mobileSearchQuery) {
-        const onViewportChange = () => setSearchMode(currentSearchMode);
+        const onViewportChange = () => {
+            setSearchMode(currentSearchMode);
+            if (typeof ytRecoveryRenderFn === 'function' && activeYtRecoveryState) {
+                ytRecoveryRenderFn();
+            }
+        };
         if (typeof mobileSearchQuery.addEventListener === 'function') {
             mobileSearchQuery.addEventListener('change', onViewportChange);
         } else if (typeof mobileSearchQuery.addListener === 'function') {
@@ -434,6 +503,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const mediaPartSelect = document.getElementById('mediaPartSelect');
     const mediaPartAddBatchBtn = document.getElementById('mediaPartAddBatchBtn');
     const mediaPartDownloadAllBtn = document.getElementById('mediaPartDownloadAllBtn');
+    const mediaPartDesktopBtn = document.getElementById('mediaPartDesktopBtn');
 
     function formatMediaDuration(val) {
         if (typeof val === 'string' && val.includes(':')) {
@@ -582,36 +652,132 @@ document.addEventListener('DOMContentLoaded', () => {
     function renderPartsBar(parts) {
         if (!mediaPartBar || !mediaPartSelect || !mediaPartBadge) return;
         const items = parts && Array.isArray(parts.items) ? parts.items : [];
-        if (items.length <= 1) {
+        const isLoading = Boolean(parts && parts.loading);
+        const isFallback = Boolean(parts && parts.fallbackOnly && parts.playlist_url);
+
+        if (items.length <= 1 && !isLoading && !isFallback) {
             currentPartsState = null;
             mediaPartBar.classList.add('hidden');
             mediaPartSelect.innerHTML = '';
             return;
         }
+
         currentPartsState = parts;
-        const curr = Number(parts.current_index || 1);
-        const total = Number(parts.total || items.length);
-        mediaPartBadge.textContent = (window.t('mediaPartBadgeTpl') || '多 P 合集 · 当前 P{curr} / 共 {total} P')
-            .replace('{curr}', String(curr))
-            .replace('{total}', String(total));
-        mediaPartSelect.innerHTML = '';
-        items.forEach((it) => {
-            const opt = document.createElement('option');
-            opt.value = it.url;
-            const partTitle = (it.title || `P${it.index}`).trim();
-            opt.textContent = `P${it.index} · ${partTitle}${formatPartDuration(it.duration)}`;
-            if (Number(it.index) === curr) opt.selected = true;
-            mediaPartSelect.appendChild(opt);
-        });
-        if (mediaPartDownloadAllBtn) {
-            const dlTpl = window.t('mediaPartDownloadAllBtn') || '全部下载 ({count} P)';
-            mediaPartDownloadAllBtn.textContent = dlTpl.replace('{count}', String(total));
+        const isYouTube = Boolean(parts && (parts.kind === 'youtube_playlist' || parts.playlist_url));
+
+        if (items.length > 1) {
+            const curr = Number(parts.current_index || 1);
+            const total = Number(parts.total || items.length);
+            const badgeKey = isYouTube ? 'ytPlaylistBadgeTpl' : 'mediaPartBadgeTpl';
+            const badgeFallback = isYouTube ? '合集 · 当前 P{curr} / 共 {total} P' : '多 P 合集 · 当前 P{curr} / 共 {total} P';
+            mediaPartBadge.textContent = (window.t(badgeKey) || badgeFallback)
+                .replace('{curr}', String(curr))
+                .replace('{total}', String(total));
+
+            mediaPartSelect.innerHTML = '';
+            items.forEach((it) => {
+                const opt = document.createElement('option');
+                opt.value = it.url;
+                const partTitle = (it.title || `P${it.index}`).trim();
+                opt.textContent = `P${it.index} · ${partTitle}${formatPartDuration(it.duration)}`;
+                if (Number(it.index) === curr) opt.selected = true;
+                mediaPartSelect.appendChild(opt);
+            });
+            mediaPartSelect.classList.remove('hidden');
+
+            if (mediaPartDownloadAllBtn) {
+                const dlKey = isYouTube ? 'ytPlaylistDownloadAllBtn' : 'mediaPartDownloadAllBtn';
+                const dlTpl = window.t(dlKey) || '全部下载 ({count} P)';
+                mediaPartDownloadAllBtn.textContent = dlTpl.replace('{count}', String(items.length));
+                mediaPartDownloadAllBtn.classList.remove('hidden');
+            }
+            if (mediaPartAddBatchBtn) {
+                mediaPartAddBatchBtn.classList.remove('is-added', 'hidden');
+                mediaPartAddBatchBtn.textContent = window.t('mediaPartAddBatchBtn') || '加入批量';
+            }
+        } else {
+            mediaPartSelect.innerHTML = '';
+            mediaPartSelect.classList.add('hidden');
+            mediaPartBadge.textContent = window.t(isLoading ? 'ytPlaylistLoading' : 'ytPlaylistFallbackNote');
+            if (mediaPartAddBatchBtn) mediaPartAddBatchBtn.classList.add('hidden');
+            if (mediaPartDownloadAllBtn) mediaPartDownloadAllBtn.classList.add('hidden');
         }
-        if (mediaPartAddBatchBtn) {
-            mediaPartAddBatchBtn.classList.remove('is-added');
-            mediaPartAddBatchBtn.textContent = window.t('mediaPartAddBatchBtn') || '加入批量';
+
+        if (mediaPartDesktopBtn) {
+            mediaPartDesktopBtn.classList.toggle('hidden', !isYouTube);
+            mediaPartDesktopBtn.textContent = window.t('mediaPartDesktopBtn') || '桌面端下载';
         }
         mediaPartBar.classList.remove('hidden');
+    }
+
+    function extractCollectionVideoKey(rawUrl) {
+        const str = String(rawUrl || '').trim();
+        if (!str) return '';
+        try {
+            const parsed = new URL(str);
+            const host = (parsed.hostname || '').toLowerCase();
+            if (isYouTubeHost(host)) {
+                const path = (parsed.pathname || '').replace(/^\/+/, '');
+                if (host.endsWith('youtu.be') && path) return `yt:${path.split('/')[0]}`;
+                const v = parsed.searchParams.get('v');
+                if (v) return `yt:${v.trim()}`;
+            }
+            if (host.includes('bilibili.com')) {
+                const bvMatch = parsed.pathname.match(/\b(BV[0-9A-Za-z]{10})\b/);
+                if (bvMatch) {
+                    const p = parsed.searchParams.get('p');
+                    return p ? `bili:${bvMatch[1]}:p${p}` : `bili:${bvMatch[1]}`;
+                }
+            }
+        } catch (_) {}
+        return str;
+    }
+
+    function findMatchingCollectionItem(items, targetUrl) {
+        if (!Array.isArray(items) || !items.length) return null;
+        const targetStr = String(targetUrl || '').trim();
+        const targetKey = extractCollectionVideoKey(targetStr);
+        return items.find((it) => {
+            if (!it || !it.url) return false;
+            if (it.url === targetStr) return true;
+            const itemKey = extractCollectionVideoKey(it.url);
+            if (itemKey && targetKey && itemKey === targetKey) return true;
+            if (itemKey.startsWith('bili:') && targetKey.startsWith('bili:')) {
+                return itemKey.split(':p')[0] === targetKey.split(':p')[0] && !itemKey.includes(':p');
+            }
+            return false;
+        }) || null;
+    }
+
+    async function hydrateYouTubePlaylistBar(rawInputUrl, cleanedVideoUrl, playlistHint, requestSeq) {
+        if (!playlistHint || !playlistHint.playlist_url) return;
+        try {
+            const resp = await fetch('/api/playlist-preview', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    url: rawInputUrl,
+                    current_url: cleanedVideoUrl,
+                }),
+            });
+            if (requestSeq !== playlistPreviewSeq) return;
+            const data = await resp.json().catch(() => ({}));
+            if (requestSeq !== playlistPreviewSeq) return;
+
+            if (resp.ok && data.success && data.parts && Array.isArray(data.parts.items) && data.parts.items.length > 1) {
+                cachedCollectionParts = data.parts;
+                renderPartsBar(data.parts);
+                return;
+            }
+        } catch (_) {
+            if (requestSeq !== playlistPreviewSeq) return;
+        }
+        renderPartsBar({
+            kind: 'youtube_playlist',
+            fallbackOnly: true,
+            playlist_url: playlistHint.playlist_url,
+            items: [],
+        });
     }
 
     function populateBatchFromParts() {
@@ -663,6 +829,22 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    if (mediaPartDesktopBtn) {
+        mediaPartDesktopBtn.addEventListener('click', () => {
+            const deskEl = document.getElementById('desktopAppSection');
+            if (deskEl) {
+                deskEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                deskEl.classList.remove('is-highlighted');
+                void deskEl.offsetWidth;
+                deskEl.classList.add('is-highlighted');
+                if (desktopHighlightTimer) clearTimeout(desktopHighlightTimer);
+                desktopHighlightTimer = setTimeout(() => {
+                    deskEl.classList.remove('is-highlighted');
+                }, 1700);
+            }
+        });
+    }
+
     if (mediaPartSelect) {
         mediaPartSelect.addEventListener('change', () => {
             const nextUrl = mediaPartSelect.value;
@@ -678,24 +860,381 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const urlClearBtn = document.getElementById('urlClearBtn');
 
+    function isYouTubeHost(hostname) {
+        const h = String(hostname || '').trim().toLowerCase();
+        return (
+            h === 'youtu.be'
+            || h.endsWith('.youtu.be')
+            || h === 'youtube.com'
+            || h.endsWith('.youtube.com')
+            || h === 'youtube-nocookie.com'
+            || h.endsWith('.youtube-nocookie.com')
+        );
+    }
+
+    function isYouTubeUrl(rawUrl) {
+        const trimmed = String(rawUrl || '').trim();
+        if (!trimmed) return false;
+        try {
+            const candidate = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+            const parsed = new URL(candidate);
+            return isYouTubeHost(parsed.hostname);
+        } catch (_) {
+            return false;
+        }
+    }
+
+    function classifyYouTubeClientError(rawUrl, rawError, backendCode = '', backendSuggestDesktop = undefined) {
+        if (!isYouTubeUrl(rawUrl)) return null;
+        const raw = String(rawError || '').trim();
+        const low = raw.toLowerCase();
+        if (
+            /is not a valid url/i.test(low)
+            || /only http:\/\/ and https:\/\/ urls are supported/i.test(low)
+        ) {
+            return null;
+        }
+
+        const code = String(backendCode || '').trim();
+        if (code === 'yt_unavailable' || backendSuggestDesktop === false) {
+            return { code: 'yt_unavailable', suggestDesktop: false };
+        }
+        if (code === 'yt_bot_check' || code === 'yt_rate_limit' || code === 'yt_login_required' || code === 'yt_blocked') {
+            return { code, suggestDesktop: true };
+        }
+
+        if (
+            low.includes('video unavailable')
+            || low.includes('this video is unavailable')
+            || low.includes('private video')
+            || low.includes('this video is private')
+            || low.includes('video has been removed')
+            || low.includes('has been terminated')
+            || low.includes('is no longer available')
+            || low.includes('does not exist')
+        ) {
+            return { code: 'yt_unavailable', suggestDesktop: false };
+        }
+        if (
+            low.includes("confirm you're not a bot")
+            || low.includes('confirm you’re not a bot')
+            || low.includes('not a bot')
+            || low.includes('po token')
+            || low.includes('http error 403')
+            || low.includes('403 forbidden')
+        ) {
+            return { code: 'yt_bot_check', suggestDesktop: true };
+        }
+        if (
+            low.includes('429')
+            || low.includes('too many requests')
+            || low.includes('rate limit')
+            || low.includes('ratelimit')
+        ) {
+            return { code: 'yt_rate_limit', suggestDesktop: true };
+        }
+        if (
+            low.includes('confirm your age')
+            || low.includes('age-restricted')
+            || low.includes('members-only')
+            || low.includes('join this channel')
+            || low.includes('login_required')
+            || low.includes('cookies')
+            || low.includes('sign in')
+        ) {
+            return { code: 'yt_login_required', suggestDesktop: true };
+        }
+        return { code: 'yt_blocked', suggestDesktop: true };
+    }
+
+    function isMobileRecoveryViewport() {
+        const narrow = Boolean(mobileSearchQuery && mobileSearchQuery.matches);
+        const mobileUa = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent || '');
+        return narrow || mobileUa;
+    }
+
+    function getDesktopPrimaryCtaKey() {
+        const ua = navigator.userAgent || '';
+        if (/Macintosh|Mac OS X/i.test(ua)) return 'ytErrCtaMac';
+        if (/Windows|Win64|WOW64/i.test(ua)) return 'ytErrCtaWin';
+        return 'ytErrCtaDesktop';
+    }
+
+    function renderYouTubeErrorRecoveryCard() {
+        if (!ytErrorRecoveryCard || !activeYtRecoveryState) return;
+        const { errorCode, suggestDesktop, rawError, copiedFooter } = activeYtRecoveryState;
+        const isMobile = isMobileRecoveryViewport();
+        const isUnavailable = !suggestDesktop || errorCode === 'yt_unavailable';
+
+        ytErrorRecoveryCard.classList.toggle('is-unavailable', isUnavailable);
+
+        if (ercStatusTag) {
+            ercStatusTag.textContent = window.t(isUnavailable ? 'ytErrTagUnavailable' : 'ytErrTagLimited');
+        }
+        if (ercPlatformTag) {
+            const platformKeyMap = {
+                yt_bot_check: 'ytErrPlatformBot',
+                yt_rate_limit: 'ytErrPlatformRateLimit',
+                yt_login_required: 'ytErrPlatformLogin',
+                yt_unavailable: 'ytErrPlatformUnavailable',
+                yt_blocked: 'ytErrPlatformBlocked',
+            };
+            ercPlatformTag.textContent = window.t(platformKeyMap[errorCode] || 'ytErrPlatformBlocked');
+        }
+        if (ercTitle) {
+            const titleKeyMap = {
+                yt_rate_limit: 'ytErrTitleRateLimit',
+                yt_login_required: 'ytErrTitleLogin',
+                yt_unavailable: 'ytErrTitleUnavailable',
+            };
+            ercTitle.textContent = window.t(titleKeyMap[errorCode] || 'ytErrTitleBlocked');
+        }
+        if (ercDesc) {
+            if (isUnavailable) {
+                ercDesc.textContent = window.t('ytErrDescUnavailable');
+            } else if (isMobile) {
+                ercDesc.textContent = window.t('ytErrDescMobile');
+            } else if (errorCode === 'yt_rate_limit') {
+                ercDesc.textContent = window.t('ytErrDescRateLimit');
+            } else if (errorCode === 'yt_login_required') {
+                ercDesc.textContent = window.t('ytErrDescLogin');
+            } else {
+                ercDesc.textContent = window.t('ytErrDescBlocked');
+            }
+        }
+
+        if (ercTechDetails && ercTechSummary && ercTechRaw) {
+            const cleanedRaw = String(rawError || '').trim();
+            if (cleanedRaw) {
+                const oneLine = cleanedRaw.replace(/\s+/g, ' ').trim();
+                const shortSnippet = oneLine.length > 72 ? `${oneLine.slice(0, 72)}...` : oneLine;
+                ercTechSummary.textContent = `▸ ${window.t('ytErrTechPrefix')}${shortSnippet}`;
+                ercTechRaw.textContent = cleanedRaw;
+                ercTechDetails.open = false;
+                ercTechDetails.classList.remove('hidden');
+            } else {
+                ercTechDetails.classList.add('hidden');
+            }
+        }
+
+        if (ercPrimaryBtn) {
+            ercPrimaryBtn.classList.toggle('hidden', isUnavailable);
+        }
+        if (ercCopyBtn) {
+            ercCopyBtn.classList.toggle('hidden', isUnavailable || isMobile);
+        }
+        if (!isUnavailable) {
+            if (ercPrimaryLabel) {
+                ercPrimaryLabel.textContent = window.t(isMobile ? 'ytErrCtaMobile' : getDesktopPrimaryCtaKey());
+            }
+            if (ercPrimarySub) {
+                ercPrimarySub.textContent = window.t(isMobile ? 'ytErrCtaSubWinMac' : 'ytErrCtaSubAutoCopy');
+            }
+        }
+
+        if (ercFooterNote) {
+            if (isUnavailable) {
+                ercFooterNote.textContent = window.t('ytErrFooterUnavailable');
+            } else if (copiedFooter) {
+                ercFooterNote.textContent = window.t(isMobile ? 'ytErrFooterMobileCopied' : 'ytErrFooterDesktopCopied');
+            } else {
+                ercFooterNote.textContent = window.t(isMobile ? 'ytErrFooterMobile' : 'ytErrFooterDesktop');
+            }
+        }
+
+        ytErrorRecoveryCard.classList.remove('hidden');
+    }
+    ytRecoveryRenderFn = renderYouTubeErrorRecoveryCard;
+
+    function showYouTubeErrorRecovery({ url, rawError, errorCode = '', suggestDesktop = undefined, retryAction = 'extract' }) {
+        if (!ytErrorRecoveryCard) {
+            showError(window.t('errParseFail') + formatExtractErrorMessage(rawError));
+            return false;
+        }
+        const classified = classifyYouTubeClientError(url, rawError, errorCode, suggestDesktop);
+        if (!classified) return false;
+
+        const errEl = document.getElementById('error');
+        if (errEl) errEl.classList.add('hidden');
+
+        activeYtRecoveryState = {
+            url: String(url || '').trim(),
+            rawError: String(rawError || '').trim(),
+            errorCode: classified.code,
+            suggestDesktop: classified.suggestDesktop,
+            retryAction,
+            copiedFooter: false,
+        };
+        renderYouTubeErrorRecoveryCard();
+        ytErrorRecoveryCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        return true;
+    }
+
+    if (ercPrimaryBtn) {
+        ercPrimaryBtn.addEventListener('click', async () => {
+            if (!activeYtRecoveryState) return;
+            await copyTextToClipboard(activeYtRecoveryState.url);
+            activeYtRecoveryState.copiedFooter = true;
+            renderYouTubeErrorRecoveryCard();
+            if (!isMobileRecoveryViewport()) {
+                const deskEl = document.getElementById('desktopAppSection');
+                if (deskEl) {
+                    deskEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    deskEl.classList.remove('is-highlighted');
+                    void deskEl.offsetWidth;
+                    deskEl.classList.add('is-highlighted');
+                    if (desktopHighlightTimer) clearTimeout(desktopHighlightTimer);
+                    desktopHighlightTimer = setTimeout(() => {
+                        deskEl.classList.remove('is-highlighted');
+                    }, 1700);
+                }
+            }
+        });
+    }
+
+    if (ercCopyBtn) {
+        ercCopyBtn.addEventListener('click', async () => {
+            if (!activeYtRecoveryState) return;
+            const copied = await copyTextToClipboard(activeYtRecoveryState.url);
+            if (!copied) return;
+            activeYtRecoveryState.copiedFooter = true;
+            renderYouTubeErrorRecoveryCard();
+            ercCopyBtn.classList.add('is-copied');
+            if (ercCopyLabel) ercCopyLabel.textContent = window.t('ytErrCopiedLink');
+            if (ytRecoveryCopyTimer) clearTimeout(ytRecoveryCopyTimer);
+            ytRecoveryCopyTimer = setTimeout(() => {
+                ercCopyBtn.classList.remove('is-copied');
+                if (ercCopyLabel) ercCopyLabel.textContent = window.t('ytErrCopyLink');
+            }, 2200);
+        });
+    }
+
+    if (ercRetryBtn) {
+        ercRetryBtn.addEventListener('click', () => {
+            const action = activeYtRecoveryState ? activeYtRecoveryState.retryAction : 'extract';
+            hideMainErrorDisplays();
+            if (action === 'subtitles' && typeof fetchAndRenderSubtitles === 'function') {
+                fetchAndRenderSubtitles();
+            } else if (extractBtn) {
+                extractBtn.click();
+            }
+        });
+    }
+
+    if (ercCloseBtn) {
+        ercCloseBtn.addEventListener('click', () => {
+            hideMainErrorDisplays();
+        });
+    }
+
+    function detectYouTubePlaylistContext(rawInput) {
+        const trimmed = String(rawInput || '').trim();
+        if (!trimmed) return null;
+        let candidate = trimmed;
+        if (/\s/.test(candidate)) {
+            const m = candidate.match(/https?:\/\/[^\s"'<>]+/i);
+            if (!m) return null;
+            candidate = m[0];
+        } else if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(candidate)) {
+            if (/^(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be|youtube-nocookie\.com)(?:[/?#].*)/i.test(candidate)) {
+                candidate = `https://${candidate}`;
+            } else {
+                return null;
+            }
+        }
+        try {
+            const parsed = new URL(candidate);
+            if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || !isYouTubeHost(parsed.hostname)) {
+                return null;
+            }
+            let listId = '';
+            for (const [k, v] of parsed.searchParams.entries()) {
+                if (k.toLowerCase() === 'list' && v.trim()) {
+                    listId = v.trim();
+                    break;
+                }
+            }
+            if (!listId) return null;
+            return {
+                rawUrl: trimmed,
+                listId,
+                playlistUrl: `https://www.youtube.com/playlist?list=${encodeURIComponent(listId)}`,
+                singleUrl: stripYouTubePlaylistParams(parsed.toString()),
+            };
+        } catch (_) {
+            return null;
+        }
+    }
+
+    function stripYouTubePlaylistParams(rawUrl) {
+        const str = String(rawUrl || '').trim();
+        if (!str) return str;
+        try {
+            const parsed = new URL(str);
+            if (!isYouTubeHost(parsed.hostname)) return str;
+            const lowerPath = (parsed.path || parsed.pathname || '').toLowerCase();
+            let hasVideoParam = false;
+            for (const [k, v] of parsed.searchParams.entries()) {
+                if (k.toLowerCase() === 'v' && v.trim()) {
+                    hasVideoParam = true;
+                    break;
+                }
+            }
+            if (lowerPath.startsWith('/playlist') && !hasVideoParam) {
+                return str;
+            }
+            const stripKeys = new Set(['list', 'index', 'start_radio']);
+            const keysToDelete = [];
+            for (const [k] of parsed.searchParams.entries()) {
+                if (stripKeys.has(k.toLowerCase())) {
+                    keysToDelete.push(k);
+                }
+            }
+            if (!keysToDelete.length) return str;
+            keysToDelete.forEach((k) => parsed.searchParams.delete(k));
+            return parsed.toString();
+        } catch (_) {
+            return str;
+        }
+    }
+
+    function syncPlaylistHintFromInput() {
+        // Legacy top banner removed; playlist awareness is unified inside #mediaPartBar.
+    }
+
     function syncUrlClearBtn() {
         if (!urlClearBtn || !urlInput) return;
         urlClearBtn.classList.toggle('hidden', urlInput.value.length === 0);
     }
 
     if (urlInput) {
-        urlInput.addEventListener('input', syncUrlClearBtn);
-        urlInput.addEventListener('change', syncUrlClearBtn);
+        urlInput.addEventListener('input', () => {
+            syncUrlClearBtn();
+            syncPlaylistHintFromInput();
+        });
+        urlInput.addEventListener('change', () => {
+            syncUrlClearBtn();
+            syncPlaylistHintFromInput();
+        });
+        urlInput.addEventListener('paste', () => {
+            requestAnimationFrame(() => {
+                syncUrlClearBtn();
+                syncPlaylistHintFromInput(true);
+            });
+        });
         syncUrlClearBtn();
+        syncPlaylistHintFromInput();
     }
 
     if (urlClearBtn) {
         urlClearBtn.addEventListener('click', () => {
             if (!urlInput) return;
             urlInput.value = '';
+            cachedCollectionParts = null;
+            playlistPreviewSeq += 1;
             syncUrlClearBtn();
-            const errEl = document.getElementById('error');
-            if (errEl) errEl.classList.add('hidden');
+            syncPlaylistHintFromInput();
+            hideMainErrorDisplays();
             urlInput.focus();
         });
     }
@@ -707,11 +1246,87 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    extractBtn.addEventListener('click', async () => {
-        const url = urlInput.value.trim();
-        if (!url) return showError(window.t('errInvalidUrl'));
+    function isPlausibleHttpHostname(hostname) {
+        const host = String(hostname || '').trim().toLowerCase();
+        if (!host || host.startsWith('.') || host.endsWith('.') || host.includes('..')) {
+            return false;
+        }
+        if (host === 'localhost') return true;
+        if (/^\[[0-9a-f:]+\]$/i.test(host)) return true;
+        if (/^(\d{1,3}\.){3}\d{1,3}$/.test(host)) {
+            return host.split('.').every((oct) => Number(oct) >= 0 && Number(oct) <= 255);
+        }
+        if (!host.includes('.')) return false;
+        const labels = host.split('.');
+        if (labels.some((lbl) => !lbl || !/^[a-z0-9-]+$/i.test(lbl) || lbl.startsWith('-') || lbl.endsWith('-'))) {
+            return false;
+        }
+        const tld = labels[labels.length - 1];
+        return /^[a-z]{2,}$/i.test(tld) || /^xn--[a-z0-9-]+$/i.test(tld);
+    }
 
-        document.getElementById('error').classList.add('hidden');
+    function normalizeAndValidateMediaUrl(rawInput) {
+        const trimmed = String(rawInput || '').trim();
+        if (!trimmed) return { valid: false, url: '' };
+
+        let candidate = trimmed;
+        if (/\s/.test(candidate)) {
+            const embedded = candidate.match(/https?:\/\/[^\s"'<>]+/i);
+            if (!embedded) return { valid: false, url: '' };
+            candidate = embedded[0];
+        } else if (/^[a-z][a-z0-9+.-]*:\/\//i.test(candidate)) {
+            if (!/^https?:\/\//i.test(candidate)) {
+                return { valid: false, url: '' };
+            }
+        } else if (/^(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?(?:[/?#].*)?$/i.test(candidate)) {
+            candidate = `https://${candidate}`;
+        } else {
+            return { valid: false, url: '' };
+        }
+
+        try {
+            const parsed = new URL(candidate);
+            if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || !isPlausibleHttpHostname(parsed.hostname)) {
+                return { valid: false, url: '' };
+            }
+            return { valid: true, url: parsed.toString() };
+        } catch (_) {
+            return { valid: false, url: '' };
+        }
+    }
+
+    function formatExtractErrorMessage(rawErr, httpStatus = 0) {
+        const msg = String(rawErr || '').trim();
+        if (
+            httpStatus === 400
+            || /is not a valid url/i.test(msg)
+            || /only http:\/\/ and https:\/\/ urls are supported/i.test(msg)
+        ) {
+            return window.t('errInvalidUrl');
+        }
+        return msg || window.t('errUnknown');
+    }
+
+    extractBtn.addEventListener('click', async () => {
+        const rawUrl = urlInput.value.trim();
+        const urlCheck = normalizeAndValidateMediaUrl(rawUrl);
+        if (!urlCheck.valid) {
+            resultDiv.classList.add('hidden');
+            showError(window.t('errInvalidUrl'));
+            if (urlInput) urlInput.focus();
+            return;
+        }
+        const url = urlCheck.url;
+        if (urlInput && urlInput.value.trim() !== url) {
+            urlInput.value = url;
+            syncUrlClearBtn();
+        }
+
+        if (!isPartSwitchExtract) {
+            cachedCollectionParts = null;
+        }
+        playlistPreviewSeq += 1;
+        hideMainErrorDisplays();
         resultDiv.classList.add('hidden');
         loading.classList.remove('hidden');
         extractBtn.disabled = true;
@@ -722,20 +1337,44 @@ document.addEventListener('DOMContentLoaded', () => {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ url })
             });
-            const data = await resp.json();
+            const data = await resp.json().catch(() => ({}));
 
-            if (data.success) {
-                currentExtractedUrl = data.original_url || url;
+            if (resp.ok && data.success) {
+                const cleanedUrl = stripYouTubePlaylistParams(data.original_url || url);
+                currentExtractedUrl = cleanedUrl;
                 lastExtractedInputUrl = url;
                 currentMediaTitle = data.title || 'video';
                 mediaTitle.textContent = data.title;
                 renderMediaMeta(data);
-                renderPartsBar(data.parts);
+
+                const serverParts = data.parts && Array.isArray(data.parts.items) && data.parts.items.length > 1
+                    ? data.parts
+                    : null;
+                if (serverParts) {
+                    cachedCollectionParts = serverParts;
+                    renderPartsBar(serverParts);
+                } else if (isPartSwitchExtract && cachedCollectionParts && Array.isArray(cachedCollectionParts.items)) {
+                    const matched = findMatchingCollectionItem(cachedCollectionParts.items, cleanedUrl);
+                    if (matched) {
+                        cachedCollectionParts.current_index = matched.index;
+                    }
+                    renderPartsBar(cachedCollectionParts);
+                } else if (data.playlist_hint && data.playlist_hint.playlist_url) {
+                    renderPartsBar({
+                        kind: 'youtube_playlist',
+                        loading: true,
+                        playlist_url: data.playlist_hint.playlist_url,
+                        items: [],
+                    });
+                    hydrateYouTubePlaylistBar(url, cleanedUrl, data.playlist_hint, playlistPreviewSeq);
+                } else {
+                    renderPartsBar(null);
+                }
                 setThumbnailPreview(data.thumbnail);
                 
-                dlVideoBtn.href = `/api/download?url=${encodeURIComponent(currentExtractedUrl)}`;
+                dlVideoBtn.href = `/api/download?url=${encodeURIComponent(cleanedUrl)}`;
                 if (dlAudioBtn) {
-                    dlAudioBtn.href = `/api/download-audio?url=${encodeURIComponent(currentExtractedUrl)}`;
+                    dlAudioBtn.href = `/api/download-audio?url=${encodeURIComponent(cleanedUrl)}`;
                 }
                 if (subtitlePanel) subtitlePanel.classList.add('hidden');
                 if (typeof activeSingleDlCleanup === 'function') {
@@ -763,10 +1402,27 @@ document.addEventListener('DOMContentLoaded', () => {
                     }
                 }
             } else {
-                showError(window.t('errParseFail') + (data.error || window.t('errUnknown')));
+                const rawErr = data.error || data.detail || (resp.ok ? '' : `HTTP ${resp.status}`);
+                const handled = showYouTubeErrorRecovery({
+                    url,
+                    rawError: rawErr,
+                    errorCode: data.error_code,
+                    suggestDesktop: data.suggest_desktop,
+                    retryAction: 'extract',
+                });
+                if (!handled) {
+                    showError(window.t('errParseFail') + formatExtractErrorMessage(rawErr, resp.status));
+                }
             }
         } catch (e) {
-            showError(window.t('errNetworkReq') + e.message);
+            const handled = showYouTubeErrorRecovery({
+                url,
+                rawError: e.message,
+                retryAction: 'extract',
+            });
+            if (!handled) {
+                showError(window.t('errNetworkReq') + e.message);
+            }
         } finally {
             isPartSwitchExtract = false;
             loading.classList.add('hidden');
@@ -1071,10 +1727,9 @@ document.addEventListener('DOMContentLoaded', () => {
             const line = rawLine.trim();
             if (!line || line.startsWith('#') || line.startsWith('//')) return;
             const token = line.split(/\s+/)[0];
-            if (/^https?:\/\/\S+/i.test(token)) {
-                urls.push(token);
-            } else if (/^(www\.|[a-z0-9-]+(\.[a-z0-9-]+)+)\/\S+/i.test(token)) {
-                urls.push(`https://${token}`);
+            const check = normalizeAndValidateMediaUrl(token);
+            if (check.valid) {
+                urls.push(check.url);
             }
         });
         return urls;
@@ -1235,6 +1890,60 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    /**
+     * Subscribe to an SSE /api/progress/<id> stream and let the server close cleanly
+     * after terminal events so Chromium records HTTP 200 EOF instead of net::ERR_ABORTED.
+     */
+    function openGracefulProgressStream(progressUrl, { onMessage, onUnexpectedError }) {
+        const eventSource = new EventSource(progressUrl);
+        let terminalSettled = false;
+        let fallbackCloseTimer = null;
+
+        const closeStreamNow = () => {
+            if (fallbackCloseTimer) {
+                clearTimeout(fallbackCloseTimer);
+                fallbackCloseTimer = null;
+            }
+            eventSource.close();
+        };
+
+        const markTerminal = () => {
+            if (terminalSettled) return;
+            terminalSettled = true;
+            fallbackCloseTimer = setTimeout(closeStreamNow, 1500);
+        };
+
+        eventSource.onmessage = (event) => {
+            let payload;
+            try {
+                payload = JSON.parse(event.data || '{}');
+            } catch (_) {
+                return;
+            }
+            const status = payload.status;
+            if (status === 'completed' || status === 'cancelled' || status === 'error' || status === 'not_found') {
+                markTerminal();
+            }
+            if (typeof onMessage === 'function') {
+                onMessage(payload);
+            }
+        };
+
+        eventSource.onerror = () => {
+            // Always close in onerror to suppress EventSource auto-reconnect after server EOF.
+            closeStreamNow();
+            if (!terminalSettled && typeof onUnexpectedError === 'function') {
+                terminalSettled = true;
+                onUnexpectedError();
+            }
+        };
+
+        return {
+            close: closeStreamNow,
+            isSettled: () => terminalSettled,
+        };
+    }
+
     async function startThumbBatchJob(file) {
         thumbJobRunning = true;
         thumbPanelHasData = true;
@@ -1253,95 +1962,91 @@ document.addEventListener('DOMContentLoaded', () => {
             if (data.success) {
                 const batchId = data.batch_id;
                 attachBatchCancelHandler(thumbBatchPanel, batchId);
-                const eventSource = new EventSource(`/api/progress/${batchId}`);
+                openGracefulProgressStream(`/api/progress/${batchId}`, {
+                    onMessage: (progress) => {
+                        if (progress.status === 'preparing' || progress.status === 'downloading' || progress.status === 'zipping') {
+                            const percent = progress.percent || 0;
+                            thumbProgressFill.style.width = `${percent}%`;
+                            thumbProgressPercentText.textContent = `${Math.round(percent)}%`;
 
-                eventSource.onmessage = (event) => {
-                    const progress = JSON.parse(event.data);
-
-                    if (progress.status === 'preparing' || progress.status === 'downloading' || progress.status === 'zipping') {
-                        const percent = progress.percent || 0;
-                        thumbProgressFill.style.width = `${percent}%`;
-                        thumbProgressPercentText.textContent = `${Math.round(percent)}%`;
-
-                        const st = thumbBatchPanel.state;
-                        st.statusKey = 'status' + progress.status.charAt(0).toUpperCase() + progress.status.slice(1);
-                        st.total = Number(progress.total || st.total || 0);
-                        st.succeeded = Number(progress.succeeded || 0);
-                        const doneCount = st.succeeded + Number(progress.failed || 0);
-                        st.processed = progress.status === 'zipping'
-                            ? st.total
-                            : Math.min(st.total, Math.max(doneCount, Number(progress.current_item || 0)));
-                        if (progress.status === 'downloading' && progress.current_item) {
-                            st.detailKey = 'msgFetchingThumb';
-                            st.detailVars = { curr: progress.current_item, total: progress.total };
-                            st.detailRaw = '';
-                        } else if (progress.status === 'zipping') {
-                            st.detailKey = 'msgZipping';
-                            st.detailVars = null;
-                            st.detailRaw = '';
-                        } else {
-                            st.detailKey = '';
-                            st.detailVars = null;
-                            st.detailRaw = progress.msg || '';
+                            const st = thumbBatchPanel.state;
+                            st.statusKey = 'status' + progress.status.charAt(0).toUpperCase() + progress.status.slice(1);
+                            st.total = Number(progress.total || st.total || 0);
+                            st.succeeded = Number(progress.succeeded || 0);
+                            const doneCount = st.succeeded + Number(progress.failed || 0);
+                            st.processed = progress.status === 'zipping'
+                                ? st.total
+                                : Math.min(st.total, Math.max(doneCount, Number(progress.current_item || 0)));
+                            if (progress.status === 'downloading' && progress.current_item) {
+                                st.detailKey = 'msgFetchingThumb';
+                                st.detailVars = { curr: progress.current_item, total: progress.total };
+                                st.detailRaw = '';
+                            } else if (progress.status === 'zipping') {
+                                st.detailKey = 'msgZipping';
+                                st.detailVars = null;
+                                st.detailRaw = '';
+                            } else {
+                                st.detailKey = '';
+                                st.detailVars = null;
+                                st.detailRaw = progress.msg || '';
+                            }
+                            st.failures = Array.isArray(progress.failures) ? progress.failures : [];
+                            syncBatchPanelUi(thumbBatchPanel);
+                            return;
                         }
-                        st.failures = Array.isArray(progress.failures) ? progress.failures : [];
-                        syncBatchPanelUi(thumbBatchPanel);
-                    }
 
-                    if (progress.status === 'completed') {
-                        eventSource.close();
-                        thumbJobRunning = false;
-                        syncBatchCardUi();
-                        const percent = progress.percent ?? 100;
-                        thumbProgressFill.style.width = `${percent}%`;
-                        thumbProgressPercentText.textContent = `${Math.round(percent)}%`;
-                        applyBatchCompletionState({
-                            panel: thumbBatchPanel,
-                            progress,
-                            zipName: 'thumbnails_batch.zip',
-                            allSuccessKey: 'msgAllThumbsFinished',
-                        });
-                    }
+                        if (progress.status === 'completed') {
+                            thumbJobRunning = false;
+                            syncBatchCardUi();
+                            const percent = progress.percent ?? 100;
+                            thumbProgressFill.style.width = `${percent}%`;
+                            thumbProgressPercentText.textContent = `${Math.round(percent)}%`;
+                            applyBatchCompletionState({
+                                panel: thumbBatchPanel,
+                                progress,
+                                zipName: 'thumbnails_batch.zip',
+                                allSuccessKey: 'msgAllThumbsFinished',
+                            });
+                            return;
+                        }
 
-                    if (progress.status === 'cancelled') {
-                        eventSource.close();
+                        if (progress.status === 'cancelled') {
+                            thumbJobRunning = false;
+                            if (thumbCancelBtn) thumbCancelBtn.classList.add('hidden');
+                            if (thumbBatchPanel.containerEl) thumbBatchPanel.containerEl.classList.add('is-cancelled');
+                            const st = thumbBatchPanel.state;
+                            st.statusKey = 'statusCancelled';
+                            st.detailKey = 'msgBatchCancelled';
+                            st.detailVars = null;
+                            st.detailRaw = '';
+                            st.failures = Array.isArray(progress.failures) ? progress.failures : [];
+                            st.total = Number(progress.total || st.total || 0);
+                            st.succeeded = Number(progress.succeeded || 0);
+                            st.processed = Math.min(st.total, st.succeeded + st.failures.length);
+                            st.cancelling = false;
+                            syncBatchPanelUi(thumbBatchPanel);
+                            syncBatchCardUi();
+                            return;
+                        }
+
+                        if (progress.status === 'error' || progress.status === 'not_found') {
+                            thumbJobRunning = false;
+                            if (thumbCancelBtn) thumbCancelBtn.classList.add('hidden');
+                            if (thumbBatchPanel.containerEl) thumbBatchPanel.containerEl.classList.add('is-failed');
+                            const st = thumbBatchPanel.state;
+                            st.statusKey = 'statusError';
+                            st.cancelling = false;
+                            syncBatchPanelUi(thumbBatchPanel);
+                            showError(progress.msg || window.t('errUnknown'), 'batchError');
+                            syncBatchCardUi();
+                        }
+                    },
+                    onUnexpectedError: () => {
                         thumbJobRunning = false;
                         if (thumbCancelBtn) thumbCancelBtn.classList.add('hidden');
-                        if (thumbBatchPanel.containerEl) thumbBatchPanel.containerEl.classList.add('is-cancelled');
-                        const st = thumbBatchPanel.state;
-                        st.statusKey = 'statusCancelled';
-                        st.detailKey = 'msgBatchCancelled';
-                        st.detailVars = null;
-                        st.detailRaw = '';
-                        st.failures = Array.isArray(progress.failures) ? progress.failures : [];
-                        st.total = Number(progress.total || st.total || 0);
-                        st.succeeded = Number(progress.succeeded || 0);
-                        st.processed = Math.min(st.total, st.succeeded + st.failures.length);
-                        st.cancelling = false;
-                        syncBatchPanelUi(thumbBatchPanel);
                         syncBatchCardUi();
-                    }
-
-                    if (progress.status === 'error') {
-                        eventSource.close();
-                        thumbJobRunning = false;
-                        if (thumbCancelBtn) thumbCancelBtn.classList.add('hidden');
-                        if (thumbBatchPanel.containerEl) thumbBatchPanel.containerEl.classList.add('is-failed');
-                        const st = thumbBatchPanel.state;
-                        st.statusKey = 'statusError';
-                        st.cancelling = false;
-                        syncBatchPanelUi(thumbBatchPanel);
-                        showError(progress.msg, 'batchError');
-                        syncBatchCardUi();
-                    }
-                };
-
-                eventSource.onerror = () => {
-                    eventSource.close();
-                    thumbJobRunning = false;
-                    if (thumbCancelBtn) thumbCancelBtn.classList.add('hidden');
-                    syncBatchCardUi();
-                };
+                    },
+                });
             } else {
                 thumbJobRunning = false;
                 if (thumbCancelBtn) thumbCancelBtn.classList.add('hidden');
@@ -1374,96 +2079,92 @@ document.addEventListener('DOMContentLoaded', () => {
             if (data.success) {
                 const batchId = data.batch_id;
                 attachBatchCancelHandler(videoBatchPanel, batchId);
-                const eventSource = new EventSource(`/api/progress/${batchId}`);
+                openGracefulProgressStream(`/api/progress/${batchId}`, {
+                    onMessage: (progress) => {
+                        if (progress.status === 'preparing' || progress.status === 'downloading' || progress.status === 'zipping') {
+                            const percent = progress.percent || 0;
+                            progressFill.style.width = `${percent}%`;
+                            progressPercentText.textContent = `${Math.round(percent)}%`;
 
-                eventSource.onmessage = (event) => {
-                    const progress = JSON.parse(event.data);
-
-                    if (progress.status === 'preparing' || progress.status === 'downloading' || progress.status === 'zipping') {
-                        const percent = progress.percent || 0;
-                        progressFill.style.width = `${percent}%`;
-                        progressPercentText.textContent = `${Math.round(percent)}%`;
-
-                        const st = videoBatchPanel.state;
-                        st.statusKey = 'status' + progress.status.charAt(0).toUpperCase() + progress.status.slice(1);
-                        st.speed = progress.speed || '0 KB/s';
-                        st.eta = progress.eta || '--:--';
-                        if (progress.status === 'downloading' && progress.current_item) {
-                            st.detailKey = 'msgDownloadingVideo';
-                            st.detailVars = { curr: progress.current_item, total: progress.total };
-                            st.detailRaw = '';
-                        } else if (progress.status === 'preparing' && progress.current_item) {
-                            st.detailKey = 'msgProcessingVideo';
-                            st.detailVars = { curr: progress.current_item, total: progress.total };
-                            st.detailRaw = '';
-                        } else if (progress.status === 'zipping') {
-                            st.detailKey = 'msgZipping';
-                            st.detailVars = null;
-                            st.detailRaw = '';
-                        } else {
-                            st.detailKey = '';
-                            st.detailVars = null;
-                            st.detailRaw = progress.msg || '';
+                            const st = videoBatchPanel.state;
+                            st.statusKey = 'status' + progress.status.charAt(0).toUpperCase() + progress.status.slice(1);
+                            st.speed = progress.speed || '0 KB/s';
+                            st.eta = progress.eta || '--:--';
+                            if (progress.status === 'downloading' && progress.current_item) {
+                                st.detailKey = 'msgDownloadingVideo';
+                                st.detailVars = { curr: progress.current_item, total: progress.total };
+                                st.detailRaw = '';
+                            } else if (progress.status === 'preparing' && progress.current_item) {
+                                st.detailKey = 'msgProcessingVideo';
+                                st.detailVars = { curr: progress.current_item, total: progress.total };
+                                st.detailRaw = '';
+                            } else if (progress.status === 'zipping') {
+                                st.detailKey = 'msgZipping';
+                                st.detailVars = null;
+                                st.detailRaw = '';
+                            } else {
+                                st.detailKey = '';
+                                st.detailVars = null;
+                                st.detailRaw = progress.msg || '';
+                            }
+                            st.failures = Array.isArray(progress.failures) ? progress.failures : [];
+                            syncBatchPanelUi(videoBatchPanel);
+                            return;
                         }
-                        st.failures = Array.isArray(progress.failures) ? progress.failures : [];
-                        syncBatchPanelUi(videoBatchPanel);
-                    }
 
-                    if (progress.status === 'completed') {
-                        eventSource.close();
-                        videoJobRunning = false;
-                        syncBatchCardUi();
-                        const percent = progress.percent ?? 100;
-                        progressFill.style.width = `${percent}%`;
-                        progressPercentText.textContent = `${Math.round(percent)}%`;
-                        videoBatchPanel.state.speed = progress.speed || videoBatchPanel.state.speed;
-                        videoBatchPanel.state.eta = progress.eta || videoBatchPanel.state.eta;
-                        applyBatchCompletionState({
-                            panel: videoBatchPanel,
-                            progress,
-                            zipName: 'videos_batch.zip',
-                            allSuccessKey: 'msgAllVideosFinished',
-                        });
-                    }
+                        if (progress.status === 'completed') {
+                            videoJobRunning = false;
+                            syncBatchCardUi();
+                            const percent = progress.percent ?? 100;
+                            progressFill.style.width = `${percent}%`;
+                            progressPercentText.textContent = `${Math.round(percent)}%`;
+                            videoBatchPanel.state.speed = progress.speed || videoBatchPanel.state.speed;
+                            videoBatchPanel.state.eta = progress.eta || videoBatchPanel.state.eta;
+                            applyBatchCompletionState({
+                                panel: videoBatchPanel,
+                                progress,
+                                zipName: 'videos_batch.zip',
+                                allSuccessKey: 'msgAllVideosFinished',
+                            });
+                            return;
+                        }
 
-                    if (progress.status === 'cancelled') {
-                        eventSource.close();
+                        if (progress.status === 'cancelled') {
+                            videoJobRunning = false;
+                            if (videoCancelBtn) videoCancelBtn.classList.add('hidden');
+                            if (videoBatchPanel.containerEl) videoBatchPanel.containerEl.classList.add('is-cancelled');
+                            const st = videoBatchPanel.state;
+                            st.statusKey = 'statusCancelled';
+                            st.detailKey = 'msgBatchCancelled';
+                            st.detailVars = null;
+                            st.detailRaw = '';
+                            st.speed = progress.speed || st.speed;
+                            st.eta = progress.eta || st.eta;
+                            st.failures = Array.isArray(progress.failures) ? progress.failures : [];
+                            st.cancelling = false;
+                            syncBatchPanelUi(videoBatchPanel);
+                            syncBatchCardUi();
+                            return;
+                        }
+
+                        if (progress.status === 'error' || progress.status === 'not_found') {
+                            videoJobRunning = false;
+                            if (videoCancelBtn) videoCancelBtn.classList.add('hidden');
+                            if (videoBatchPanel.containerEl) videoBatchPanel.containerEl.classList.add('is-failed');
+                            const st = videoBatchPanel.state;
+                            st.statusKey = 'statusError';
+                            st.cancelling = false;
+                            syncBatchPanelUi(videoBatchPanel);
+                            showError(progress.msg || window.t('errUnknown'), 'batchError');
+                            syncBatchCardUi();
+                        }
+                    },
+                    onUnexpectedError: () => {
                         videoJobRunning = false;
                         if (videoCancelBtn) videoCancelBtn.classList.add('hidden');
-                        if (videoBatchPanel.containerEl) videoBatchPanel.containerEl.classList.add('is-cancelled');
-                        const st = videoBatchPanel.state;
-                        st.statusKey = 'statusCancelled';
-                        st.detailKey = 'msgBatchCancelled';
-                        st.detailVars = null;
-                        st.detailRaw = '';
-                        st.speed = progress.speed || st.speed;
-                        st.eta = progress.eta || st.eta;
-                        st.failures = Array.isArray(progress.failures) ? progress.failures : [];
-                        st.cancelling = false;
-                        syncBatchPanelUi(videoBatchPanel);
                         syncBatchCardUi();
-                    }
-
-                    if (progress.status === 'error') {
-                        eventSource.close();
-                        videoJobRunning = false;
-                        if (videoCancelBtn) videoCancelBtn.classList.add('hidden');
-                        if (videoBatchPanel.containerEl) videoBatchPanel.containerEl.classList.add('is-failed');
-                        const st = videoBatchPanel.state;
-                        st.statusKey = 'statusError';
-                        st.cancelling = false;
-                        syncBatchPanelUi(videoBatchPanel);
-                        showError(progress.msg, 'batchError');
-                        syncBatchCardUi();
-                    }
-                };
-
-                eventSource.onerror = () => {
-                    eventSource.close();
-                    videoJobRunning = false;
-                    if (videoCancelBtn) videoCancelBtn.classList.add('hidden');
-                    syncBatchCardUi();
-                };
+                    },
+                });
             } else {
                 videoJobRunning = false;
                 if (videoCancelBtn) videoCancelBtn.classList.add('hidden');
@@ -1596,15 +2297,17 @@ document.addEventListener('DOMContentLoaded', () => {
                 cookiesStateBadgeText.textContent = window.t('cookiesBadgeActive');
             }
         }
-        if (navCookiesPill) navCookiesPill.classList.toggle('is-active', isConfigured);
+        const navCookiesLabel = !isConfigured
+            ? window.t('cookiesNavGuest')
+            : (domainList.length
+                ? window.t('cookiesNavActiveCount').replace('{count}', domainList.length)
+                : window.t('cookiesNavActive'));
+        if (navCookiesPill) {
+            navCookiesPill.classList.toggle('is-active', isConfigured);
+            navCookiesPill.setAttribute('aria-label', navCookiesLabel);
+        }
         if (navCookiesPillText) {
-            if (!isConfigured) {
-                navCookiesPillText.textContent = window.t('cookiesNavGuest');
-            } else if (domainList.length) {
-                navCookiesPillText.textContent = window.t('cookiesNavActiveCount').replace('{count}', domainList.length);
-            } else {
-                navCookiesPillText.textContent = window.t('cookiesNavActive');
-            }
+            navCookiesPillText.textContent = navCookiesLabel;
         }
     }
 
@@ -2164,20 +2867,49 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    function computeSubtitleReadingStats(rawText) {
+        const text = String(rawText || '').trim();
+        if (!text) return { count: 0, mins: 0, isWordMode: false };
+        const cjkRegex = /[\u4e00-\u9fff\u3400-\u4dbf\u3040-\u30ff\uac00-\ud7af]/g;
+        const cjkMatches = text.match(cjkRegex);
+        const cjkCount = cjkMatches ? cjkMatches.length : 0;
+
+        const nonCjk = text
+            .replace(cjkRegex, ' ')
+            .replace(/\[[^\]\r\n]{1,32}\]/g, ' ');
+        const wordMatches = nonCjk.match(/[\p{L}\p{N}]+(?:['’/_-][\p{L}\p{N}]+)*/gu);
+        const wordCount = wordMatches ? wordMatches.length : 0;
+
+        if (cjkCount === 0 && wordCount === 0) {
+            const fallback = text.replace(/\s+/g, '').length;
+            return {
+                count: fallback,
+                mins: fallback ? Math.max(1, Math.round(fallback / 400)) : 0,
+                isWordMode: false,
+            };
+        }
+
+        const isWordMode = wordCount > cjkCount;
+        const count = isWordMode ? wordCount : (cjkCount + wordCount);
+        const mins = Math.max(1, Math.round((cjkCount / 400) + (wordCount / 200)));
+        return { count, mins, isWordMode };
+    }
+
     function updateSubtitleStats(paragraphs, cleanCues) {
         if (!subStatsBar) return;
         const fullText = paragraphs.length
-            ? paragraphs.map((p) => p.text).join('')
-            : (cleanCues.length ? cleanCues.map((c) => c.text).join('') : (subtitleContent.plain_text || ''));
-        const charCount = fullText.replace(/\s+/g, '').length;
-        if (!charCount) {
+            ? paragraphs.map((p) => p.text).join(' ')
+            : (cleanCues.length ? cleanCues.map((c) => c.text).join(' ') : (subtitleContent.plain_text || ''));
+        const { count, mins, isWordMode } = computeSubtitleReadingStats(fullText);
+        if (!count) {
             subStatsBar.classList.add('hidden');
             subStatsBar.textContent = '';
             return;
         }
-        const mins = Math.max(1, Math.round(charCount / 400));
-        const tpl = window.t('subStatsTemplate') || '{count} 字 · 约 {mins} 分钟读完';
-        subStatsBar.textContent = tpl.replace('{count}', String(charCount)).replace('{mins}', String(mins));
+        const tplKey = isWordMode ? 'subStatsWordsTemplate' : 'subStatsTemplate';
+        const fallbackTpl = isWordMode ? '{count} 词，约 {mins} 分钟读完' : '{count} 字，约 {mins} 分钟读完';
+        const tpl = window.t(tplKey) || fallbackTpl;
+        subStatsBar.textContent = tpl.replace('{count}', String(count)).replace('{mins}', String(mins));
         subStatsBar.classList.remove('hidden');
     }
 
@@ -2237,17 +2969,59 @@ document.addEventListener('DOMContentLoaded', () => {
         updateSubtitleStats(paragraphs, cleanCues);
     }
 
+    function getSubtitleTrackLabel(tr) {
+        if (!tr) return '';
+        const isEn = (document.documentElement.lang || currentLang || 'zh') === 'en';
+        let raw = isEn
+            ? (tr.label_en || tr.label || tr.lang || '')
+            : (tr.label_zh || tr.label || tr.lang || '');
+        raw = String(raw).trim();
+        if (isEn) {
+            raw = raw.replace(/\s*·\s*自动翻译$/i, ' · Auto-Translate');
+        } else {
+            raw = raw.replace(/\s*·\s*Auto-Translate$/i, ' · 自动翻译');
+        }
+        return raw;
+    }
+
+    function dedupeSubtitleTracks(tracks) {
+        const list = Array.isArray(tracks) ? tracks : [];
+        const unique = [];
+        const seenIds = new Set();
+        const seenDisplay = new Set();
+        const seenUrls = new Set();
+        list.forEach((tr) => {
+            if (!tr) return;
+            const kind = tr.kind === 'auto' ? 'auto' : 'manual';
+            const kindTag = kind === 'auto' ? window.t('subAutoTag') : window.t('subManualTag');
+            const label = getSubtitleTrackLabel(tr);
+            const displayKey = `${kind}:${label} (${kindTag})`.toLowerCase();
+            const idKey = tr.id ? String(tr.id).trim() : '';
+            const urlKey = tr.url ? String(tr.url).trim() : '';
+            if (idKey && seenIds.has(idKey)) return;
+            if (displayKey && seenDisplay.has(displayKey)) return;
+            if (urlKey && seenUrls.has(urlKey)) return;
+            if (idKey) seenIds.add(idKey);
+            if (displayKey) seenDisplay.add(displayKey);
+            if (urlKey) seenUrls.add(urlKey);
+            unique.push(tr);
+        });
+        return unique;
+    }
+
     function refreshSubtitleLanguageLabels() {
         if (subTrackSelect && subtitleTracks.length) {
             const selectedVal = subTrackSelect.value;
+            const uniqueTracks = dedupeSubtitleTracks(subtitleTracks);
+            subtitleTracks = uniqueTracks;
             subTrackSelect.innerHTML = '';
-            subtitleTracks.forEach((tr) => {
+            uniqueTracks.forEach((tr) => {
                 const opt = document.createElement('option');
                 opt.value = tr.url;
                 opt.dataset.ext = tr.ext || 'vtt';
                 opt.dataset.id = tr.id;
                 const kindTag = tr.kind === 'auto' ? window.t('subAutoTag') : window.t('subManualTag');
-                opt.textContent = `${tr.label} (${kindTag})`;
+                opt.textContent = `${getSubtitleTrackLabel(tr)} (${kindTag})`;
                 if (tr.url === selectedVal) opt.selected = true;
                 subTrackSelect.appendChild(opt);
             });
@@ -2320,28 +3094,32 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function populateSubtitleTracks(tracks, defaultTrackId) {
+        const uniqueTracks = dedupeSubtitleTracks(tracks);
         if (subTrackSelect) {
             subTrackSelect.innerHTML = '';
-            tracks.forEach((tr) => {
+            uniqueTracks.forEach((tr) => {
                 const opt = document.createElement('option');
                 opt.value = tr.url;
                 opt.dataset.ext = tr.ext || 'vtt';
                 opt.dataset.id = tr.id;
                 const kindTag = tr.kind === 'auto' ? window.t('subAutoTag') : window.t('subManualTag');
-                opt.textContent = `${tr.label} (${kindTag})`;
+                opt.textContent = `${getSubtitleTrackLabel(tr)} (${kindTag})`;
                 if (tr.id === defaultTrackId) opt.selected = true;
                 subTrackSelect.appendChild(opt);
             });
-            subTrackSelect.classList.toggle('hidden', tracks.length === 0);
+            subTrackSelect.classList.toggle('hidden', uniqueTracks.length === 0);
         }
         if (subPanelTitleFallback) {
-            subPanelTitleFallback.classList.toggle('hidden', tracks.length > 0);
+            subPanelTitleFallback.classList.toggle('hidden', uniqueTracks.length > 0);
         }
+        return uniqueTracks;
     }
 
     async function fetchAndRenderSubtitles() {
-        const targetUrl = currentExtractedUrl || (urlInput ? urlInput.value.trim() : '');
-        if (!targetUrl) return showError(window.t('errInvalidUrl'));
+        const rawTargetUrl = currentExtractedUrl || (urlInput ? urlInput.value.trim() : '');
+        const urlCheck = normalizeAndValidateMediaUrl(rawTargetUrl);
+        if (!urlCheck.valid) return showError(window.t('errInvalidUrl'));
+        const targetUrl = urlCheck.url;
         if (!extractSubBtn || !subtitlePanel) return;
 
         const prevText = extractSubBtn.textContent;
@@ -2359,15 +3137,20 @@ document.addEventListener('DOMContentLoaded', () => {
             const data = await resp.json().catch(() => ({}));
             if (!resp.ok || !data.success) {
                 const rawErr = data.error || data.detail || (resp.ok ? '' : `HTTP ${resp.status}`);
-                throw new Error(formatSubtitleFetchError(rawErr, targetUrl, data.status_code || resp.status));
+                const err = new Error(formatSubtitleFetchError(rawErr, targetUrl, data.status_code || resp.status));
+                err.rawError = rawErr;
+                err.errorCode = data.error_code;
+                err.suggestDesktop = data.suggest_desktop;
+                throw err;
             }
 
             if (data.title) currentMediaTitle = data.title;
             if (data.parts) renderPartsBar(data.parts);
-            subtitleTracks = Array.isArray(data.tracks) ? data.tracks : [];
+            subtitleTracks = populateSubtitleTracks(
+                Array.isArray(data.tracks) ? data.tracks : [],
+                data.default_track_id,
+            );
             subtitleContent = data.content || { cues: [], plain_text: '', srt_text: '', vtt_text: '' };
-
-            populateSubtitleTracks(subtitleTracks, data.default_track_id);
 
             if (subtitleTracks.length === 0) {
                 lastAsrInfo = data;
@@ -2387,7 +3170,16 @@ document.addEventListener('DOMContentLoaded', () => {
             subtitlePanel.classList.remove('hidden');
             subtitlePanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         } catch (e) {
-            showError(window.t('subFetchFail') + e.message);
+            const handled = showYouTubeErrorRecovery({
+                url: targetUrl,
+                rawError: e.rawError || e.message,
+                errorCode: e.errorCode,
+                suggestDesktop: e.suggestDesktop,
+                retryAction: 'subtitles',
+            });
+            if (!handled) {
+                showError(window.t('subFetchFail') + e.message);
+            }
         } finally {
             extractSubBtn.disabled = false;
             extractSubBtn.textContent = window.t('extractSubBtn') || prevText;
@@ -2400,8 +3192,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (subAiTranscribeBtn) {
         subAiTranscribeBtn.addEventListener('click', async () => {
-            const targetUrl = currentExtractedUrl || (urlInput ? urlInput.value.trim() : '');
-            if (!targetUrl) return showError(window.t('errInvalidUrl'));
+            const rawTargetUrl = currentExtractedUrl || (urlInput ? urlInput.value.trim() : '');
+            const urlCheck = normalizeAndValidateMediaUrl(rawTargetUrl);
+            if (!urlCheck.valid) return showError(window.t('errInvalidUrl'));
+            const targetUrl = urlCheck.url;
             if (subAiTranscribeBtn.disabled) return;
 
             const groqKey = subGroqKeyInput ? subGroqKeyInput.value.trim() : '';
@@ -2807,14 +3601,16 @@ document.addEventListener('DOMContentLoaded', () => {
             done: false,
         });
 
-        let eventSource = null;
+        let progressStream = null;
         let settled = false;
-        const finishDownloadCycle = (hideBar) => {
+        const finishDownloadCycle = (hideBar, { keepOpenForServerEof = false } = {}) => {
             if (settled && !hideBar) return;
             settled = true;
-            if (eventSource) {
-                eventSource.close();
-                eventSource = null;
+            if (progressStream) {
+                if (!keepOpenForServerEof) {
+                    progressStream.close();
+                }
+                progressStream = null;
             }
             setMediaButtonLocked(primaryBtn, false, null, defaultLabelKey);
             if (siblingBtn) setMediaButtonLocked(siblingBtn, false, null, siblingLabelKey);
@@ -2842,55 +3638,71 @@ document.addEventListener('DOMContentLoaded', () => {
                 throw new Error(data.detail || data.error || window.t('errUnknown'));
             }
 
-            eventSource = new EventSource(`/api/progress/${encodeURIComponent(data.job_id)}`);
-            eventSource.onmessage = (evt) => {
-                if (settled) return;
-                const progress = JSON.parse(evt.data || '{}');
-                const st = progress.status;
+            progressStream = openGracefulProgressStream(`/api/progress/${encodeURIComponent(data.job_id)}`, {
+                onMessage: (progress) => {
+                    if (settled) return;
+                    const st = progress.status;
 
-                if (st === 'preparing' || st === 'downloading' || st === 'processing') {
-                    const pct = Number(progress.percent) || 0;
-                    const phase = progress.phase || st;
-                    const phaseKey = SINGLE_PHASE_I18N[phase] || 'singlePhaseDownloading';
-                    renderSingleDlProgress({
-                        visible: true,
-                        phaseKey,
-                        percent: pct,
-                        indeterminate: st === 'preparing' && pct < 2,
-                        done: false,
-                    });
-                    return;
-                }
-
-                if (st === 'completed') {
-                    renderSingleDlProgress({
-                        visible: true,
-                        phaseKey: 'singlePhaseCompleted',
-                        percent: 100,
-                        indeterminate: false,
-                        done: true,
-                    });
-                    finishDownloadCycle(false);
-                    if (progress.file_url) {
-                        triggerDownload(progress.file_url, progress.filename || fallbackFilename);
+                    if (st === 'preparing' || st === 'downloading' || st === 'processing') {
+                        const pct = Number(progress.percent) || 0;
+                        const phase = progress.phase || st;
+                        const phaseKey = SINGLE_PHASE_I18N[phase] || 'singlePhaseDownloading';
+                        renderSingleDlProgress({
+                            visible: true,
+                            phaseKey,
+                            percent: pct,
+                            indeterminate: st === 'preparing' && pct < 2,
+                            done: false,
+                        });
+                        return;
                     }
-                    return;
-                }
 
-                if (st === 'error' || st === 'not_found') {
+                    if (st === 'completed') {
+                        renderSingleDlProgress({
+                            visible: true,
+                            phaseKey: 'singlePhaseCompleted',
+                            percent: 100,
+                            indeterminate: false,
+                            done: true,
+                        });
+                        finishDownloadCycle(false, { keepOpenForServerEof: true });
+                        if (progress.file_url) {
+                            triggerDownload(progress.file_url, progress.filename || fallbackFilename);
+                        }
+                        return;
+                    }
+
+                    if (st === 'error' || st === 'not_found') {
+                        finishDownloadCycle(true, { keepOpenForServerEof: true });
+                        const rawMsg = progress.msg || window.t('errUnknown');
+                        const handled = showYouTubeErrorRecovery({
+                            url: currentExtractedUrl,
+                            rawError: rawMsg,
+                            errorCode: progress.error_code,
+                            suggestDesktop: progress.suggest_desktop,
+                            retryAction: 'extract',
+                        });
+                        if (!handled) {
+                            showError(rawMsg, 'error');
+                        }
+                    }
+                },
+                onUnexpectedError: () => {
+                    if (settled) return;
                     finishDownloadCycle(true);
-                    showError(progress.msg || window.t('errUnknown'), 'error');
-                }
-            };
-
-            eventSource.onerror = () => {
-                if (settled) return;
-                finishDownloadCycle(true);
-                showError(window.t('errNetworkReq') + 'SSE interrupted', 'error');
-            };
+                    showError(window.t('errNetworkReq') + 'SSE interrupted', 'error');
+                },
+            });
         } catch (e) {
             finishDownloadCycle(true);
-            showError(e.message || window.t('errUnknown'), 'error');
+            const handled = showYouTubeErrorRecovery({
+                url: currentExtractedUrl,
+                rawError: e.message || window.t('errUnknown'),
+                retryAction: 'extract',
+            });
+            if (!handled) {
+                showError(e.message || window.t('errUnknown'), 'error');
+            }
         }
     }
 
@@ -3075,6 +3887,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (launchUrl && /^https?:\/\//i.test(launchUrl) && urlInput && extractBtn) {
             urlInput.value = launchUrl;
             if (typeof syncUrlClearBtn === 'function') syncUrlClearBtn();
+            if (typeof syncPlaylistHintFromInput === 'function') syncPlaylistHintFromInput(true);
             if (launchTool === 'subtitles') {
                 pendingToolAction = 'subtitles';
             } else if (launchTool === 'mp3') {

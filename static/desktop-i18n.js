@@ -164,7 +164,8 @@
             subCopiedBtn: '已复制',
             subDlPrefix: '下载 ',
             toastSubSaved: '已保存 {fmt} 字幕到目录',
-            subStatsTemplate: '{count} 字 · 约 {mins} 分钟读完',
+            subStatsTemplate: '{count} 字，约 {mins} 分钟读完',
+            subStatsWordsTemplate: '{count} 词，约 {mins} 分钟读完',
             subAutoTag: '自动',
             subManualTag: '人工',
             subEmpty: '该视频未提供可用字幕轨道',
@@ -405,7 +406,7 @@
             closeBtn: '关闭',
 
             // Errors
-            errInvalidUrl: '请输入至少一个有效的链接',
+            errInvalidUrl: '请输入有效的 http/https 链接（如 https://www.youtube.com/...）',
             errParseFail: '解析失败：',
             errDownloadFail: '下载失败：',
             errNetwork: '网络请求失败：',
@@ -575,7 +576,8 @@
             subCopiedBtn: 'Copied',
             subDlPrefix: 'Download ',
             toastSubSaved: 'Saved {fmt} subtitle to folder',
-            subStatsTemplate: '{count} chars · ~{mins} min read',
+            subStatsTemplate: '{count} chars, ~{mins} min read',
+            subStatsWordsTemplate: '{count} words, ~{mins} min read',
             subAutoTag: 'Auto',
             subManualTag: 'Manual',
             subEmpty: 'No subtitle tracks available for this video',
@@ -816,7 +818,7 @@
             closeBtn: 'Close',
 
             // Errors
-            errInvalidUrl: 'Please enter at least one valid URL',
+            errInvalidUrl: 'Please enter a valid http/https URL (e.g. https://www.youtube.com/...)',
             errParseFail: 'Parse failed: ',
             errDownloadFail: 'Download failed: ',
             errNetwork: 'Network error: ',

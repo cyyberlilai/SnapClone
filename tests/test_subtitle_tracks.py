@@ -175,6 +175,33 @@ class TestSubtitleTrackLanguageAndErrors(unittest.TestCase):
         self.assertEqual(len(sw_auto), 1)
         self.assertEqual(sw_auto[0]["lang"], "sw")
 
+    def test_dedupes_self_translated_and_multi_source_unlisted_translations(self):
+        info = {
+            "title": "Me at the zoo",
+            "language": "en",
+            "subtitles": {
+                "en": [{"ext": "vtt", "name": "English", "url": "https://example.com/en-manual.vtt"}],
+                "de": [{"ext": "vtt", "name": "German", "url": "https://example.com/de-manual.vtt"}],
+            },
+            "automatic_captions": {
+                "en": [{"ext": "vtt", "name": "English", "url": "https://example.com/en-auto.vtt"}],
+                "en-orig": [{"ext": "vtt", "name": "English (Original)", "url": "https://example.com/en-orig.vtt"}],
+                "en-en": [{"ext": "vtt", "name": "English from English", "url": "https://example.com/en-en.vtt"}],
+                "aa-de": [{"ext": "vtt", "name": "Afar from German", "url": "https://example.com/aa-de.vtt"}],
+                "aa-en": [{"ext": "vtt", "name": "Afar from English", "url": "https://example.com/aa-en.vtt"}],
+            },
+        }
+        tracks = main._extract_subtitle_tracks(info)
+        en_auto = [t for t in tracks if t["kind"] == "auto" and t["lang_family"] == "en"]
+        self.assertEqual(len(en_auto), 1)
+        self.assertEqual(en_auto[0]["lang"], "en")
+        self.assertFalse(en_auto[0]["is_translated"])
+
+        aa_tracks = [t for t in tracks if t["lang_family"] == "aa"]
+        self.assertEqual(len(aa_tracks), 1)
+        self.assertEqual(aa_tracks[0]["lang"], "aa-en")
+        self.assertEqual(aa_tracks[0]["label"], "Afar · 自动翻译")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -694,6 +694,49 @@
         return String(fmt.label || '');
     }
 
+    function isPlausibleHttpHostname(hostname) {
+        const host = String(hostname || '').trim().toLowerCase();
+        if (!host || host.startsWith('.') || host.endsWith('.') || host.includes('..')) return false;
+        if (host === 'localhost') return true;
+        if (/^\[[0-9a-f:]+\]$/i.test(host)) return true;
+        if (/^(\d{1,3}\.){3}\d{1,3}$/.test(host)) {
+            return host.split('.').every((oct) => Number(oct) >= 0 && Number(oct) <= 255);
+        }
+        if (!host.includes('.')) return false;
+        const labels = host.split('.');
+        if (labels.some((lbl) => !lbl || !/^[a-z0-9-]+$/i.test(lbl) || lbl.startsWith('-') || lbl.endsWith('-'))) {
+            return false;
+        }
+        const tld = labels[labels.length - 1];
+        return /^[a-z]{2,}$/i.test(tld) || /^xn--[a-z0-9-]+$/i.test(tld);
+    }
+
+    function normalizeAndValidateMediaUrl(rawInput) {
+        const trimmed = String(rawInput || '').trim();
+        if (!trimmed) return { valid: false, url: '' };
+        let candidate = trimmed;
+        if (/\s/.test(candidate)) {
+            const embedded = candidate.match(/https?:\/\/[^\s"'<>]+/i);
+            if (!embedded) return { valid: false, url: '' };
+            candidate = embedded[0];
+        } else if (/^[a-z][a-z0-9+.-]*:\/\//i.test(candidate)) {
+            if (!/^https?:\/\//i.test(candidate)) return { valid: false, url: '' };
+        } else if (/^(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?(?:[/?#].*)?$/i.test(candidate)) {
+            candidate = `https://${candidate}`;
+        } else {
+            return { valid: false, url: '' };
+        }
+        try {
+            const parsed = new URL(candidate);
+            if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || !isPlausibleHttpHostname(parsed.hostname)) {
+                return { valid: false, url: '' };
+            }
+            return { valid: true, url: parsed.toString() };
+        } catch (_) {
+            return { valid: false, url: '' };
+        }
+    }
+
     function parseUrlLines(rawText) {
         return String(rawText || '')
             .split(/\r?\n/)
@@ -951,11 +994,14 @@
         const errEl = $('dlErrorBanner');
         showInlineAlert(errEl, '');
 
-        const urls = parseUrlLines(input ? input.value : '');
-        if (!urls.length) {
+        const rawLines = parseUrlLines(input ? input.value : '').filter((l) => !l.startsWith('#'));
+        const checkedUrls = rawLines.map((l) => normalizeAndValidateMediaUrl(l));
+        if (!checkedUrls.length || checkedUrls.some((c) => !c.valid)) {
             showInlineAlert(errEl, t('errInvalidUrl'), 'error');
+            if (input) input.focus();
             return;
         }
+        const urls = checkedUrls.map((c) => c.url);
 
         const btn = $('dlParseBtn');
         const spinner = $('dlParseSpinner');
@@ -1961,11 +2007,13 @@
         const errEl = $('chErrorBanner');
         showInlineAlert(errEl, '');
 
-        const url = input ? input.value.trim() : '';
-        if (!url) {
+        const chCheck = normalizeAndValidateMediaUrl(input ? input.value : '');
+        if (!chCheck.valid) {
             showInlineAlert(errEl, t('errInvalidUrl'), 'error');
+            if (input) input.focus();
             return;
         }
+        const url = chCheck.url;
 
         setButtonBusy($('chExtractBtn'), $('chSpinner'), $('chExtractBtnText'), true, 'channelExtractingBtn', 'channelExtractBtn');
         const token = ++state.channelExtractToken;
@@ -2673,14 +2721,27 @@
 
         if (stats) {
             const fullText = paragraphs.length
-                ? paragraphs.map((p) => p.text).join('')
-                : (cleanCues.length ? cleanCues.map((c) => c.text).join('') : (state.subtitles.content.plain_text || ''));
-            const charCount = fullText.replace(/\s+/g, '').length;
-            if (!charCount) {
+                ? paragraphs.map((p) => p.text).join(' ')
+                : (cleanCues.length ? cleanCues.map((c) => c.text).join(' ') : (state.subtitles.content.plain_text || ''));
+            const cjkRegex = /[\u4e00-\u9fff\u3400-\u4dbf\u3040-\u30ff\uac00-\ud7af]/g;
+            const cjkMatches = fullText.match(cjkRegex);
+            const cjkCount = cjkMatches ? cjkMatches.length : 0;
+            const nonCjk = fullText.replace(cjkRegex, ' ').replace(/\[[^\]\r\n]{1,32}\]/g, ' ');
+            const wordMatches = nonCjk.match(/[\p{L}\p{N}]+(?:['’/_-][\p{L}\p{N}]+)*/gu);
+            const wordCount = wordMatches ? wordMatches.length : 0;
+            const fallbackCount = (cjkCount === 0 && wordCount === 0) ? fullText.replace(/\s+/g, '').length : 0;
+            const isWordMode = wordCount > cjkCount;
+            const count = (cjkCount === 0 && wordCount === 0)
+                ? fallbackCount
+                : (isWordMode ? wordCount : (cjkCount + wordCount));
+            if (!count) {
                 stats.classList.add('hidden');
             } else {
-                const mins = Math.max(1, Math.round(charCount / 400));
-                stats.textContent = t('subStatsTemplate', { count: charCount, mins });
+                const mins = (cjkCount === 0 && wordCount === 0)
+                    ? Math.max(1, Math.round(fallbackCount / 400))
+                    : Math.max(1, Math.round((cjkCount / 400) + (wordCount / 200)));
+                const tplKey = isWordMode ? 'subStatsWordsTemplate' : 'subStatsTemplate';
+                stats.textContent = t(tplKey, { count, mins });
                 stats.classList.remove('hidden');
             }
         }
@@ -2955,11 +3016,13 @@
         if (groqGuide) groqGuide.classList.add('hidden');
         setLocalGuideOpen(false);
 
-        const url = input ? input.value.trim() : '';
-        if (!url) {
+        const subCheck = normalizeAndValidateMediaUrl(input ? input.value : '');
+        if (!subCheck.valid) {
             showInlineAlert(errEl, t('errInvalidUrl'), 'error');
+            if (input) input.focus();
             return;
         }
+        const url = subCheck.url;
 
         setButtonBusy($('subExtractBtn'), $('subSpinner'), $('subExtractBtnText'), true, 'extractSubLoading', 'extractSubBtn');
         try {
@@ -2970,7 +3033,25 @@
             });
 
             state.subtitles.title = data.title || 'subtitles';
-            state.subtitles.tracks = Array.isArray(data.tracks) ? data.tracks : [];
+            const rawTracks = Array.isArray(data.tracks) ? data.tracks : [];
+            const seenSubKeys = new Set();
+            const seenSubIds = new Set();
+            const seenSubUrls = new Set();
+            state.subtitles.tracks = rawTracks.filter((tr) => {
+                if (!tr) return false;
+                const kind = tr.kind === 'auto' ? 'auto' : 'manual';
+                const tag = kind === 'auto' ? t('subAutoTag') : t('subManualTag');
+                const displayKey = `${kind}:${String(tr.label || tr.lang || '').trim()} (${tag})`.toLowerCase();
+                const idKey = tr.id ? String(tr.id).trim() : '';
+                const urlKey = tr.url ? String(tr.url).trim() : '';
+                if (idKey && seenSubIds.has(idKey)) return false;
+                if (displayKey && seenSubKeys.has(displayKey)) return false;
+                if (urlKey && seenSubUrls.has(urlKey)) return false;
+                if (idKey) seenSubIds.add(idKey);
+                if (displayKey) seenSubKeys.add(displayKey);
+                if (urlKey) seenSubUrls.add(urlKey);
+                return true;
+            });
             state.subtitles.content = data.content || { cues: [], plain_text: '', srt_text: '', vtt_text: '' };
 
             const titleEl = $('subVideoTitle');
@@ -4046,11 +4127,13 @@
         }
         if ($('subAiTranscribeBtn')) {
             $('subAiTranscribeBtn').addEventListener('click', async () => {
-                const url = $('subUrlInput') ? $('subUrlInput').value.trim() : '';
-                if (!url) {
+                const subCheck = normalizeAndValidateMediaUrl($('subUrlInput') ? $('subUrlInput').value : '');
+                if (!subCheck.valid) {
                     showInlineAlert($('subErrorBanner'), t('errInvalidUrl'), 'error');
+                    if ($('subUrlInput')) $('subUrlInput').focus();
                     return;
                 }
+                const url = subCheck.url;
                 const groqKey = groqKeyField ? groqKeyField.value.trim() : '';
                 const selVal = $('subAsrEngineSelect') ? $('subAsrEngineSelect').value : '';
                 const isCloudSelected = !selVal || selVal === 'groq';

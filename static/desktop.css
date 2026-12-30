@@ -63,6 +63,48 @@
     --shadow-lg: 0 24px 60px rgba(0, 0, 0, 0.65);
 }
 
+:root.dark-mode,
+:root.dark-mode * {
+    scrollbar-color: rgba(255, 255, 255, 0.22) rgba(255, 255, 255, 0.03);
+}
+
+:root.dark-mode {
+    scrollbar-color: rgba(255, 255, 255, 0.22) #09090b;
+}
+
+:root.dark-mode::-webkit-scrollbar,
+:root.dark-mode *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+}
+
+:root.dark-mode::-webkit-scrollbar-track {
+    background: #09090b;
+}
+
+:root.dark-mode *::-webkit-scrollbar-track {
+    background: rgba(255, 255, 255, 0.03);
+    border-radius: 999px;
+}
+
+:root.dark-mode::-webkit-scrollbar-thumb,
+:root.dark-mode *::-webkit-scrollbar-thumb {
+    background-color: rgba(255, 255, 255, 0.2);
+    border-radius: 999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+}
+
+:root.dark-mode::-webkit-scrollbar-thumb:hover,
+:root.dark-mode *::-webkit-scrollbar-thumb:hover {
+    background-color: rgba(255, 255, 255, 0.34);
+}
+
+:root.dark-mode::-webkit-scrollbar-corner,
+:root.dark-mode *::-webkit-scrollbar-corner {
+    background: #09090b;
+}
+
 *, *::before, *::after {
     box-sizing: border-box;
 }
@@ -2237,6 +2279,10 @@ html.macos-native-titlebar.dark-mode .global-topbar-right .icon-pill-btn:active 
 .sub-stats-bar {
     font-size: 12px;
     color: var(--text-muted);
+}
+
+:root.dark-mode .sub-stats-bar {
+    color: #d4d4d8;
 }
 
 .sub-preview-box {

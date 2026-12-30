@@ -16,12 +16,13 @@ import subprocess
 import sys
 import io
 import glob
+import itertools
 import uuid
 import json
 import asyncio
 import base64
 import secrets
-from urllib.parse import parse_qs, quote, urlparse
+from urllib.parse import parse_qs, parse_qsl, quote, urlencode, urlparse, urlunparse
 import requests
 import zipfile
 import shutil
@@ -1029,6 +1030,11 @@ def download_extension_zip():
 class URLRequest(BaseModel):
     url: str
 
+
+class PlaylistPreviewRequest(BaseModel):
+    url: str
+    current_url: Optional[str] = None
+
 def _stream_bytes(entry: dict, duration: float = 0) -> int:
     val = entry.get("filesize") or entry.get("filesize_approx") or 0
     if val and val > 0:
@@ -1129,8 +1135,75 @@ def extract_bilibili_bvid(url: str, info_dict: Optional[dict] = None) -> Optiona
     return None
 
 
+def _fetch_bilibili_ugc_season_parts(bvid: str, headers: dict, cookies=None, max_items: int = 50) -> Optional[dict]:
+    """Fetch Bilibili ugc_season anthology episodes when a video belongs to a multi-BV collection."""
+    view_headers = {
+        **headers,
+        "Accept": "application/json",
+    }
+    try:
+        resp = requests.get(
+            "https://api.bilibili.com/x/web-interface/view",
+            params={"bvid": bvid},
+            headers=view_headers,
+            cookies=cookies,
+            timeout=5,
+        )
+        if resp.status_code != 200:
+            return None
+        payload = resp.json()
+    except Exception:
+        return None
+
+    data = payload.get("data") if isinstance(payload, dict) else None
+    ugc = data.get("ugc_season") if isinstance(data, dict) else None
+    if not isinstance(ugc, dict):
+        return None
+
+    items = []
+    matched_index = 1
+    seen_bvids = set()
+    for sec in ugc.get("sections") or []:
+        if not isinstance(sec, dict):
+            continue
+        for ep in sec.get("episodes") or []:
+            if not isinstance(ep, dict):
+                continue
+            ep_bvid = str(ep.get("bvid") or "").strip()
+            if not ep_bvid or ep_bvid in seen_bvids:
+                continue
+            seen_bvids.add(ep_bvid)
+            idx = len(items) + 1
+            arc = ep.get("arc") if isinstance(ep.get("arc"), dict) else {}
+            page = ep.get("page") if isinstance(ep.get("page"), dict) else {}
+            ep_title = str(ep.get("title") or arc.get("title") or f"P{idx}").strip()
+            ep_dur = int(arc.get("duration") or page.get("duration") or 0)
+            items.append({
+                "index": idx,
+                "title": ep_title,
+                "duration": ep_dur,
+                "url": f"https://www.bilibili.com/video/{ep_bvid}",
+            })
+            if ep_bvid == bvid:
+                matched_index = idx
+            if len(items) >= max_items:
+                break
+        if len(items) >= max_items:
+            break
+
+    if len(items) <= 1:
+        return None
+    return {
+        "kind": "bilibili_parts",
+        "collection_title": str(ugc.get("title") or "").strip(),
+        "current_index": min(matched_index, len(items)),
+        "total": len(items),
+        "items": items,
+    }
+
+
 def extract_multi_part_info(url: str, info_dict: Optional[dict] = None) -> Optional[dict]:
-    """Detect multi-part / anthology episodes (especially Bilibili multi-P) for UI part awareness."""
+    """Detect multi-part / anthology episodes (Bilibili multi-P or ugc_season) for UI part awareness."""
     if is_bilibili_url(url) or (isinstance(info_dict, dict) and "bilibili" in str(info_dict.get("webpage_url") or "").lower()):
         bvid = extract_bilibili_bvid(url, info_dict)
         if bvid:
@@ -1145,12 +1218,13 @@ def extract_multi_part_info(url: str, info_dict: Optional[dict] = None) -> Optio
                 "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36",
                 "Referer": "https://www.bilibili.com/",
             }
+            cookies = get_requests_cookies() if os.path.isfile(COOKIE_FILE) else None
             try:
                 resp = requests.get(
                     "https://api.bilibili.com/x/player/pagelist",
                     params={"bvid": bvid, "jsonp": "jsonp"},
                     headers=headers,
-                    cookies=get_requests_cookies() if os.path.isfile(COOKIE_FILE) else None,
+                    cookies=cookies,
                     timeout=5,
                 )
                 if resp.status_code == 200:
@@ -1167,12 +1241,17 @@ def extract_multi_part_info(url: str, info_dict: Optional[dict] = None) -> Optio
                                 "url": f"https://www.bilibili.com/video/{bvid}?p={p_num}",
                             })
                         return {
+                            "kind": "bilibili_parts",
                             "current_index": min(current_p, len(items)),
                             "total": len(items),
                             "items": items,
                         }
             except Exception:
                 pass
+
+            ugc_parts = _fetch_bilibili_ugc_season_parts(bvid, headers, cookies=cookies)
+            if ugc_parts:
+                return ugc_parts
 
     if isinstance(info_dict, dict):
         entries = info_dict.get("entries")
@@ -1200,20 +1279,198 @@ def extract_multi_part_info(url: str, info_dict: Optional[dict] = None) -> Optio
     return None
 
 
-@app.post("/api/extract")
-def extract_media_info(request: URLRequest):
+def _extract_youtube_video_id(raw_url: str) -> str:
+    """Extract 11-char YouTube video ID from watch, youtu.be, shorts, or embed URLs."""
+    try:
+        parsed = urlparse(str(raw_url or "").strip())
+    except ValueError:
+        return ""
+    if not _is_youtube_host(parsed.netloc):
+        return ""
+    host = (parsed.netloc or "").split(":")[0].lower()
+    path = (parsed.path or "").strip("/")
+    if host.endswith("youtu.be") and path:
+        return path.split("/")[0]
+    query_v = (parse_qs(parsed.query).get("v") or [""])[0].strip()
+    if query_v:
+        return query_v
+    for prefix in ("shorts/", "embed/", "live/", "v/"):
+        if path.startswith(prefix):
+            return path[len(prefix):].split("/")[0]
+    return ""
+
+
+def _fetch_youtube_playlist_parts(
+    playlist_url: str,
+    *,
+    current_video_url: str = "",
+    max_items: int = 50,
+    raise_on_error: bool = False,
+) -> Optional[dict]:
+    """Fetch a fast flat entry list for a YouTube playlist URL."""
     ydl_opts = build_video_ydl_opts(download=False)
-    
+    ydl_opts["noplaylist"] = False
+    ydl_opts["extract_flat"] = "in_playlist"
+    ydl_opts["playlistend"] = max_items
+    ydl_opts["socket_timeout"] = 12
+
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info_dict = ydl.extract_info(request.url, download=False)
+            info_dict = ydl.extract_info(playlist_url, download=False)
+    except Exception:
+        if raise_on_error:
+            raise
+        return None
+
+    if not isinstance(info_dict, dict):
+        return None
+    raw_entries = info_dict.get("entries")
+    if raw_entries is None or isinstance(raw_entries, (str, bytes)):
+        return None
+    entries = list(itertools.islice(raw_entries, max_items)) if not isinstance(raw_entries, list) else raw_entries[:max_items]
+
+    current_vid = _extract_youtube_video_id(current_video_url)
+    items = []
+    matched_index = 1
+    for ent in entries:
+        if not isinstance(ent, dict):
+            continue
+        raw_entry_url = _resolve_entry_url(ent, playlist_url)
+        clean_entry_url = _strip_youtube_playlist_params(raw_entry_url)
+        if not clean_entry_url or "/playlist" in urlparse(clean_entry_url).path.lower():
+            continue
+        idx = len(items) + 1
+        ent_title = str(ent.get("title") or "").strip()
+        if ent_title in ("[Deleted video]", "[Private video]") and not ent.get("duration"):
+            continue
+        items.append({
+            "index": idx,
+            "title": ent_title or f"Video {idx}",
+            "duration": int(ent.get("duration") or 0),
+            "url": clean_entry_url,
+        })
+        if current_vid and _extract_youtube_video_id(clean_entry_url) == current_vid:
+            matched_index = idx
+
+    if not items:
+        return None
+    total_count = int(info_dict.get("playlist_count") or len(items))
+    return {
+        "kind": "youtube_playlist",
+        "title": str(info_dict.get("title") or "").strip(),
+        "playlist_url": playlist_url,
+        "current_index": min(matched_index, len(items)),
+        "total": max(total_count, len(items)),
+        "items": items,
+    }
+
+
+@app.post("/api/playlist-preview")
+def preview_youtube_playlist(request: PlaylistPreviewRequest):
+    try:
+        clean_url = _validate_http_url(request.url)
+    except HTTPException as exc:
+        return {"success": False, "error": str(exc.detail), "parts": None}
+
+    playlist_hint = _detect_youtube_playlist_hint(clean_url)
+    if not playlist_hint:
+        return {"success": False, "parts": None}
+
+    current_url = str(request.current_url or "").strip() or _strip_youtube_playlist_params(clean_url)
+    try:
+        parts = _fetch_youtube_playlist_parts(
+            playlist_hint["playlist_url"],
+            current_video_url=current_url,
+            max_items=50,
+            raise_on_error=True,
+        )
+    except Exception as exc:
+        return {
+            "success": False,
+            "parts": None,
+            "playlist_hint": playlist_hint,
+            "error": str(exc),
+            **_classify_youtube_web_error(clean_url, exc),
+        }
+
+    if not parts or len(parts.get("items") or []) <= 1:
+        return {
+            "success": False,
+            "parts": parts,
+            "playlist_hint": playlist_hint,
+        }
+
+    return {
+        "success": True,
+        "parts": parts,
+        "playlist_hint": playlist_hint,
+    }
+
+
+@app.post("/api/extract")
+def extract_media_info(request: URLRequest):
+    try:
+        clean_url = _validate_http_url(request.url)
+    except HTTPException as exc:
+        return {"success": False, "error": str(exc.detail)}
+
+    playlist_hint = _detect_youtube_playlist_hint(clean_url)
+    single_url = _strip_youtube_playlist_params(clean_url)
+    ydl_opts = build_video_ydl_opts(download=False)
+    preloaded_playlist_parts = None
+
+    if playlist_hint and not playlist_hint.get("is_single_video"):
+        try:
+            preloaded_playlist_parts = _fetch_youtube_playlist_parts(
+                playlist_hint["playlist_url"],
+                max_items=50,
+                raise_on_error=True,
+            )
+            if not preloaded_playlist_parts or not preloaded_playlist_parts.get("items"):
+                raise ValueError("Unable to extract playlist entries")
+            single_url = preloaded_playlist_parts["items"][0]["url"]
+        except Exception as e:
+            return {
+                "success": False,
+                "error": str(e),
+                **_classify_youtube_web_error(clean_url, e),
+            }
+    elif re.search(r"space\.bilibili\.com/\d+/lists/\d+", clean_url, re.IGNORECASE):
+        bili_space = _fetch_bilibili_space_list(clean_url, max_items=50)
+        bili_entries = list((bili_space or {}).get("entries") or [])
+        if bili_entries:
+            items = [
+                {
+                    "index": idx,
+                    "title": str(ent.get("title") or f"P{idx}").strip(),
+                    "duration": int(ent.get("duration") or 0),
+                    "url": str(ent.get("url") or ent.get("webpage_url") or "").strip(),
+                }
+                for idx, ent in enumerate(bili_entries, start=1)
+                if ent.get("url") or ent.get("webpage_url")
+            ]
+            if items:
+                preloaded_playlist_parts = {
+                    "kind": "bilibili_parts",
+                    "collection_title": str((bili_space or {}).get("title") or "").strip(),
+                    "current_index": 1,
+                    "total": len(items),
+                    "items": items,
+                }
+                single_url = items[0]["url"]
+
+    try:
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            info_dict = ydl.extract_info(single_url, download=False)
             title = info_dict.get('title', 'Unknown_Title')
             
-            thumbnail = pick_best_thumbnail_url(info_dict, request.url)
+            thumbnail = pick_best_thumbnail_url(info_dict, single_url)
 
             direct_url = pick_best_stream_url(info_dict)
             media_format, media_filesize = extract_media_format_and_size(info_dict)
-            parts_info = extract_multi_part_info(request.url, info_dict)
+            parts_info = extract_multi_part_info(single_url, info_dict)
+            if preloaded_playlist_parts and len(preloaded_playlist_parts.get("items") or []) > 1:
+                parts_info = preloaded_playlist_parts
             
             return {
                 "success": True,
@@ -1223,11 +1480,16 @@ def extract_media_info(request: URLRequest):
                 "format": media_format,
                 "filesize": media_filesize,
                 "duration": info_dict.get("duration") or 0,
-                "original_url": request.url,
+                "original_url": single_url,
                 "parts": parts_info,
+                "playlist_hint": playlist_hint,
             }
     except Exception as e:
-        return {"success": False, "error": str(e)}
+        return {
+            "success": False,
+            "error": str(e),
+            **_classify_youtube_web_error(single_url, e),
+        }
 
 def build_audio_ydl_opts(
     *,
@@ -1756,7 +2018,8 @@ def format_subtitle_lang_label(
 
     if is_translated:
         target_code = _extract_translated_target_code(base)
-        friendly = lang_map.get(target_code) or lang_map.get(_normalize_subtitle_lang_family(target_code)) or (raw_name or lang)
+        clean_raw_name = re.sub(r"\s+from\s+.+$", "", str(raw_name or ""), flags=re.IGNORECASE).strip()
+        friendly = lang_map.get(target_code) or lang_map.get(_normalize_subtitle_lang_family(target_code)) or (clean_raw_name or raw_name or lang)
         return f"{friendly} · {trans_suffix}"
 
     clean_base = base[:-5] if base.endswith("-orig") else base
@@ -2151,7 +2414,7 @@ def transcribe_url_via_asr(
 
 @app.get("/api/download-audio")
 def download_audio_mp3(url: str, background_tasks: BackgroundTasks, filename: Optional[str] = None):
-    url = _validate_http_url(url)
+    url = _strip_youtube_playlist_params(_validate_http_url(url))
     dl_dir = DOWNLOADS_DIR
     os.makedirs(dl_dir, exist_ok=True)
     file_id = str(uuid.uuid4())
@@ -2398,6 +2661,7 @@ def _extract_subtitle_tracks(info_dict: dict) -> list[dict]:
     deduped_tracks: list[dict] = []
     seen_native_by_lang: dict[tuple[str, str], int] = {}
     seen_native_by_label: dict[tuple[str, str], int] = {}
+    seen_native_families: set[tuple[str, str]] = set()
     seen_translated_keys: dict[str, int] = {}
     for tr in raw_tracks:
         tr["video_lang"] = video_family
@@ -2407,6 +2671,8 @@ def _extract_subtitle_tracks(info_dict: dict) -> list[dict]:
             label_key = (tr.get("label") or raw_lang).strip().lower()
             lang_dedup_key = (tr["kind"], clean_lang)
             label_dedup_key = (tr["kind"], label_key)
+            if tr.get("lang_family"):
+                seen_native_families.add((tr["kind"], tr["lang_family"]))
 
             existing_idx = seen_native_by_lang.get(lang_dedup_key)
             if existing_idx is None:
@@ -2424,6 +2690,12 @@ def _extract_subtitle_tracks(info_dict: dict) -> list[dict]:
                 seen_native_by_label[label_dedup_key] = existing_idx
             continue
 
+        # Skip redundant self-translation (e.g. en-en) or translated track whose language already has a native track of same kind
+        if tr.get("source_family") and tr["source_family"] == tr.get("lang_family"):
+            continue
+        if tr.get("lang_family") and (tr["kind"], tr["lang_family"]) in seen_native_families:
+            continue
+
         target_key = (tr.get("label") or _extract_translated_target_code(tr["lang"]) or tr["lang_family"]).strip().lower()
         existing_idx = seen_translated_keys.get(target_key)
         matches_src = bool(video_family and tr.get("source_family") == video_family)
@@ -2433,8 +2705,31 @@ def _extract_subtitle_tracks(info_dict: dict) -> list[dict]:
         elif matches_src and deduped_tracks[existing_idx].get("source_family") != video_family:
             deduped_tracks[existing_idx] = tr
 
-    deduped_tracks.sort(key=lambda t: subtitle_lang_sort_key(t, video_family=video_family))
-    return deduped_tracks
+    # Final safety dedup guard across all tracks by id, (kind, label), and url
+    final_tracks: list[dict] = []
+    seen_ids: set[str] = set()
+    seen_kind_labels: set[tuple[str, str]] = set()
+    seen_urls: set[str] = set()
+    for tr in deduped_tracks:
+        tr_id = str(tr.get("id") or "").strip()
+        kind_label = (str(tr.get("kind") or ""), str(tr.get("label") or "").strip().lower())
+        tr_url = str(tr.get("url") or "").strip()
+        if tr_id and tr_id in seen_ids:
+            continue
+        if kind_label[1] and kind_label in seen_kind_labels:
+            continue
+        if tr_url and tr_url in seen_urls:
+            continue
+        if tr_id:
+            seen_ids.add(tr_id)
+        if kind_label[1]:
+            seen_kind_labels.add(kind_label)
+        if tr_url:
+            seen_urls.add(tr_url)
+        final_tracks.append(tr)
+
+    final_tracks.sort(key=lambda t: subtitle_lang_sort_key(t, video_family=video_family))
+    return final_tracks
 
 
 def _asr_payload_fields(asr_info: dict) -> dict:
@@ -2459,19 +2754,32 @@ def _asr_payload_fields(asr_info: dict) -> dict:
 
 @app.post("/api/subtitles")
 def list_subtitles(request: URLRequest):
+    try:
+        clean_url = _strip_youtube_playlist_params(_validate_http_url(request.url))
+    except HTTPException as exc:
+        asr_info = detect_asr_backends()
+        return {
+            "success": False,
+            "error": str(exc.detail),
+            "is_bilibili": False,
+            "has_cookies": False,
+            "login_required": False,
+            **_asr_payload_fields(asr_info),
+        }
+
     ydl_opts = build_video_ydl_opts(download=False)
     ydl_opts["writesubtitles"] = True
     ydl_opts["writeautomaticsub"] = True
     warn_logger = _SubtitleWarnLogger()
     ydl_opts["no_warnings"] = False
     ydl_opts["logger"] = warn_logger
-    is_bili = is_bilibili_url(request.url)
+    is_bili = is_bilibili_url(clean_url)
     has_bili_login = has_bilibili_login_cookies() if is_bili else False
     has_cookies = has_bili_login if is_bili else (os.path.isfile(COOKIE_FILE) and os.path.getsize(COOKIE_FILE) > 0)
 
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info_dict = ydl.extract_info(request.url, download=False)
+            info_dict = ydl.extract_info(clean_url, download=False)
             title = info_dict.get("title") or "subtitles"
             tracks = _extract_subtitle_tracks(info_dict)
             default_content = None
@@ -2482,7 +2790,7 @@ def list_subtitles(request: URLRequest):
                     default_content = None
 
             asr_info = detect_asr_backends()
-            parts_info = extract_multi_part_info(request.url, info_dict)
+            parts_info = extract_multi_part_info(clean_url, info_dict)
 
             return {
                 "success": True,
@@ -2501,6 +2809,7 @@ def list_subtitles(request: URLRequest):
         return {
             "success": False,
             "error": str(e),
+            **_classify_youtube_web_error(clean_url, e),
             "is_bilibili": is_bili,
             "has_cookies": has_cookies,
             "login_required": warn_logger.login_required,
@@ -2787,7 +3096,11 @@ def transcribe_subtitle_fallback(request: SubtitleTranscribeRequest):
     except HTTPException:
         raise
     except Exception as e:
-        return {"success": False, "error": str(e)}
+        return {
+            "success": False,
+            "error": str(e),
+            **_classify_youtube_web_error(request.url, e),
+        }
 
 
 @app.get("/api/subtitles/download")
@@ -2835,7 +3148,7 @@ def download_best_quality(
     filename: Optional[str] = None,
     referer: Optional[str] = None,
 ):
-    url = _validate_http_url(url)
+    url = _strip_youtube_playlist_params(_validate_http_url(url))
     dl_dir = DOWNLOADS_DIR
     os.makedirs(dl_dir, exist_ok=True)
     file_id = str(uuid.uuid4())
@@ -3065,13 +3378,14 @@ def run_single_media_download(
             "percent": 0,
             "kind": kind,
             "msg": err_msg,
+            **_classify_youtube_web_error(url, err_msg),
         }
 
 
 @app.post("/api/single-download/start")
 def start_single_download(payload: SingleDownloadStartRequest):
     _cleanup_stale_single_results()
-    url = _validate_http_url(payload.url)
+    url = _strip_youtube_playlist_params(_validate_http_url(payload.url))
     kind = "audio" if str(payload.kind or "").lower() == "audio" else "video"
     job_id = str(uuid.uuid4())
     progress_data[job_id] = {
@@ -3112,6 +3426,13 @@ def get_single_download_result(job_id: str, background_tasks: BackgroundTasks):
 
 # --- BATCH PROGRESS SSE LOGIC ---
 
+def _cleanup_finished_progress(batch_id: str) -> None:
+    entry = progress_data.get(batch_id)
+    if entry and entry.get("status") in ("completed", "error", "cancelled"):
+        progress_data.pop(batch_id, None)
+        batch_cancel_events.pop(batch_id, None)
+
+
 @app.get("/api/progress/{batch_id}")
 async def get_progress(batch_id: str):
     async def event_generator():
@@ -3120,18 +3441,28 @@ async def get_progress(batch_id: str):
             if not data:
                 yield f"data: {json.dumps({'status': 'not_found'})}\n\n"
                 break
-            
-            yield f"data: {json.dumps(data)}\n\n"
-            
-            if data['status'] in ['completed', 'error', 'cancelled']:
-                # Allow one last send then clean up
-                await asyncio.sleep(2)
-                progress_data.pop(batch_id, None)
-                batch_cancel_events.pop(batch_id, None)
+
+            snapshot = dict(data)
+            yield f"data: {json.dumps(snapshot)}\n\n"
+
+            if snapshot.get("status") in ("completed", "error", "cancelled"):
+                # Close immediately after yielding terminal status so the browser sees HTTP 200 EOF
+                # cleanly instead of aborting an idle keep-open chunked stream (net::ERR_ABORTED).
+                try:
+                    asyncio.get_running_loop().call_later(5.0, _cleanup_finished_progress, batch_id)
+                except RuntimeError:
+                    _cleanup_finished_progress(batch_id)
                 break
-            await asyncio.sleep(0.35) # Update frequency
-            
-    return StreamingResponse(event_generator(), media_type="text/event-stream")
+            await asyncio.sleep(0.35)  # Update frequency
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @app.post("/api/batch-cancel/{batch_id}")
@@ -4195,6 +4526,126 @@ def _validate_http_url(url: str) -> str:
     if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
         raise HTTPException(status_code=400, detail="Only http:// and https:// URLs are supported")
     return cleaned
+
+
+_YOUTUBE_PLAYLIST_STRIP_PARAMS = {"list", "index", "start_radio"}
+
+
+def _is_youtube_host(host: str) -> bool:
+    h = (host or "").strip().lower().split(":")[0]
+    return (
+        h == "youtu.be"
+        or h.endswith(".youtu.be")
+        or h == "youtube.com"
+        or h.endswith(".youtube.com")
+        or h == "youtube-nocookie.com"
+        or h.endswith(".youtube-nocookie.com")
+    )
+
+
+def _detect_youtube_playlist_hint(url: str) -> Optional[dict]:
+    """Return playlist metadata when a YouTube URL carries a non-empty `list=` parameter."""
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return None
+    if not _is_youtube_host(parsed.netloc):
+        return None
+    query_items = parse_qsl(parsed.query, keep_blank_values=True)
+    list_id = next((val.strip() for key, val in query_items if key.lower() == "list" and val.strip()), "")
+    if not list_id:
+        return None
+    lower_path = (parsed.path or "").lower()
+    has_video_param = any(key.lower() == "v" and val.strip() for key, val in query_items)
+    is_single_video = (not lower_path.startswith("/playlist")) and (
+        has_video_param or (parsed.netloc or "").lower().split(":")[0].endswith("youtu.be")
+    )
+    return {
+        "type": "youtube_playlist",
+        "list_id": list_id,
+        "playlist_url": f"https://www.youtube.com/playlist?list={quote(list_id, safe='')}",
+        "is_single_video": bool(is_single_video),
+    }
+
+
+def _strip_youtube_playlist_params(url: str) -> str:
+    """Strip `&list=`, `&index=`, `&start_radio=` from single-video YouTube URLs."""
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return url
+    if not _is_youtube_host(parsed.netloc):
+        return url
+    lower_path = (parsed.path or "").lower()
+    query_items = parse_qsl(parsed.query, keep_blank_values=True)
+    has_video_param = any(key.lower() == "v" and val.strip() for key, val in query_items)
+    if lower_path.startswith("/playlist") and not has_video_param:
+        return url
+    filtered = [(k, v) for k, v in query_items if k.lower() not in _YOUTUBE_PLAYLIST_STRIP_PARAMS]
+    if len(filtered) == len(query_items):
+        return url
+    return urlunparse(parsed._replace(query=urlencode(filtered, doseq=True)))
+
+
+def _classify_youtube_web_error(url: str, raw_error: object) -> dict:
+    """Classify YouTube web extraction/download errors and indicate whether desktop recovery applies."""
+    try:
+        parsed = urlparse(str(url or "").strip())
+    except ValueError:
+        return {"error_code": None, "suggest_desktop": False}
+    if not _is_youtube_host(parsed.netloc):
+        return {"error_code": None, "suggest_desktop": False}
+
+    low = str(raw_error or "").strip().lower()
+    if any(tok in low for tok in ("is not a valid url", "only http:// and https:// urls are supported")):
+        return {"error_code": None, "suggest_desktop": False}
+
+    if any(
+        tok in low
+        for tok in (
+            "video unavailable",
+            "this video is unavailable",
+            "private video",
+            "this video is private",
+            "video has been removed",
+            "has been terminated",
+            "is no longer available",
+            "does not exist",
+        )
+    ):
+        return {"error_code": "yt_unavailable", "suggest_desktop": False}
+
+    if any(
+        tok in low
+        for tok in (
+            "confirm you're not a bot",
+            "confirm you’re not a bot",
+            "not a bot",
+            "po token",
+            "http error 403",
+            "403 forbidden",
+        )
+    ):
+        return {"error_code": "yt_bot_check", "suggest_desktop": True}
+
+    if any(tok in low for tok in ("429", "too many requests", "rate limit", "ratelimit")):
+        return {"error_code": "yt_rate_limit", "suggest_desktop": True}
+
+    if any(
+        tok in low
+        for tok in (
+            "confirm your age",
+            "age-restricted",
+            "members-only",
+            "join this channel",
+            "login_required",
+            "cookies",
+            "sign in",
+        )
+    ):
+        return {"error_code": "yt_login_required", "suggest_desktop": True}
+
+    return {"error_code": "yt_blocked", "suggest_desktop": True}
 
 
 def _normalize_url_list(urls: list[str], single_url: Optional[str] = None) -> list[str]:

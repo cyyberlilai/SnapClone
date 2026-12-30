@@ -9,14 +9,14 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" media="print" onload="this.media='all'">
     <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"></noscript>
-    <link rel="stylesheet" href="/static/style.css?v=98">
+    <link rel="stylesheet" href="/static/style.css?v=113">
     <script>
         (function() {
             const theme = localStorage.getItem('snapclone_theme') || 'light';
             if (theme === 'dark') document.documentElement.classList.add('dark-mode');
         })();
     </script>
-    <script src="/static/i18n.js?v=64"></script>
+    <script src="/static/i18n.js?v=73"></script>
 </head>
 <body>
     <!-- Background Ethereal Blobs -->
@@ -132,18 +132,18 @@
                         </button>
                     </div>
                 </div>
-                <nav class="nav-anchor-links" aria-label="Page sections">
+                <nav class="nav-anchor-links" data-i18n-aria-label="ariaPageSections" aria-label="页面导航">
                     <a href="#desktopAppSection" class="nav-anchor-link" data-i18n="navDesktop">桌面端</a>
                     <a href="#extensionSection" class="nav-anchor-link" data-i18n="navExtension">扩展</a>
                 </nav>
-                <button type="button" id="navCookiesPill" class="nav-cookie-pill" aria-controls="cookiesCard" aria-expanded="false">
+                <button type="button" id="navCookiesPill" class="nav-cookie-pill" aria-controls="cookiesCard" aria-expanded="false" data-i18n-aria-label="cookiesNavGuest" aria-label="Cookies：游客模式">
                     <span class="nav-cookie-dot"></span>
                     <span id="navCookiesPillText" data-i18n="cookiesNavGuest">Cookies：游客模式</span>
                 </button>
-                <button id="themeToggleBtn" data-i18n-tooltip="toggleTheme" data-tooltip="切换主题">
+                <button id="themeToggleBtn" data-i18n-tooltip="toggleTheme" data-tooltip="切换主题" data-i18n-aria-label="toggleTheme" aria-label="切换主题">
                     <span id="themeIcon">☀️</span>
                 </button>
-                <button id="langToggleBtn" data-i18n-tooltip="switchLanguage" data-tooltip="切换语言">
+                <button id="langToggleBtn" data-i18n-tooltip="switchLanguage" data-tooltip="切换语言" data-i18n-aria-label="switchLanguage" aria-label="切换语言">
                     <div class="lang-icon-wrapper">
                         <div id="langBoxPrimary" class="lang-box primary">中</div>
                         <div id="langBoxSecondary" class="lang-box secondary">En</div>
@@ -180,13 +180,15 @@
             </div>
             <div class="spotlight-shell">
                 <div class="input-wrapper">
-                    <div class="input-icon">
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
+                    <div class="input-field-row">
+                        <div class="input-icon">
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
+                        </div>
+                        <input type="text" id="urlInput" data-i18n-placeholder="inputPlaceholder" placeholder="在此粘贴视频、图片或网页链接...">
+                        <button type="button" id="urlClearBtn" class="url-clear-btn hidden" data-i18n-title="clearUrlBtn" data-i18n-aria-label="clearUrlBtn" title="清空输入" aria-label="清空输入">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                        </button>
                     </div>
-                    <input type="text" id="urlInput" data-i18n-placeholder="inputPlaceholder" placeholder="在此粘贴视频、图片或网页链接...">
-                    <button type="button" id="urlClearBtn" class="url-clear-btn hidden" data-i18n-title="clearUrlBtn" title="清空输入" aria-label="清空输入">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-                    </button>
                     <button id="extractBtn" class="btn-hero">
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
                         <span id="extractBtnLabel" data-i18n="extractBtn">解析链接</span>
@@ -203,6 +205,65 @@
             <!-- Error Message -->
             <div id="error" class="hidden error-msg main-error-msg"></div>
 
+            <!-- YouTube Error Recovery Card -->
+            <div id="ytErrorRecoveryCard" class="error-recovery-card hidden" role="alert" aria-live="polite">
+                <div class="erc-top">
+                    <div class="erc-head-left">
+                        <span class="erc-icon-badge" aria-hidden="true">
+                            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                                <line x1="12" y1="8" x2="12" y2="12"></line>
+                                <line x1="12" y1="16" x2="12.01" y2="16"></line>
+                            </svg>
+                        </span>
+                        <div class="erc-copy-wrap">
+                            <div class="erc-title-row">
+                                <span id="ercStatusTag" class="erc-tag" data-i18n="ytErrTagLimited">网页解析受限</span>
+                                <span id="ercPlatformTag" class="erc-platform-pill" data-i18n="ytErrPlatformBot">YouTube 风控拦截</span>
+                            </div>
+                            <h3 id="ercTitle" class="erc-title" data-i18n="ytErrTitleBlocked">当前网页服务器暂无法直接解析此 YouTube 视频</h3>
+                            <p id="ercDesc" class="erc-desc" data-i18n="ytErrDescBlocked">YouTube 对云端共用 IP 触发了人机验证或频控限制。改用桌面端本地网络直连，通常即可正常下载原画视频。</p>
+                            <details id="ercTechDetails" class="erc-tech-details hidden">
+                                <summary id="ercTechSummary" class="erc-tech-pill"></summary>
+                                <pre id="ercTechRaw" class="erc-tech-raw"></pre>
+                            </details>
+                        </div>
+                    </div>
+                    <button type="button" id="ercCloseBtn" class="playlist-hint-close erc-close-btn" data-i18n-aria-label="closeBtn" aria-label="关闭">×</button>
+                </div>
+
+                <div id="ercActionsRow" class="erc-actions">
+                    <button type="button" id="ercPrimaryBtn" class="erc-btn-primary">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <rect x="2" y="3" width="20" height="14" rx="2"></rect>
+                            <line x1="8" y1="21" x2="16" y2="21"></line>
+                            <line x1="12" y1="17" x2="12" y2="21"></line>
+                        </svg>
+                        <span id="ercPrimaryLabel">前往桌面端下载此视频</span>
+                        <span id="ercPrimarySub" class="erc-btn-primary-sub">自动复制链接</span>
+                    </button>
+                    <button type="button" id="ercCopyBtn" class="erc-btn-secondary">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <rect width="14" height="14" x="8" y="8" rx="2" ry="2"></rect>
+                            <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path>
+                        </svg>
+                        <span id="ercCopyLabel" data-i18n="ytErrCopyLink">复制视频链接</span>
+                    </button>
+                    <button type="button" id="ercRetryBtn" class="erc-btn-ghost">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polyline points="23 4 23 10 17 10"></polyline>
+                            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+                        </svg>
+                        <span id="ercRetryLabel" data-i18n="ytErrRetry">重试网页解析</span>
+                    </button>
+                </div>
+
+                <div id="ercFooterNoteWrap" class="erc-footer-note">
+                    <span class="erc-footer-dot" aria-hidden="true"></span>
+                    <span id="ercFooterNote" data-i18n="ytErrFooterDesktop">已为您准备桌面端渠道：点击主按钮将自动复制当前链接并跳转到底部桌面端下载区，打开桌面端后可直接粘贴并支持 4K 合流。</span>
+                </div>
+            </div>
+
             <!-- Result Display Area -->
             <div id="result" class="hidden">
                 <div class="result-divider"></div>
@@ -213,13 +274,14 @@
                     </div>
                     <div class="media-info">
                         <h2 id="mediaTitle" class="media-title"></h2>
-                        <div id="mediaMetaBar" class="media-meta-bar hidden" aria-label="Media metadata"></div>
+                        <div id="mediaMetaBar" class="media-meta-bar hidden" data-i18n-aria-label="ariaMediaMeta" aria-label="媒体信息"></div>
                         <div id="mediaPartBar" class="media-part-bar hidden">
                             <span id="mediaPartBadge" class="media-part-badge"></span>
-                            <select id="mediaPartSelect" class="media-part-select" aria-label="Select Video Part"></select>
+                            <select id="mediaPartSelect" class="media-part-select" data-i18n-aria-label="ariaMediaPartSelect" aria-label="选择视频分集"></select>
                             <div class="media-part-actions">
                                 <button type="button" id="mediaPartAddBatchBtn" class="media-part-btn" data-i18n="mediaPartAddBatchBtn">加入批量</button>
                                 <button type="button" id="mediaPartDownloadAllBtn" class="media-part-btn is-primary" data-i18n="mediaPartDownloadAllDefault">全部下载</button>
+                                <button type="button" id="mediaPartDesktopBtn" class="media-part-btn is-desktop-chip hidden" data-i18n="mediaPartDesktopBtn">桌面端下载</button>
                             </div>
                         </div>
                         <div class="result-actions-row">
@@ -249,7 +311,7 @@
                                 <span class="subtitle-lang-icon" aria-hidden="true">
                                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg>
                                 </span>
-                                <select id="subTrackSelect" class="subtitle-track-select" aria-label="Subtitle Language"></select>
+                                <select id="subTrackSelect" class="subtitle-track-select" data-i18n-aria-label="ariaSubTrackSelect" aria-label="字幕语言"></select>
                                 <span id="subPanelTitleFallback" class="subtitle-panel-title hidden" data-i18n="subPanelTitle">字幕 / 逐字稿</span>
                             </div>
                             <div id="subModeTabs" class="subtitle-mode-tabs" role="tablist">
@@ -268,7 +330,7 @@
                                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                                     <span id="subDlMainLabel">下载 SRT</span>
                                 </a>
-                                <button type="button" id="subDlMenuToggle" class="subtitle-split-caret" aria-haspopup="menu" aria-expanded="false" aria-label="Select subtitle format">
+                                <button type="button" id="subDlMenuToggle" class="subtitle-split-caret" aria-haspopup="menu" aria-expanded="false" data-i18n-aria-label="ariaSubFormatMenu" aria-label="选择字幕格式">
                                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
                                 </button>
                                 <div id="subDlMenu" class="subtitle-dl-menu hidden" role="menu">
@@ -683,7 +745,7 @@
                                             <span class="desk-mock-media-sub">RepinSky · 02:40 · bilibili.com · <b data-i18n="deskMockTask1Status">已完成</b></span>
                                         </span>
                                     </span>
-                                    <span class="desk-mock-select-chip">Best Quality (MP4) ⌄</span>
+                                    <span class="desk-mock-select-chip" data-i18n="deskMockFormatBest">最高画质 (MP4) ⌄</span>
                                     <span class="desk-mock-row-ops"><span>📁</span><span>✕</span></span>
                                 </div>
                                 <div class="desk-mock-row">
@@ -698,7 +760,7 @@
                                             <span class="desk-mock-media-sub">YouTube · 04:18 · youtube.com · <b data-i18n="deskMockTask2Status">已完成</b></span>
                                         </span>
                                     </span>
-                                    <span class="desk-mock-select-chip">Best Quality (MP4) ⌄</span>
+                                    <span class="desk-mock-select-chip" data-i18n="deskMockFormatBest">最高画质 (MP4) ⌄</span>
                                     <span class="desk-mock-row-ops"><span>📁</span><span>✕</span></span>
                                 </div>
                                 <div class="desk-mock-row">
@@ -713,7 +775,7 @@
                                             <span class="desk-mock-media-sub">bilibili.com · 03:12 · <b data-i18n="deskMockTask3Status">已完成</b></span>
                                         </span>
                                     </span>
-                                    <span class="desk-mock-select-chip">Audio MP3 ⌄</span>
+                                    <span class="desk-mock-select-chip" data-i18n="deskMockFormatAudio">纯音频 MP3 ⌄</span>
                                     <span class="desk-mock-row-ops"><span>📁</span><span>✕</span></span>
                                 </div>
                             </div>
@@ -768,7 +830,7 @@
 
                 <div class="desk-release-bar">
                     <div class="desk-release-meta">
-                        <div class="desk-arch-switch" role="group" aria-label="macOS Architecture">
+                        <div class="desk-arch-switch" role="group" data-i18n-aria-label="ariaMacArchSwitch" aria-label="macOS 芯片架构">
                             <button type="button" id="deskMacArmBtn" class="desk-arch-btn is-active" data-arch="arm64" data-i18n="deskMacChipArm">macOS M 芯片</button>
                             <button type="button" id="deskMacIntelBtn" class="desk-arch-btn" data-arch="intel" data-i18n="deskMacChipIntel">Intel 芯片</button>
                         </div>
@@ -809,7 +871,7 @@
                     <ol>
                         <li data-i18n="extStep1">下载并解压 <strong>SnapClone-Extension.zip</strong> 安装包。</li>
                         <li data-i18n="extStep2">浏览器打开 <code>chrome://extensions</code>（Edge 打开 <code>edge://extensions</code>），开启右上角「开发者模式」。</li>
-                        <li data-i18n="extStep3">点击「加载已解压的扩展程序」，选中解压后的 <strong>SnapClone-Extension</strong> 文件夹；若连云端，在插件设置填入当前网址与密码即可。</li>
+                        <li data-i18n="extStep3">点击「加载已解压的扩展程序」，选中解压后的 <strong>SnapClone-Extension</strong> 文件夹；本地或免密环境可直接使用，仅连接设密码的云端服务时再在插件设置填入网址与密码。</li>
                     </ol>
                 </div>
             </div>
@@ -925,7 +987,7 @@
                                 <div class="ext-pop-meta">
                                     <div class="ext-pop-name" data-i18n="extMockTtTitle">TikTok · 黄金海岸日落浪花.mp4</div>
                                     <div class="ext-pop-item-bottom">
-                                        <span class="ext-pop-sub">MP4 · 4.8 MB · video/hd · tiktokcdn.com</span>
+                                        <span class="ext-pop-sub">MP4 · 4.8 MB · video/hd · tiktok.com</span>
                                         <div class="ext-pop-item-icons">
                                             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
                                             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
@@ -991,6 +1053,6 @@
         </div>
     </div>
 
-    <script src="/static/script.js?v=55"></script>
+    <script src="/static/script.js?v=64"></script>
 </body>
 </html>

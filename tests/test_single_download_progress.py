@@ -154,6 +154,32 @@ class SingleDownloadProgressTests(unittest.TestCase):
         self.assertNotIn(job_id, main.single_download_results)
         self.assertFalse(os.path.exists(saved_path))
 
+    def test_progress_sse_closes_immediately_on_terminal_states(self):
+        import asyncio
+        import json
+        import time
+
+        async def _consume(job_id):
+            resp = await main.get_progress(job_id)
+            chunks = []
+            async for part in resp.body_iterator:
+                chunks.append(part.decode() if isinstance(part, bytes) else part)
+            return resp, chunks
+
+        for status in ("completed", "error", "cancelled"):
+            job_id = f"sse-term-{status}"
+            main.progress_data[job_id] = {"status": status, "percent": 100 if status == "completed" else 0}
+            started = time.monotonic()
+            resp, chunks = asyncio.run(_consume(job_id))
+            elapsed = time.monotonic() - started
+            self.assertLess(elapsed, 0.5)
+            self.assertEqual(resp.headers.get("cache-control"), "no-cache, no-transform")
+            self.assertEqual(len(chunks), 1)
+            payload = json.loads(chunks[0].removeprefix("data: ").strip())
+            self.assertEqual(payload["status"], status)
+            main._cleanup_finished_progress(job_id)
+            self.assertNotIn(job_id, main.progress_data)
+
 
 if __name__ == "__main__":
     unittest.main()
