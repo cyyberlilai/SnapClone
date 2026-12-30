@@ -4,12 +4,32 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title data-i18n="title">SnapClone - 专业万能视频解析下载</title>
+    <meta name="description" content="支持 1000+ 平台原画视频、无损 FFmpeg 合流、高品质 MP3、AI 字幕提取及批量打包下载。">
+    <meta name="theme-color" content="#f59e0b">
+    <meta name="apple-mobile-web-app-title" content="SnapClone">
     <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=4">
+    <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32x32.png?v=1">
+    <link rel="icon" type="image/png" sizes="16x16" href="/static/favicon-16x16.png?v=1">
+    <link rel="icon" href="/static/favicon.ico?v=1" sizes="any">
+    <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=1">
+    <link rel="manifest" href="/static/site.webmanifest?v=1">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="SnapClone">
+    <meta property="og:title" content="SnapClone - 专业万能视频解析下载">
+    <meta property="og:description" content="支持 1000+ 平台原画视频、无损 FFmpeg 合流、高品质 MP3、AI 字幕提取及批量打包下载。">
+    <meta property="og:image" content="/static/img/og-cover.png?v=1">
+    <meta property="og:image:type" content="image/png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="SnapClone - 专业万能视频解析下载">
+    <meta name="twitter:description" content="支持 1000+ 平台原画视频、无损 FFmpeg 合流、高品质 MP3、AI 字幕提取及批量打包下载。">
+    <meta name="twitter:image" content="/static/img/og-cover.png?v=1">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" media="print" onload="this.media='all'">
     <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"></noscript>
-    <link rel="stylesheet" href="/static/style.css?v=113">
+    <link rel="stylesheet" href="/static/style.css?v=114">
     <script>
         (function() {
             const theme = localStorage.getItem('snapclone_theme') || 'light';
@@ -185,6 +205,10 @@
                             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
                         </div>
                         <input type="text" id="urlInput" data-i18n-placeholder="inputPlaceholder" placeholder="在此粘贴视频、图片或网页链接...">
+                        <button type="button" id="urlPasteBtn" class="url-paste-btn" data-i18n-title="pasteUrlBtnAria" data-i18n-aria-label="pasteUrlBtnAria" title="从剪贴板粘贴链接" aria-label="从剪贴板粘贴链接">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="4" rx="1"></rect><path d="M9 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-3"></path></svg>
+                            <span id="urlPasteBtnLabel" data-i18n="pasteUrlBtn">粘贴</span>
+                        </button>
                         <button type="button" id="urlClearBtn" class="url-clear-btn hidden" data-i18n-title="clearUrlBtn" data-i18n-aria-label="clearUrlBtn" title="清空输入" aria-label="清空输入">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                         </button>
@@ -525,11 +549,12 @@
                             <div class="cookies-drop-meta">
                                 <span class="cookies-drop-text" data-i18n="mp3DropHint">拖拽本地视频到此处 (mp4 / mov / mkv / webm)，或点击选择</span>
                                 <span id="mp3FileName" class="cookies-drop-file">未选择文件</span>
+                                <span id="mp3FileMeta" class="mp3-file-meta hidden"></span>
                             </div>
                             <input type="file" id="mp3FileInput" accept="video/*,.mp4,.mov,.mkv,.webm,.avi,.flv,.m4v,.ts" class="hidden-file-input">
                         </label>
                         <div class="mp3-btn-single">
-                            <button type="button" id="mp3ConvertBtn" class="dl-btn btn-primary" data-i18n="mp3ConvertBtn">转为 MP3 下载</button>
+                            <button type="button" id="mp3ConvertBtn" class="dl-btn btn-primary is-needs-file" data-i18n="mp3SelectFirstBtn">选择视频文件</button>
                         </div>
                     </div>
                     <div id="mp3StatusMsg" class="mp3-status-msg hidden"></div>
@@ -987,7 +1012,7 @@
                                 <div class="ext-pop-meta">
                                     <div class="ext-pop-name" data-i18n="extMockTtTitle">TikTok · 黄金海岸日落浪花.mp4</div>
                                     <div class="ext-pop-item-bottom">
-                                        <span class="ext-pop-sub">MP4 · 4.8 MB · video/hd · tiktok.com</span>
+                                        <span class="ext-pop-sub">MP4 · 4.8 MB<span class="ext-pop-sub-extra"> · video/hd</span> · tiktok.com</span>
                                         <div class="ext-pop-item-icons">
                                             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
                                             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>

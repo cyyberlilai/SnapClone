@@ -90,6 +90,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const mp3Dropzone = document.getElementById('mp3Dropzone');
     const mp3FileInput = document.getElementById('mp3FileInput');
     const mp3FileName = document.getElementById('mp3FileName');
+    const mp3FileMeta = document.getElementById('mp3FileMeta');
     const mp3ConvertBtn = document.getElementById('mp3ConvertBtn');
     const mp3StatusMsg = document.getElementById('mp3StatusMsg');
     const mp3ErrorEl = document.getElementById('mp3Error');
@@ -167,9 +168,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (typeof syncDesktopMacArch === 'function') {
             syncDesktopMacArch();
         }
-        const mp3NameEl = document.getElementById('mp3FileName');
-        if (mp3NameEl) {
-            mp3NameEl.textContent = selectedMp3File ? selectedMp3File.name : window.t('noFileChosen');
+        if (typeof syncMp3SelectionUi === 'function') {
+            syncMp3SelectionUi();
         }
         if (cookiesFileName) {
             cookiesFileName.textContent = selectedCookiesFile ? selectedCookiesFile.name : window.t('noFileChosen');
@@ -305,6 +305,9 @@ document.addEventListener('DOMContentLoaded', () => {
             if (resp.ok) {
                 authState = await resp.json();
                 renderCookiesStatus(cookiesState);
+                if (typeof syncMp3SelectionUi === 'function') {
+                    syncMp3SelectionUi();
+                }
             }
         } catch (_) {}
     }
@@ -859,6 +862,9 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     const urlClearBtn = document.getElementById('urlClearBtn');
+    const urlPasteBtn = document.getElementById('urlPasteBtn');
+    const urlPasteBtnLabel = document.getElementById('urlPasteBtnLabel');
+    let urlPasteFeedbackTimer = null;
 
     function isYouTubeHost(hostname) {
         const h = String(hostname || '').trim().toLowerCase();
@@ -1203,8 +1209,19 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function syncUrlClearBtn() {
-        if (!urlClearBtn || !urlInput) return;
-        urlClearBtn.classList.toggle('hidden', urlInput.value.length === 0);
+        if (!urlInput) return;
+        const hasValue = urlInput.value.length > 0;
+        if (urlClearBtn) urlClearBtn.classList.toggle('hidden', !hasValue);
+        if (urlPasteBtn) urlPasteBtn.classList.toggle('hidden', hasValue);
+    }
+
+    function flashUrlPasteFeedback(i18nKey, fallbackText) {
+        if (!urlPasteBtnLabel) return;
+        clearTimeout(urlPasteFeedbackTimer);
+        urlPasteBtnLabel.textContent = (typeof window.t === 'function' ? window.t(i18nKey) : '') || fallbackText;
+        urlPasteFeedbackTimer = setTimeout(() => {
+            urlPasteBtnLabel.textContent = (typeof window.t === 'function' ? window.t('pasteUrlBtn') : '') || '粘贴';
+        }, 1800);
     }
 
     if (urlInput) {
@@ -1224,6 +1241,32 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         syncUrlClearBtn();
         syncPlaylistHintFromInput();
+    }
+
+    if (urlPasteBtn) {
+        urlPasteBtn.addEventListener('click', async () => {
+            if (!urlInput) return;
+            if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') {
+                urlInput.focus();
+                flashUrlPasteFeedback('pasteUrlDenied', '请长按粘贴');
+                return;
+            }
+            try {
+                const text = String(await navigator.clipboard.readText() || '').trim();
+                if (!text) {
+                    urlInput.focus();
+                    flashUrlPasteFeedback('pasteUrlEmpty', '剪贴板为空');
+                    return;
+                }
+                urlInput.value = text;
+                syncUrlClearBtn();
+                syncPlaylistHintFromInput(true);
+                urlInput.focus({ preventScroll: true });
+            } catch (_) {
+                urlInput.focus();
+                flashUrlPasteFeedback('pasteUrlDenied', '请长按粘贴');
+            }
+        });
     }
 
     if (urlClearBtn) {
@@ -1486,7 +1529,34 @@ document.addEventListener('DOMContentLoaded', () => {
             .trim() || raw;
     }
 
-    function renderBatchFailures(boxEl, failures) {
+    async function copyTextToClipboard(text) {
+        const value = String(text || '');
+        if (!value) return false;
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            try {
+                await navigator.clipboard.writeText(value);
+                return true;
+            } catch (_) {
+                // Fall back to execCommand below
+            }
+        }
+        try {
+            const ta = document.createElement('textarea');
+            ta.value = value;
+            ta.setAttribute('readonly', '');
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            const ok = document.execCommand('copy');
+            document.body.removeChild(ta);
+            return Boolean(ok);
+        } catch (_) {
+            return false;
+        }
+    }
+
+    function renderBatchFailures(boxEl, failures, batchType = 'thumb', isRunning = false) {
         if (!boxEl) return;
         const list = Array.isArray(failures) ? failures : [];
         if (!list.length) {
@@ -1494,7 +1564,12 @@ document.addEventListener('DOMContentLoaded', () => {
             boxEl.innerHTML = '';
             return;
         }
+        const failedUrls = list
+            .map((item) => String(item && item.url ? item.url : '').trim())
+            .filter(Boolean);
         const title = window.t('batchFailSummaryTitle').replace('{fail}', String(list.length));
+        const copyLabel = window.t('batchCopyFailedBtn') || '复制失败链接';
+        const retryLabel = window.t('batchRetryFailedBtn') || '仅重试失败项';
         const rawToggleLabel = window.t('batchFailRawToggle');
         const itemsHtml = list.map((item) => {
             const rawUrl = String(item.url || '');
@@ -1514,7 +1589,59 @@ document.addEventListener('DOMContentLoaded', () => {
                 `</li>`
             );
         }).join('');
-        boxEl.innerHTML = `<div class="batch-failures-title">${escapeHtml(title)}</div><ul class="batch-failures-list">${itemsHtml}</ul>`;
+        const actionsHtml = failedUrls.length
+            ? (
+                `<div class="batch-failures-actions">` +
+                `<button type="button" class="batch-failures-btn is-copy" data-fail-action="copy">${escapeHtml(copyLabel)}</button>` +
+                `<button type="button" class="batch-failures-btn is-retry" data-fail-action="retry"${isRunning ? ' disabled' : ''}>${escapeHtml(retryLabel)}</button>` +
+                `</div>`
+            )
+            : '';
+        boxEl.innerHTML = (
+            `<div class="batch-failures-head">` +
+            `<div class="batch-failures-title">${escapeHtml(title)}</div>` +
+            `${actionsHtml}` +
+            `</div>` +
+            `<ul class="batch-failures-list">${itemsHtml}</ul>`
+        );
+
+        const copyBtn = boxEl.querySelector('.batch-failures-btn.is-copy');
+        if (copyBtn) {
+            let copyResetTimer = null;
+            copyBtn.addEventListener('click', async () => {
+                const ok = await copyTextToClipboard(failedUrls.join('\n'));
+                clearTimeout(copyResetTimer);
+                copyBtn.classList.toggle('is-copied', ok);
+                copyBtn.textContent = ok
+                    ? (window.t('batchCopiedFailedBtn') || '已复制 ({count})').replace('{count}', String(failedUrls.length))
+                    : (window.t('batchCopyFailedFail') || '复制失败');
+                copyResetTimer = setTimeout(() => {
+                    copyBtn.classList.remove('is-copied');
+                    copyBtn.textContent = window.t('batchCopyFailedBtn') || '复制失败链接';
+                }, 1800);
+            });
+        }
+
+        const retryBtn = boxEl.querySelector('.batch-failures-btn.is-retry');
+        if (retryBtn) {
+            retryBtn.addEventListener('click', () => {
+                if (!failedUrls.length) return;
+                setBatchType(batchType === 'video' ? 'video' : 'thumb');
+                setBatchUrlsContent(failedUrls.join('\n'), '');
+                if (batchActionBtn && !batchActionBtn.disabled) {
+                    batchActionBtn.click();
+                } else if (batchInputShell) {
+                    batchInputShell.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }
+            });
+        }
+
+        boxEl.querySelectorAll('.batch-failure-url').forEach((urlNode) => {
+            urlNode.addEventListener('click', () => {
+                urlNode.classList.toggle('is-expanded');
+            });
+        });
+
         boxEl.classList.remove('hidden');
     }
 
@@ -1567,7 +1694,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (panel.cancelBtn && !panel.cancelBtn.classList.contains('hidden')) {
             panel.cancelBtn.textContent = window.t(st.cancelling ? 'batchCancelling' : 'batchCancelBtn');
         }
-        renderBatchFailures(panel.failuresBoxEl, st.failures);
+        const isRunning = panel.batchType === 'video' ? videoJobRunning : thumbJobRunning;
+        renderBatchFailures(panel.failuresBoxEl, st.failures, panel.batchType || 'thumb', isRunning);
     }
 
     function syncAllBatchPanels() {
@@ -1688,6 +1816,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const thumbCancelBtn = document.getElementById('thumbCancelBtn');
     const thumbBatchFailures = document.getElementById('thumbBatchFailures');
     thumbBatchPanel = {
+        batchType: 'thumb',
         containerEl: thumbProgressPanel ? thumbProgressPanel.querySelector('.progress-container') : null,
         statusEl: thumbProgressStatusText,
         detailEl: thumbProgressDetailMsg,
@@ -1710,6 +1839,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const videoCancelBtn = document.getElementById('videoCancelBtn');
     const videoBatchFailures = document.getElementById('videoBatchFailures');
     videoBatchPanel = {
+        batchType: 'video',
         containerEl: progressPanel ? progressPanel.querySelector('.progress-container') : null,
         statusEl: progressStatusText,
         detailEl: progressDetailMsg,
@@ -3009,22 +3139,99 @@ document.addEventListener('DOMContentLoaded', () => {
         return unique;
     }
 
-    function refreshSubtitleLanguageLabels() {
-        if (subTrackSelect && subtitleTracks.length) {
-            const selectedVal = subTrackSelect.value;
-            const uniqueTracks = dedupeSubtitleTracks(subtitleTracks);
-            subtitleTracks = uniqueTracks;
-            subTrackSelect.innerHTML = '';
-            uniqueTracks.forEach((tr) => {
+    function isTranslatedSubtitleTrack(tr) {
+        if (!tr) return false;
+        if (tr.is_translated) return true;
+        const lbl = String(tr.label || tr.label_zh || tr.label_en || '');
+        return /·\s*(自动翻译|Auto-Translate)\s*$/i.test(lbl);
+    }
+
+    function isOriginalSubtitleTrack(tr) {
+        if (!tr || isTranslatedSubtitleTrack(tr)) return false;
+        const videoLang = String(tr.video_lang || '').trim().toLowerCase();
+        const fam = String(tr.lang_family || '').trim().toLowerCase();
+        return Boolean(videoLang && fam && fam === videoLang);
+    }
+
+    function getUiLangTrackPriority(tr, uiLang) {
+        if (!tr) return 99;
+        const fam = String(tr.lang_family || '').trim().toLowerCase();
+        const lang = String(tr.lang || '').trim().toLowerCase();
+        if (uiLang === 'en') {
+            return (fam === 'en' || lang === 'en' || lang.startsWith('en-')) ? 0 : 99;
+        }
+        if (fam === 'zh' || lang === 'zh' || lang.startsWith('zh-')) {
+            if (lang.includes('hans') || lang.includes('zh-cn') || lang === 'zh') return 0;
+            if (lang.includes('hant') || lang.includes('zh-tw') || lang.includes('zh-hk')) return 1;
+            return 2;
+        }
+        return 99;
+    }
+
+    function pinUiLangTracks(items, uiLang) {
+        return items
+            .map((tr, idx) => ({ tr, idx, prio: getUiLangTrackPriority(tr, uiLang) }))
+            .sort((a, b) => (a.prio !== b.prio ? a.prio - b.prio : a.idx - b.idx))
+            .map((entry) => entry.tr);
+    }
+
+    function renderGroupedSubtitleOptions(selectEl, tracks, { selectedUrl = '', defaultTrackId = '' } = {}) {
+        if (!selectEl) return;
+        selectEl.innerHTML = '';
+        const list = Array.isArray(tracks) ? tracks : [];
+        if (!list.length) return;
+
+        const uiLang = (document.documentElement.lang || currentLang || 'zh') === 'en' ? 'en' : 'zh';
+        const originalGroup = [];
+        const nativeGroup = [];
+        const translatedGroup = [];
+
+        list.forEach((tr) => {
+            if (isTranslatedSubtitleTrack(tr)) {
+                translatedGroup.push(tr);
+            } else if (isOriginalSubtitleTrack(tr)) {
+                originalGroup.push(tr);
+            } else {
+                nativeGroup.push(tr);
+            }
+        });
+
+        const groups = [
+            { label: window.t('subGroupOriginal') || '原声', items: pinUiLangTracks(originalGroup, uiLang), translated: false },
+            { label: window.t('subGroupNative') || '人工与自动', items: pinUiLangTracks(nativeGroup, uiLang), translated: false },
+            { label: window.t('subGroupTranslated') || '自动翻译', items: pinUiLangTracks(translatedGroup, uiLang), translated: true },
+        ];
+
+        groups.forEach((grp) => {
+            if (!grp.items.length) return;
+            const optgroup = document.createElement('optgroup');
+            optgroup.label = grp.label;
+            grp.items.forEach((tr) => {
                 const opt = document.createElement('option');
                 opt.value = tr.url;
                 opt.dataset.ext = tr.ext || 'vtt';
                 opt.dataset.id = tr.id;
                 const kindTag = tr.kind === 'auto' ? window.t('subAutoTag') : window.t('subManualTag');
-                opt.textContent = `${getSubtitleTrackLabel(tr)} (${kindTag})`;
-                if (tr.url === selectedVal) opt.selected = true;
-                subTrackSelect.appendChild(opt);
+                let displayLabel = getSubtitleTrackLabel(tr);
+                if (grp.translated) {
+                    displayLabel = displayLabel.replace(/\s*·\s*(自动翻译|Auto-Translate)\s*$/i, '').trim();
+                }
+                opt.textContent = `${displayLabel} (${kindTag})`;
+                if ((selectedUrl && tr.url === selectedUrl) || (!selectedUrl && defaultTrackId && tr.id === defaultTrackId)) {
+                    opt.selected = true;
+                }
+                optgroup.appendChild(opt);
             });
+            selectEl.appendChild(optgroup);
+        });
+    }
+
+    function refreshSubtitleLanguageLabels() {
+        if (subTrackSelect && subtitleTracks.length) {
+            const selectedVal = subTrackSelect.value;
+            const uniqueTracks = dedupeSubtitleTracks(subtitleTracks);
+            subtitleTracks = uniqueTracks;
+            renderGroupedSubtitleOptions(subTrackSelect, uniqueTracks, { selectedUrl: selectedVal });
         }
         updateSubtitleDownloadLinks();
         const cleanCues = getCleanSubtitleCues();
@@ -3096,17 +3303,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function populateSubtitleTracks(tracks, defaultTrackId) {
         const uniqueTracks = dedupeSubtitleTracks(tracks);
         if (subTrackSelect) {
-            subTrackSelect.innerHTML = '';
-            uniqueTracks.forEach((tr) => {
-                const opt = document.createElement('option');
-                opt.value = tr.url;
-                opt.dataset.ext = tr.ext || 'vtt';
-                opt.dataset.id = tr.id;
-                const kindTag = tr.kind === 'auto' ? window.t('subAutoTag') : window.t('subManualTag');
-                opt.textContent = `${getSubtitleTrackLabel(tr)} (${kindTag})`;
-                if (tr.id === defaultTrackId) opt.selected = true;
-                subTrackSelect.appendChild(opt);
-            });
+            renderGroupedSubtitleOptions(subTrackSelect, uniqueTracks, { defaultTrackId });
             subTrackSelect.classList.toggle('hidden', uniqueTracks.length === 0);
         }
         if (subPanelTitleFallback) {
@@ -3408,13 +3605,75 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    function setSelectedMp3File(file) {
-        selectedMp3File = file || null;
+    function formatMp3FileSize(bytes) {
+        const size = Number(bytes);
+        if (!Number.isFinite(size) || size < 0) return '';
+        const KB = 1024;
+        const MB = KB * 1024;
+        const GB = MB * 1024;
+        if (size >= GB) return `${(size / GB).toFixed(2).replace(/\.?0+$/, '')} GB`;
+        if (size >= MB) return `${(size / MB).toFixed(1).replace(/\.0$/, '')} MB`;
+        if (size >= KB) return `${Math.max(1, Math.round(size / KB))} KB`;
+        return `${Math.round(size)} B`;
+    }
+
+    function syncMp3SelectionUi() {
+        const file = selectedMp3File || (mp3FileInput && mp3FileInput.files && mp3FileInput.files[0]) || null;
+        const maxUploadMb = authState && Number(authState.max_upload_mb);
+        const hasLimit = Number.isFinite(maxUploadMb) && maxUploadMb > 0;
+
         if (mp3FileName) {
-            mp3FileName.textContent = selectedMp3File ? selectedMp3File.name : window.t('noFileChosen');
+            mp3FileName.textContent = file ? file.name : window.t('noFileChosen');
+        }
+        if (mp3FileMeta) {
+            mp3FileMeta.classList.remove('is-ready', 'is-over-limit');
+            if (!file) {
+                if (hasLimit) {
+                    mp3FileMeta.textContent = (window.t('mp3LimitHintTpl') || '云端单文件上限 {max} MB')
+                        .replace('{max}', String(maxUploadMb));
+                    mp3FileMeta.classList.remove('hidden');
+                } else {
+                    mp3FileMeta.textContent = '';
+                    mp3FileMeta.classList.add('hidden');
+                }
+            } else {
+                const sizeText = formatMp3FileSize(file.size) || '0 B';
+                const overLimit = hasLimit && file.size > maxUploadMb * 1024 * 1024;
+                if (overLimit) {
+                    mp3FileMeta.textContent = (window.t('mp3FileOverLimitMetaTpl') || '{size} · 超出上限 {max} MB（请用桌面端）')
+                        .replace('{size}', sizeText)
+                        .replace('{max}', String(maxUploadMb));
+                    mp3FileMeta.classList.add('is-over-limit');
+                } else if (hasLimit) {
+                    mp3FileMeta.textContent = (window.t('mp3FileMetaTpl') || '{size} · 单文件上限 {max} MB')
+                        .replace('{size}', sizeText)
+                        .replace('{max}', String(maxUploadMb));
+                    mp3FileMeta.classList.add('is-ready');
+                } else {
+                    mp3FileMeta.textContent = (window.t('mp3FileMetaNoLimitTpl') || '{size} · 无大小限制')
+                        .replace('{size}', sizeText);
+                    mp3FileMeta.classList.add('is-ready');
+                }
+                mp3FileMeta.classList.remove('hidden');
+            }
+        }
+        if (mp3ConvertBtn && !mp3ConvertBtn.classList.contains('is-loading')) {
+            const needsFile = !file;
+            mp3ConvertBtn.classList.toggle('is-needs-file', needsFile);
+            const key = needsFile ? 'mp3SelectFirstBtn' : 'mp3ConvertBtn';
+            mp3ConvertBtn.setAttribute('data-i18n', key);
+            mp3ConvertBtn.textContent = window.t(key) || (needsFile ? '选择视频文件' : '转为 MP3 下载');
         }
     }
+
+    function setSelectedMp3File(file) {
+        selectedMp3File = file || null;
+        if (mp3ErrorEl) mp3ErrorEl.classList.add('hidden');
+        if (mp3StatusMsg && selectedMp3File) mp3StatusMsg.classList.add('hidden');
+        syncMp3SelectionUi();
+    }
     bindFileDropzone(mp3Dropzone, mp3FileInput, setSelectedMp3File);
+    syncMp3SelectionUi();
 
     function parseFilenameFromDisposition(headerValue, fallbackName) {
         if (!headerValue) return fallbackName;
@@ -3748,8 +4007,9 @@ document.addEventListener('DOMContentLoaded', () => {
         mp3ConvertBtn.addEventListener('click', () => {
             const file = selectedMp3File || (mp3FileInput && mp3FileInput.files[0]);
             if (!file) {
+                if (mp3ErrorEl) mp3ErrorEl.classList.add('hidden');
                 if (mp3StatusMsg) mp3StatusMsg.classList.add('hidden');
-                showError(window.t('mp3SelectFileErr'), 'mp3Error');
+                if (mp3FileInput) mp3FileInput.click();
                 return;
             }
             const maxUploadMb = authState && Number(authState.max_upload_mb);

@@ -47,6 +47,10 @@ PUBLIC_ACTION_MODE_PATHS = {
     "/",
     "/desktop",
     "/health",
+    "/favicon.ico",
+    "/apple-touch-icon.png",
+    "/apple-touch-icon-precomposed.png",
+    "/site.webmanifest",
     "/api/auth/state",
     "/api/auth/verify",
     "/api/auth/logout",
@@ -984,9 +988,37 @@ def health_check():
     return {"status": "ok"}
 
 
+def _static_asset_response(filename: str, media_type: str) -> FileResponse:
+    """Serve a root-mounted static asset with long-lived cache headers."""
+    file_path = os.path.join(STATIC_DIR, filename)
+    if not os.path.isfile(file_path):
+        raise HTTPException(status_code=404, detail=f"{filename} not found")
+    return FileResponse(
+        file_path,
+        media_type=media_type,
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
+
+
 @app.get("/")
 def read_root():
     return FileResponse(os.path.join(STATIC_DIR, "index.html"))
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def read_favicon_ico():
+    return _static_asset_response("favicon.ico", "image/x-icon")
+
+
+@app.get("/apple-touch-icon.png", include_in_schema=False)
+@app.get("/apple-touch-icon-precomposed.png", include_in_schema=False)
+def read_apple_touch_icon():
+    return _static_asset_response("apple-touch-icon.png", "image/png")
+
+
+@app.get("/site.webmanifest", include_in_schema=False)
+def read_site_manifest():
+    return _static_asset_response("site.webmanifest", "application/manifest+json")
 
 
 @app.get("/desktop")

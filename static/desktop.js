@@ -2747,20 +2747,70 @@
         }
     }
 
-    function refreshSubtitleLabels() {
-        const sel = $('subTrackSelect');
-        if (sel && state.subtitles.tracks.length) {
-            const prev = sel.value;
-            sel.innerHTML = '';
-            state.subtitles.tracks.forEach((tr) => {
+    function renderGroupedSubtitleOptions(sel, tracks, { selectedUrl = '', defaultTrackId = '' } = {}) {
+        if (!sel) return;
+        sel.innerHTML = '';
+        const list = Array.isArray(tracks) ? tracks : [];
+        if (!list.length) return;
+        const uiLang = state.lang === 'en' ? 'en' : 'zh';
+        const isTranslated = (tr) => Boolean(tr && (tr.is_translated || /·\s*(自动翻译|Auto-Translate)\s*$/i.test(String(tr.label || ''))));
+        const isOriginal = (tr) => {
+            if (!tr || isTranslated(tr)) return false;
+            const v = String(tr.video_lang || '').trim().toLowerCase();
+            const f = String(tr.lang_family || '').trim().toLowerCase();
+            return Boolean(v && f && f === v);
+        };
+        const prio = (tr) => {
+            const f = String((tr && tr.lang_family) || '').trim().toLowerCase();
+            const l = String((tr && tr.lang) || '').trim().toLowerCase();
+            if (uiLang === 'en') return (f === 'en' || l === 'en' || l.startsWith('en-')) ? 0 : 99;
+            if (f === 'zh' || l === 'zh' || l.startsWith('zh-')) {
+                if (l.includes('hans') || l.includes('zh-cn') || l === 'zh') return 0;
+                if (l.includes('hant') || l.includes('zh-tw') || l.includes('zh-hk')) return 1;
+                return 2;
+            }
+            return 99;
+        };
+        const sortPin = (arr) => arr.map((tr, idx) => ({ tr, idx, p: prio(tr) }))
+            .sort((a, b) => (a.p !== b.p ? a.p - b.p : a.idx - b.idx))
+            .map((x) => x.tr);
+        const orig = [], nat = [], trans = [];
+        list.forEach((tr) => {
+            if (isTranslated(tr)) trans.push(tr);
+            else if (isOriginal(tr)) orig.push(tr);
+            else nat.push(tr);
+        });
+        [
+            { label: t('subGroupOriginal') || '原声', items: sortPin(orig), translated: false },
+            { label: t('subGroupNative') || '人工与自动', items: sortPin(nat), translated: false },
+            { label: t('subGroupTranslated') || '自动翻译', items: sortPin(trans), translated: true },
+        ].forEach((grp) => {
+            if (!grp.items.length) return;
+            const og = document.createElement('optgroup');
+            og.label = grp.label;
+            grp.items.forEach((tr) => {
                 const opt = document.createElement('option');
                 opt.value = tr.url;
                 opt.dataset.ext = tr.ext || 'vtt';
                 const tag = tr.kind === 'auto' ? t('subAutoTag') : t('subManualTag');
-                opt.textContent = `${tr.label} (${tag})`;
-                if (tr.url === prev) opt.selected = true;
-                sel.appendChild(opt);
+                const base = uiLang === 'en'
+                    ? String(tr.label_en || tr.label || tr.lang || '').replace(/\s*·\s*自动翻译$/i, ' · Auto-Translate')
+                    : String(tr.label_zh || tr.label || tr.lang || '').replace(/\s*·\s*Auto-Translate$/i, ' · 自动翻译');
+                const clean = grp.translated ? base.replace(/\s*·\s*(自动翻译|Auto-Translate)\s*$/i, '').trim() : base.trim();
+                opt.textContent = `${clean} (${tag})`;
+                if ((selectedUrl && tr.url === selectedUrl) || (!selectedUrl && defaultTrackId && tr.id === defaultTrackId)) {
+                    opt.selected = true;
+                }
+                og.appendChild(opt);
             });
+            sel.appendChild(og);
+        });
+    }
+
+    function refreshSubtitleLabels() {
+        const sel = $('subTrackSelect');
+        if (sel && state.subtitles.tracks.length) {
+            renderGroupedSubtitleOptions(sel, state.subtitles.tracks, { selectedUrl: sel.value });
         }
         updateSubtitleDownloadLinks();
         if (state.subtitles.tracks.length) renderSubtitleContent();
@@ -3059,16 +3109,7 @@
 
             const sel = $('subTrackSelect');
             if (sel) {
-                sel.innerHTML = '';
-                state.subtitles.tracks.forEach((tr) => {
-                    const opt = document.createElement('option');
-                    opt.value = tr.url;
-                    opt.dataset.ext = tr.ext || 'vtt';
-                    const tag = tr.kind === 'auto' ? t('subAutoTag') : t('subManualTag');
-                    opt.textContent = `${tr.label} (${tag})`;
-                    if (tr.id === data.default_track_id) opt.selected = true;
-                    sel.appendChild(opt);
-                });
+                renderGroupedSubtitleOptions(sel, state.subtitles.tracks, { defaultTrackId: data.default_track_id });
                 sel.classList.toggle('hidden', state.subtitles.tracks.length === 0);
             }
 
@@ -4166,15 +4207,7 @@
                     state.subtitles.content = data.content || { cues: [], plain_text: '', srt_text: '', vtt_text: '' };
                     const sel = $('subTrackSelect');
                     if (sel) {
-                        sel.innerHTML = '';
-                        state.subtitles.tracks.forEach((tr) => {
-                            const opt = document.createElement('option');
-                            opt.value = tr.url;
-                            opt.dataset.ext = tr.ext || 'vtt';
-                            opt.textContent = `${tr.label} (${t('subAutoTag')})`;
-                            opt.selected = true;
-                            sel.appendChild(opt);
-                        });
+                        renderGroupedSubtitleOptions(sel, state.subtitles.tracks, { defaultTrackId: state.subtitles.tracks[0]?.id });
                         sel.classList.toggle('hidden', state.subtitles.tracks.length === 0);
                     }
                     updateSubtitleDownloadLinks();
