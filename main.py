@@ -1161,7 +1161,7 @@ def _resolve_built_html_assets(html_text: str) -> str:
     return rendered
 
 
-@app.get("/")
+@app.api_route("/", methods=["GET", "HEAD"])
 def read_root(request: Request):
     html_text = _resolve_built_html_assets(_render_index_seo_metadata(_load_index_html_template(), request))
     init_state = {

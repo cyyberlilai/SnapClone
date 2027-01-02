@@ -243,12 +243,26 @@ def minify_js_python(src: str) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _find_esbuild() -> str | None:
+    env_bin = os.environ.get("ESBUILD_BIN")
+    if env_bin and os.path.isfile(env_bin):
+        return env_bin
+    on_path = shutil.which("esbuild")
+    if on_path:
+        return on_path
+    exe = "esbuild.cmd" if os.name == "nt" else "esbuild"
+    local_bin = os.path.join(REPO_ROOT, "node_modules", ".bin", exe)
+    if os.path.isfile(local_bin):
+        return local_bin
+    return None
+
+
 def _try_esbuild(src_path: str, dst_path: str) -> bool:
-    esbuild = shutil.which("esbuild")
+    esbuild = _find_esbuild()
     if not esbuild:
         return False
     proc = subprocess.run(
-        [esbuild, src_path, "--minify", f"--outfile={dst_path}"],
+        [esbuild, src_path, "--minify", "--charset=utf8", f"--outfile={dst_path}"],
         capture_output=True,
         text=True,
     )

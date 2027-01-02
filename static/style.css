@@ -2470,12 +2470,16 @@ main section[id],
     gap: 2.5rem;
     align-items: center;
     overflow-x: clip;
+    content-visibility: auto;
+    contain-intrinsic-size: auto 560px;
 }
 
 .desktop-showcase {
     grid-template-columns: 1.14fr 1fr;
     margin-top: 2.5rem;
     margin-bottom: 0;
+    content-visibility: auto;
+    contain-intrinsic-size: auto 600px;
 }
 
 .extension-info {
@@ -6167,7 +6171,7 @@ main section[id],
     .search-mode-btn { font-size: 0.66rem; min-height: 40px; padding: 0.38rem 0.42rem; gap: 0.18rem; }
 }
 
-/* First-Paint Staggered Fade-Up Entrance */
+/* First-Paint Staggered Fade-Up Entrance (keep .hero immediately visible for LCP) */
 @keyframes fadeUpIn {
     from {
         opacity: 0;
@@ -6179,7 +6183,6 @@ main section[id],
     }
 }
 
-.hero,
 .main-search-card,
 .desktop-showcase,
 .tools-grid .tool-card,
@@ -6188,8 +6191,7 @@ main section[id],
     animation: fadeUpIn 0.48s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
-.hero { animation-delay: 0ms; }
-.main-search-card { animation-delay: 70ms; }
+.main-search-card { animation-delay: 50ms; }
 .tools-grid .tool-card:nth-child(1) { animation-delay: 120ms; }
 .tools-grid .tool-card:nth-child(2) { animation-delay: 160ms; }
 .tools-grid .mp3-card { animation-delay: 200ms; }

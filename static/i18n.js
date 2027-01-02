@@ -737,43 +737,58 @@ window.setLanguage = function(lang) {
     if (!translations[lang]) lang = 'zh';
     currentLang = lang;
     localStorage.setItem('snapclone_lang', lang);
-    
+
+    const dict = translations[lang];
+
     document.querySelectorAll('[data-i18n]').forEach(el => {
         const key = el.getAttribute('data-i18n');
-        if (translations[lang][key]) {
-            el.innerHTML = translations[lang][key]; // Using innerHTML if there's any HTML formatting inside, or textContent
+        const next = dict[key];
+        if (!next) return;
+        if (next.indexOf('<') === -1 && next.indexOf('&') === -1) {
+            if (el.childElementCount > 0 || el.textContent !== next) {
+                el.textContent = next;
+            }
+        } else if (el.innerHTML !== next) {
+            el.innerHTML = next;
         }
     });
 
     document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
         const key = el.getAttribute('data-i18n-placeholder');
-        if (translations[lang][key]) {
-            el.placeholder = translations[lang][key];
+        const next = dict[key];
+        if (next && el.placeholder !== next) {
+            el.placeholder = next;
         }
     });
 
     document.querySelectorAll('[data-i18n-title]').forEach(el => {
         const key = el.getAttribute('data-i18n-title');
-        if (translations[lang][key]) {
-            el.title = translations[lang][key];
+        const next = dict[key];
+        if (next && el.title !== next) {
+            el.title = next;
         }
     });
 
     document.querySelectorAll('[data-i18n-tooltip]').forEach(el => {
         const key = el.getAttribute('data-i18n-tooltip');
-        if (translations[lang][key]) {
-            el.setAttribute('data-tooltip', translations[lang][key]);
+        const next = dict[key];
+        if (next && el.getAttribute('data-tooltip') !== next) {
+            el.setAttribute('data-tooltip', next);
         }
     });
 
     document.querySelectorAll('[data-i18n-aria-label]').forEach(el => {
         const key = el.getAttribute('data-i18n-aria-label');
-        if (translations[lang][key]) {
-            el.setAttribute('aria-label', translations[lang][key]);
+        const next = dict[key];
+        if (next && el.getAttribute('aria-label') !== next) {
+            el.setAttribute('aria-label', next);
         }
     });
 
-    document.documentElement.lang = lang === 'zh' ? 'zh-CN' : lang;
+    const nextDocLang = lang === 'zh' ? 'zh-CN' : lang;
+    if (document.documentElement.lang !== nextDocLang) {
+        document.documentElement.lang = nextDocLang;
+    }
 }
 
 window.t = function(key) {

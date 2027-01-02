@@ -911,32 +911,49 @@
         } catch (_) {
             /* ignore storage errors */
         }
-        document.documentElement.lang = currentLang === 'zh' ? 'zh-CN' : 'en';
+        const nextDocLang = currentLang === 'zh' ? 'zh-CN' : 'en';
+        if (document.documentElement.lang !== nextDocLang) {
+            document.documentElement.lang = nextDocLang;
+        }
 
         document.querySelectorAll('[data-i18n]').forEach((el) => {
             const key = el.getAttribute('data-i18n');
             if (!key) return;
             const val = dt(key);
             if (el.hasAttribute('data-i18n-html')) {
-                el.innerHTML = val;
-            } else {
+                if (el.innerHTML !== val) {
+                    el.innerHTML = val;
+                }
+            } else if (el.childElementCount > 0 || el.textContent !== val) {
                 el.textContent = val;
             }
         });
 
         document.querySelectorAll('[data-i18n-placeholder]').forEach((el) => {
             const key = el.getAttribute('data-i18n-placeholder');
-            if (key) el.setAttribute('placeholder', dt(key));
+            if (!key) return;
+            const val = dt(key);
+            if (el.getAttribute('placeholder') !== val) {
+                el.setAttribute('placeholder', val);
+            }
         });
 
         document.querySelectorAll('[data-i18n-title]').forEach((el) => {
             const key = el.getAttribute('data-i18n-title');
-            if (key) el.setAttribute('title', dt(key));
+            if (!key) return;
+            const val = dt(key);
+            if (el.getAttribute('title') !== val) {
+                el.setAttribute('title', val);
+            }
         });
 
         document.querySelectorAll('[data-i18n-aria-label]').forEach((el) => {
             const key = el.getAttribute('data-i18n-aria-label');
-            if (key) el.setAttribute('aria-label', dt(key));
+            if (!key) return;
+            const val = dt(key);
+            if (el.getAttribute('aria-label') !== val) {
+                el.setAttribute('aria-label', val);
+            }
         });
     }
 

@@ -86,8 +86,8 @@ class TestSecurityHeadersAndFrontendAssets(unittest.TestCase):
         self.assertIn("--color-success: var(--palette-green-500);", tokens_css)
         self.assertNotIn("#10b981", desktop_css)
         self.assertNotIn("16, 185, 129", desktop_css)
-        self.assertIn("--palette-green-500:#22c55e", style_min)
-        self.assertIn("--palette-green-500:#22c55e", desktop_min)
+        self.assertRegex(style_min, r"--palette-green-500:\s*#22c55e")
+        self.assertRegex(desktop_min, r"--palette-green-500:\s*#22c55e")
         self.assertNotIn("#10b981", desktop_min)
 
     def test_security_headers_middleware_attaches_required_headers(self):
@@ -151,6 +151,32 @@ class TestSecurityHeadersAndFrontendAssets(unittest.TestCase):
         self.assertNotIn("left: -120px;", css)
         self.assertIn("width: 240px;", css)
         self.assertIn("filter: none;", css)
+
+    def test_lcp_and_i18n_dom_mutation_guards_and_head_route(self):
+        with open(os.path.join(REPO_ROOT, "static", "i18n.js"), "r", encoding="utf-8") as fh:
+            i18n_js = fh.read()
+        self.assertIn("el.textContent !== next", i18n_js)
+        self.assertIn("el.innerHTML !== next", i18n_js)
+
+        with open(os.path.join(REPO_ROOT, "static", "desktop-i18n.js"), "r", encoding="utf-8") as fh:
+            desktop_i18n_js = fh.read()
+        self.assertIn("el.textContent !== val", desktop_i18n_js)
+        self.assertIn("el.innerHTML !== val", desktop_i18n_js)
+
+        with open(os.path.join(REPO_ROOT, "static", "style.css"), "r", encoding="utf-8") as fh:
+            css = fh.read()
+        self.assertIn("content-visibility: auto;", css)
+        # Ensure .hero is not gated behind the opacity:0 fadeUpIn animation (protects LCP).
+        self.assertNotIn(".hero,\n.main-search-card", css)
+
+        with open(os.path.join(REPO_ROOT, "static", "site.webmanifest"), "r", encoding="utf-8") as fh:
+            manifest = json.load(fh)
+        for icon in manifest.get("icons", []):
+            self.assertIn("?v=", icon.get("src", ""), f"Icon missing cache-busting query: {icon}")
+
+        root_routes = [r for r in main.app.routes if getattr(r, "path", None) == "/"]
+        self.assertTrue(root_routes)
+        self.assertIn("HEAD", getattr(root_routes[0], "methods", set()))
 
 
 if __name__ == "__main__":
