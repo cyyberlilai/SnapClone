@@ -1,122 +1,11 @@
 /* ==========================================================================
-   SnapClone Design System — Three-Tier Color Token Architecture
-   1. Primitive Palette   (--palette-* / --rgb-*)
-   2. Semantic Tokens     (--surface-* / --text-* / --border-* / --status-*)
-   3. Component Tokens    (--nav-* / --card-* / --tooltip-* / --desk-* / ...)
+   SnapClone Web UI — Layer 3 Component Tokens & Layout Stylesheet
+   (Shared Layer 1 Primitive & Layer 2 Semantic tokens live in static/tokens.css
+    and are automatically prepended into dist/style.min.css by build_assets.py)
    ========================================================================== */
 
 :root {
-    color-scheme: light;
-
-    /* --- Layer 1: Primitive Palette --- */
-    --palette-sun-200: #fef08a;
-    --palette-sun-300: #fde047;
-    --palette-sun-400: #facc15;
-    --palette-amber-100: #fef3c7;
-    --palette-amber-500: #f59e0b;
-    --palette-amber-600: #d97706;
-    --palette-amber-700: #b45309;
-    --palette-amber-800: #92400e;
-
-    --palette-white: #ffffff;
-    --palette-cream-50: #fcfcfb;
-    --palette-cream-100: #f6f6f4;
-    --palette-cream-200: #f4f4f2;
-    --palette-zinc-50: #fafafa;
-    --palette-zinc-100: #f4f4f5;
-    --palette-zinc-300: #d4d4d8;
-    --palette-zinc-400: #a1a1aa;
-    --palette-zinc-600: #52525b;
-    --palette-zinc-850: #1c1c20;
-    --palette-zinc-900: #18181b;
-    --palette-zinc-925: #16161a;
-    --palette-zinc-935: #141417;
-    --palette-zinc-945: #111114;
-    --palette-zinc-960: #0e0e11;
-    --palette-zinc-975: #0c0c0e;
-    --palette-zinc-950: #09090b;
-    --palette-black: #000000;
-
-    --palette-green-300: #86efac;
-    --palette-green-400: #4ade80;
-    --palette-green-500: #22c55e;
-    --palette-green-600: #16a34a;
-    --palette-green-700: #15803d;
-    --palette-emerald-400: #34d399;
-    --palette-emerald-600: #059669;
-
-    --palette-red-200: #fecaca;
-    --palette-red-300: #fca5a5;
-    --palette-red-400: #f87171;
-    --palette-red-500: #ef4444;
-    --palette-red-600: #dc2626;
-    --palette-red-700: #b91c1c;
-
-    /* Primitive RGB Channels (for alpha composition) */
-    --rgb-white: 255, 255, 255;
-    --rgb-black: 0, 0, 0;
-    --rgb-ink: 24, 24, 27;
-    --rgb-ink-deep: 9, 9, 11;
-    --rgb-zinc-700: 63, 63, 70;
-    --rgb-zinc-800: 39, 39, 42;
-    --rgb-zinc-920: 15, 15, 18;
-    --rgb-cream: 252, 252, 251;
-    --rgb-stone: 250, 250, 249;
-    --rgb-sun: 250, 204, 21;
-    --rgb-sun-bright: 253, 224, 71;
-    --rgb-sun-100: 254, 249, 195;
-    --rgb-amber-100: 254, 243, 199;
-    --rgb-amber: 245, 158, 11;
-    --rgb-amber-600: 217, 119, 6;
-    --rgb-amber-700: 180, 83, 9;
-    --rgb-green: 34, 197, 94;
-    --rgb-green-400: 74, 222, 128;
-    --rgb-green-600: 22, 163, 74;
-    --rgb-red: 239, 68, 68;
-    --rgb-red-400: 248, 113, 113;
-    --rgb-red-600: 220, 38, 38;
-
-    /* --- Layer 2: Semantic Tokens (Light Mode) --- */
-    --brand-sun: var(--palette-sun-400);
-    --brand-amber: var(--palette-amber-500);
-    --brand-dark: var(--palette-zinc-900);
-    --brand-grad: linear-gradient(135deg, var(--palette-sun-300) 0%, var(--palette-amber-500) 100%);
-
-    --primary: var(--palette-amber-500);
-    --color-video: var(--brand-dark);
-    --color-thumb: var(--brand-amber);
-    --color-error: var(--palette-red-500);
-
-    --bg: var(--palette-cream-50);
-    --surface-base: var(--bg);
-    --surface-elevated: var(--palette-white);
-    --surface-subtle: rgba(var(--rgb-ink), 0.05);
-    --surface-hover: rgba(var(--rgb-ink), 0.09);
-    --card-bg: rgba(var(--rgb-white), 0.86);
-    --input-bg: var(--palette-white);
-
-    --text-main: var(--palette-zinc-900);
-    --text-muted: var(--palette-zinc-600);
-    --text-accent: var(--palette-amber-700);
-    --text-accent-strong: var(--palette-amber-800);
-
-    --border: rgba(var(--rgb-ink), 0.14);
-    --border-subtle: rgba(var(--rgb-ink), 0.08);
-    --border-strong: rgba(var(--rgb-ink), 0.12);
-
-    --status-success: var(--palette-green-700);
-    --status-success-bright: var(--palette-green-500);
-    --status-success-bg: rgba(var(--rgb-green-600), 0.1);
-    --status-success-border: rgba(var(--rgb-green-600), 0.45);
-    --status-warning: var(--palette-amber-600);
-    --status-warning-bg: rgba(var(--rgb-amber), 0.14);
-    --status-warning-border: rgba(var(--rgb-amber), 0.34);
-    --status-danger: var(--palette-red-600);
-    --status-danger-strong: var(--palette-red-500);
-    --status-danger-bg: rgba(var(--rgb-red), 0.1);
-    --status-danger-border: rgba(var(--rgb-red), 0.26);
-
-    /* --- Layer 3: Component Tokens (Light Mode) --- */
+    /* --- Layer 3: Web Component Tokens (Light Mode) --- */
     --nav-bg-scrolled: rgba(var(--rgb-cream), 0.92);
     --nav-border-scrolled: var(--border-subtle);
     --nav-shadow-scrolled: 0 8px 24px rgba(var(--rgb-ink), 0.04);
@@ -128,54 +17,11 @@
     --desk-window-bg: var(--surface-base);
     --desk-winbar-bg: var(--palette-cream-200);
     --desk-sidebar-bg: var(--palette-cream-100);
-    --scrollbar-track: rgba(var(--rgb-white), 0.03);
-    --scrollbar-thumb: rgba(var(--rgb-white), 0.2);
-
-    /* Typography */
-    --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
-    --font-display: system-ui, -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-
-    /* FX */
     --glass-blur: 12px;
-    --shadow-lg: 0 18px 44px rgba(var(--rgb-ink), 0.07), 0 1px 3px rgba(var(--rgb-ink), 0.05);
-    --inner-shadow: inset 0 1px 0 0 rgba(var(--rgb-white), 0.92), inset 0 0 0 1px rgba(var(--rgb-ink), 0.03);
 }
 
 :root.dark-mode {
-    color-scheme: dark;
-
-    /* --- Layer 2: Semantic Tokens (Dark Mode) --- */
-    --primary: var(--palette-sun-300);
-    --bg: var(--palette-zinc-950);
-    --surface-base: var(--bg);
-    --surface-elevated: var(--palette-zinc-900);
-    --surface-subtle: rgba(var(--rgb-white), 0.06);
-    --surface-hover: rgba(var(--rgb-white), 0.11);
-    --card-bg: rgba(var(--rgb-ink), 0.65);
-    --input-bg: rgba(var(--rgb-ink), 0.78);
-
-    --text-main: var(--palette-zinc-50);
-    --text-muted: var(--palette-zinc-400);
-    --text-accent: var(--palette-sun-300);
-    --text-accent-strong: var(--palette-sun-200);
-
-    --border: rgba(var(--rgb-white), 0.09);
-    --border-subtle: rgba(var(--rgb-white), 0.08);
-    --border-strong: rgba(var(--rgb-white), 0.14);
-
-    --status-success: var(--palette-green-400);
-    --status-success-bg: rgba(var(--rgb-green), 0.14);
-    --status-success-border: rgba(var(--rgb-green-400), 0.45);
-    --status-warning: var(--palette-sun-300);
-    --status-warning-bg: rgba(var(--rgb-amber), 0.16);
-    --status-warning-border: rgba(var(--rgb-sun), 0.32);
-    --status-danger: var(--palette-red-300);
-    --status-danger-strong: var(--palette-red-400);
-    --status-danger-bg: rgba(var(--rgb-red), 0.16);
-    --status-danger-border: rgba(var(--rgb-red-400), 0.32);
-
-    /* --- Layer 3: Component Tokens (Dark Mode) --- */
+    /* --- Layer 3: Web Component Tokens (Dark Mode) --- */
     --nav-bg-scrolled: rgba(var(--rgb-ink-deep), 0.92);
     --nav-border-scrolled: var(--border-subtle);
     --nav-shadow-scrolled: 0 10px 28px rgba(var(--rgb-black), 0.36);
@@ -187,9 +33,6 @@
     --desk-window-bg: var(--surface-base);
     --desk-winbar-bg: var(--palette-zinc-935);
     --desk-sidebar-bg: var(--palette-zinc-960);
-
-    --shadow-lg: 0 24px 60px rgba(var(--rgb-black), 0.6);
-    --inner-shadow: inset 0 1px 0 0 rgba(var(--rgb-white), 0.06);
 }
 
 :root.dark-mode,
@@ -1572,6 +1415,7 @@ main section[id],
     width: 100%;
     max-width: 360px;
     max-height: 500px;
+    aspect-ratio: 16 / 9;
     height: auto;
     border-radius: 1.5rem;
     object-fit: contain;

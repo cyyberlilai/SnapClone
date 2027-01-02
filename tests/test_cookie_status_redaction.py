@@ -22,9 +22,13 @@ def _make_request(path: str, headers: list[tuple[bytes, bytes]] | None = None) -
 
 
 def _extract_init_json(html_text: str) -> dict:
-    match = re.search(r"window\.__SNAPCLONE_INIT__=(\{.*?\});</script>", html_text)
-    assert match is not None, "Missing __SNAPCLONE_INIT__ in rendered HTML"
-    return json.loads(match.group(1).replace("<\\/", "</"))
+    match = re.search(
+        r'<script[^>]*id="snapcloneInitData"[^>]*type="application/json"[^>]*>(.*?)</script>',
+        html_text,
+        re.DOTALL,
+    )
+    assert match is not None, "Missing snapcloneInitData JSON payload in rendered HTML"
+    return json.loads(match.group(1))
 
 
 class CookieStatusRedactionTests(unittest.TestCase):

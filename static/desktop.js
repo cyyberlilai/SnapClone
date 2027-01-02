@@ -218,6 +218,11 @@
             } catch (_) {}
         }
 
+        const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+        if (themeColorMeta) {
+            themeColorMeta.setAttribute('content', isDark ? '#09090b' : '#fcfcfb');
+        }
+
         const lightBtn = $('themeLightBtn');
         const darkBtn = $('themeDarkBtn');
         if (lightBtn) {
@@ -424,6 +429,7 @@
                 renderFooterEngineStatus();
             }
             applyDownloadsExtraSettings(s);
+            state.settings.theme_explicit = Boolean(s.theme_explicit);
             if (!state.themeTouchedByUser) {
                 if (storedLocalTheme) {
                     applyTheme(storedLocalTheme, { persistLocal: true });
@@ -497,6 +503,39 @@
     }
 
     // --- NAVIGATION & SIDEBAR ---
+    function bindTablistKeyboardNav(tablistEl, btnSelector, onActivate) {
+        if (!tablistEl) return;
+        const isVertical = tablistEl.getAttribute('aria-orientation') === 'vertical';
+        const nextKey = isVertical ? 'ArrowDown' : 'ArrowRight';
+        const prevKey = isVertical ? 'ArrowUp' : 'ArrowLeft';
+        tablistEl.addEventListener('keydown', (e) => {
+            const tabs = Array.from(tablistEl.querySelectorAll(btnSelector)).filter((btn) => (
+                !btn.disabled && window.getComputedStyle(btn).display !== 'none'
+            ));
+            if (tabs.length === 0) return;
+            const currentIdx = tabs.indexOf(document.activeElement);
+            if (currentIdx === -1) return;
+
+            let nextIdx = -1;
+            if (e.key === nextKey) {
+                nextIdx = (currentIdx + 1) % tabs.length;
+            } else if (e.key === prevKey) {
+                nextIdx = (currentIdx - 1 + tabs.length) % tabs.length;
+            } else if (e.key === 'Home') {
+                nextIdx = 0;
+            } else if (e.key === 'End') {
+                nextIdx = tabs.length - 1;
+            } else {
+                return;
+            }
+
+            e.preventDefault();
+            const targetTab = tabs[nextIdx];
+            onActivate(targetTab);
+            targetTab.focus();
+        });
+    }
+
     function switchToolboxTab(tabName) {
         const target = tabName === 'merge' ? 'merge' : 'convert';
         state.activeToolboxTab = target;
@@ -504,6 +543,7 @@
             const active = btn.dataset.toolboxTab === target;
             btn.classList.toggle('is-active', active);
             btn.setAttribute('aria-selected', String(active));
+            btn.setAttribute('tabindex', active ? '0' : '-1');
         });
         document.querySelectorAll('.toolbox-pane').forEach((pane) => {
             pane.classList.toggle('is-active', pane.id === `toolboxPane-${target}`);
@@ -523,6 +563,7 @@
             const active = btn.dataset.view === viewName;
             btn.classList.toggle('is-active', active);
             btn.setAttribute('aria-selected', String(active));
+            btn.setAttribute('tabindex', active ? '0' : '-1');
         });
         document.querySelectorAll('.view-panel').forEach((panel) => {
             panel.classList.toggle('is-active', panel.id === `view-${viewName}`);
@@ -555,6 +596,7 @@
             const active = btn.dataset.settingsTab === target;
             btn.classList.toggle('is-active', active);
             btn.setAttribute('aria-selected', String(active));
+            btn.setAttribute('tabindex', active ? '0' : '-1');
         });
         document.querySelectorAll('.settings-tab-panel').forEach((panel) => {
             panel.classList.toggle('is-active', panel.id === `settingsTab-${target}`);
@@ -2696,13 +2738,14 @@
             { el: $('subDlTxtOpt'), fmt: 'txt' },
         ].forEach(({ el, fmt }) => {
             if (!el) return;
-            el.href = disabled ? '#' : buildSubtitleDownloadUrl(fmt);
             el.classList.toggle('is-selected', fmt === state.subtitles.downloadFmt);
             el.setAttribute('aria-disabled', String(disabled));
             if (disabled) {
+                el.removeAttribute('href');
                 el.setAttribute('tabindex', '-1');
                 el.removeAttribute('download');
             } else {
+                el.setAttribute('href', buildSubtitleDownloadUrl(fmt));
                 el.removeAttribute('tabindex');
                 el.setAttribute('download', '');
             }
@@ -2712,13 +2755,14 @@
         const mainLabel = $('subDlMainLabel');
         const toggleBtn = $('subDlMenuToggle');
         if (mainBtn) {
-            mainBtn.href = disabled ? '#' : buildSubtitleDownloadUrl(state.subtitles.downloadFmt);
             mainBtn.classList.toggle('is-disabled', disabled);
             mainBtn.setAttribute('aria-disabled', String(disabled));
             if (disabled) {
+                mainBtn.removeAttribute('href');
                 mainBtn.setAttribute('tabindex', '-1');
                 mainBtn.removeAttribute('download');
             } else {
+                mainBtn.setAttribute('href', buildSubtitleDownloadUrl(state.subtitles.downloadFmt));
                 mainBtn.removeAttribute('tabindex');
                 mainBtn.setAttribute('download', '');
             }
@@ -2769,13 +2813,22 @@
         const stats = $('subStatsBar');
         if (!box) return;
 
+        let activeSubModeTabId = '';
         [
             { btn: $('subModeTranscriptBtn'), mode: 'transcript' },
             { btn: $('subModeTimestampedBtn'), mode: 'timestamped' },
             { btn: $('subModeCuesBtn'), mode: 'cues' },
         ].forEach(({ btn, mode }) => {
-            if (btn) btn.classList.toggle('is-active', state.subtitles.mode === mode);
+            if (!btn) return;
+            const active = state.subtitles.mode === mode;
+            btn.classList.toggle('is-active', active);
+            btn.setAttribute('aria-selected', String(active));
+            btn.setAttribute('tabindex', active ? '0' : '-1');
+            if (active && btn.id) activeSubModeTabId = btn.id;
         });
+        if (activeSubModeTabId) {
+            box.setAttribute('aria-labelledby', activeSubModeTabId);
+        }
 
         const cleanCues = getCleanSubtitleCues();
         const paragraphs = groupSubtitleParagraphs(cleanCues);
@@ -2907,8 +2960,16 @@
     function setLocalGuideOs(osName) {
         const isWin = osName === 'windows';
         state.subtitles.localGuideOs = isWin ? 'windows' : 'macos';
-        if ($('subOsMacBtn')) $('subOsMacBtn').classList.toggle('is-active', !isWin);
-        if ($('subOsWinBtn')) $('subOsWinBtn').classList.toggle('is-active', isWin);
+        if ($('subOsMacBtn')) {
+            $('subOsMacBtn').classList.toggle('is-active', !isWin);
+            $('subOsMacBtn').setAttribute('aria-selected', String(!isWin));
+            $('subOsMacBtn').setAttribute('tabindex', !isWin ? '0' : '-1');
+        }
+        if ($('subOsWinBtn')) {
+            $('subOsWinBtn').classList.toggle('is-active', isWin);
+            $('subOsWinBtn').setAttribute('aria-selected', String(isWin));
+            $('subOsWinBtn').setAttribute('tabindex', isWin ? '0' : '-1');
+        }
         if ($('subLocalStepsMac')) $('subLocalStepsMac').classList.toggle('hidden', isWin);
         if ($('subLocalStepsWin')) $('subLocalStepsWin').classList.toggle('hidden', !isWin);
     }
@@ -3766,16 +3827,23 @@
     // --- EVENT WIRING ---
     function bindEvents() {
         // Sidebar nav
+        const sidebarNav = document.querySelector('.sidebar-nav[role="tablist"]');
         document.querySelectorAll('.sidebar-nav .nav-item').forEach((btn) => {
             btn.addEventListener('click', () => {
                 if (btn.dataset.view) switchView(btn.dataset.view);
             });
+        });
+        bindTablistKeyboardNav(sidebarNav, '.nav-item', (btn) => {
+            if (btn.dataset.view) switchView(btn.dataset.view);
         });
 
         document.querySelectorAll('[data-toolbox-tab]').forEach((btn) => {
             btn.addEventListener('click', () => {
                 if (btn.dataset.toolboxTab) switchToolboxTab(btn.dataset.toolboxTab);
             });
+        });
+        bindTablistKeyboardNav($('toolboxModeTabs'), '[data-toolbox-tab]', (btn) => {
+            if (btn.dataset.toolboxTab) switchToolboxTab(btn.dataset.toolboxTab);
         });
 
         if ($('sidebarToggleBtn')) $('sidebarToggleBtn').addEventListener('click', toggleSidebar);
@@ -3807,6 +3875,9 @@
                 if (btn.dataset.settingsTab) switchSettingsTab(btn.dataset.settingsTab);
             });
         });
+        bindTablistKeyboardNav($('settingsTabsBar'), '.settings-tab-btn', (btn) => {
+            if (btn.dataset.settingsTab) switchSettingsTab(btn.dataset.settingsTab);
+        });
 
         // Modal closes
         document.querySelectorAll('[data-close-modal]').forEach((btn) => {
@@ -3821,14 +3892,24 @@
         // Settings modal controls
         if ($('themeLightBtn')) $('themeLightBtn').addEventListener('click', () => {
             state.themeTouchedByUser = true;
+            state.settings.theme_explicit = true;
             applyTheme('light', { persistLocal: true });
             saveDesktopSettings({ theme: 'light' });
         });
         if ($('themeDarkBtn')) $('themeDarkBtn').addEventListener('click', () => {
             state.themeTouchedByUser = true;
+            state.settings.theme_explicit = true;
             applyTheme('dark', { persistLocal: true });
             saveDesktopSettings({ theme: 'dark' });
         });
+        const colorSchemeQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+        if (colorSchemeQuery && typeof colorSchemeQuery.addEventListener === 'function') {
+            colorSchemeQuery.addEventListener('change', (e) => {
+                if (!getStoredDesktopTheme() && !state.themeTouchedByUser && !state.settings.theme_explicit) {
+                    applyTheme(e.matches ? 'dark' : 'light', { persistLocal: false });
+                }
+            });
+        }
         if ($('langZhBtn')) $('langZhBtn').addEventListener('click', () => { applyLanguage('zh'); saveDesktopSettings({ lang: 'zh' }); });
         if ($('langEnBtn')) $('langEnBtn').addEventListener('click', () => { applyLanguage('en'); saveDesktopSettings({ lang: 'en' }); });
         if ($('settingsAutoDlSwitch')) {
@@ -4149,6 +4230,10 @@
                 renderSubtitleContent();
             });
         });
+        bindTablistKeyboardNav($('subModeTabsDesktop'), '.seg-tab', (btn) => {
+            state.subtitles.mode = btn.dataset.mode || 'transcript';
+            renderSubtitleContent();
+        });
         if ($('subOpenCookiesBtn')) $('subOpenCookiesBtn').addEventListener('click', () => openSettingsModal('cookies'));
         if ($('subLocalWhisperToggle')) {
             $('subLocalWhisperToggle').addEventListener('click', () => {
@@ -4167,6 +4252,10 @@
                 setLocalGuideOs('windows');
             });
         }
+        bindTablistKeyboardNav($('subOsTabs'), '.sub-os-tab', (btn) => {
+            state.subtitles.localGuideOsPinned = true;
+            setLocalGuideOs(btn.dataset.os || 'macos');
+        });
         if ($('subCopyMacCmdBtn')) {
             $('subCopyMacCmdBtn').addEventListener('click', async () => {
                 const cmd = $('subMacCmdText') ? $('subMacCmdText').textContent.trim() : 'brew install whisper-cpp';

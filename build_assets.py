@@ -15,12 +15,15 @@ REPO_ROOT = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(REPO_ROOT, "static")
 DIST_DIR = os.path.join(STATIC_DIR, "dist")
 
+CSS_SHARED_TOKENS = "tokens.css"
 CSS_TARGETS = (
     ("style.css", "style.min.css"),
     ("desktop.css", "desktop.min.css"),
 )
 
 JS_TARGETS = (
+    ("theme-init.js", "theme-init.min.js"),
+    ("desktop-titlebar-init.js", "desktop-titlebar-init.min.js"),
     ("i18n.js", "i18n.min.js"),
     ("script.js", "script.min.js"),
     ("desktop-i18n.js", "desktop-i18n.min.js"),
@@ -269,24 +272,41 @@ def build_all() -> dict:
     node_bin = shutil.which("node")
     results = {}
 
+    tokens_path = os.path.join(STATIC_DIR, CSS_SHARED_TOKENS)
+    tokens_css = ""
+    tokens_bytes = 0
+    if os.path.isfile(tokens_path):
+        with open(tokens_path, "r", encoding="utf-8") as fh:
+            tokens_css = fh.read()
+        tokens_bytes = os.path.getsize(tokens_path)
+
     for src_name, dst_name in CSS_TARGETS:
         src_path = os.path.join(STATIC_DIR, src_name)
         dst_path = os.path.join(DIST_DIR, dst_name)
         if not os.path.isfile(src_path):
             continue
+        with open(src_path, "r", encoding="utf-8") as fh:
+            combined_css = f"{tokens_css}\n{fh.read()}" if tokens_css else fh.read()
+
         used_tool = "python-css"
-        if _try_lightningcss(src_path, dst_path):
-            used_tool = "lightningcss"
-        elif _try_esbuild(src_path, dst_path):
-            used_tool = "esbuild"
-        else:
-            with open(src_path, "r", encoding="utf-8") as fh:
-                minified = minify_css_python(fh.read())
-            with open(dst_path, "w", encoding="utf-8") as fh:
-                fh.write(minified)
+        tmp_combined_path = os.path.join(DIST_DIR, f".tmp_{src_name}")
+        try:
+            with open(tmp_combined_path, "w", encoding="utf-8") as fh:
+                fh.write(combined_css)
+            if _try_lightningcss(tmp_combined_path, dst_path):
+                used_tool = "lightningcss"
+            elif _try_esbuild(tmp_combined_path, dst_path):
+                used_tool = "esbuild"
+            else:
+                minified = minify_css_python(combined_css)
+                with open(dst_path, "w", encoding="utf-8") as fh:
+                    fh.write(minified)
+        finally:
+            if os.path.exists(tmp_combined_path):
+                os.remove(tmp_combined_path)
         results[dst_name] = {
             "tool": used_tool,
-            "src_bytes": os.path.getsize(src_path),
+            "src_bytes": tokens_bytes + os.path.getsize(src_path),
             "dst_bytes": os.path.getsize(dst_path),
         }
 

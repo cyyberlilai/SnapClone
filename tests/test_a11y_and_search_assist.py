@@ -136,6 +136,112 @@ console.log(JSON.stringify({{
         self.assertIn(".assist-chip-btn,\n    .assist-history-btn {", css)
         self.assertIn("inset: -5px 0;", css)
 
+    def test_all_tabs_declare_aria_controls_matching_tabpanels_and_arrow_nav(self):
+        for rel in ("static/index.html", "static/desktop.html"):
+            with open(os.path.join(REPO_ROOT, rel), "r", encoding="utf-8") as fh:
+                html = fh.read()
+
+            tabs = re.findall(r'<button\b[^>]*role="tab"[^>]*>', html)
+            self.assertGreater(len(tabs), 0, f"No role='tab' found in {rel}")
+            for tag in tabs:
+                ctrl = re.search(r'aria-controls="([^"]+)"', tag)
+                tab_id = re.search(r'id="([^"]+)"', tag)
+                self.assertIsNotNone(ctrl, f"Tab missing aria-controls in {rel}: {tag}")
+                self.assertIsNotNone(tab_id, f"Tab missing id in {rel}: {tag}")
+                panel_id = ctrl.group(1)
+                panel_match = re.search(rf'<[a-z0-9]+\b[^>]*id="{re.escape(panel_id)}"[^>]*>', html)
+                self.assertIsNotNone(panel_match, f"Missing target panel #{panel_id} in {rel}")
+                panel_tag = panel_match.group(0)
+                self.assertIn('role="tabpanel"', panel_tag, f"#{panel_id} missing role='tabpanel' in {rel}")
+                self.assertIn("aria-labelledby=", panel_tag, f"#{panel_id} missing aria-labelledby in {rel}")
+
+        with open(SCRIPT_JS_PATH, "r", encoding="utf-8") as fh:
+            web_js = fh.read()
+        with open(os.path.join(REPO_ROOT, "static", "desktop.js"), "r", encoding="utf-8") as fh:
+            desktop_js = fh.read()
+
+        for js_text in (web_js, desktop_js):
+            self.assertIn("bindTablistKeyboardNav", js_text)
+            self.assertIn("ArrowRight", js_text)
+            self.assertIn("ArrowLeft", js_text)
+        self.assertIn("ArrowDown", desktop_js)
+        self.assertIn("ArrowUp", desktop_js)
+
+    def test_single_h1_strict_heading_hierarchy_and_skip_links(self):
+        for rel in ("static/index.html", "static/desktop.html"):
+            with open(os.path.join(REPO_ROOT, rel), "r", encoding="utf-8") as fh:
+                html = fh.read()
+
+            self.assertIn('<a class="skip-link" href="#mainContent"', html, f"Missing skip link in {rel}")
+            self.assertIn('id="mainContent"', html, f"Missing #mainContent target in {rel}")
+            body_idx = html.index("<body")
+            skip_idx = html.index('<a class="skip-link"')
+            self.assertLess(skip_idx - body_idx, 120, f"Skip link should be first child of body in {rel}")
+
+            levels = [int(lv) for lv in re.findall(r"<h([1-6])\b", html)]
+            self.assertEqual(levels.count(1), 1, f"Expected exactly 1 <h1> in {rel}, found {levels.count(1)}")
+            prev = 0
+            for lv in levels:
+                self.assertLessEqual(lv - prev, 1, f"Heading level skipped from h{prev} to h{lv} in {rel}: {levels}")
+                prev = lv
+
+        with open(I18N_JS_PATH, "r", encoding="utf-8") as fh:
+            web_i18n = fh.read()
+        with open(os.path.join(REPO_ROOT, "static", "desktop-i18n.js"), "r", encoding="utf-8") as fh:
+            desk_i18n = fh.read()
+        self.assertEqual(len(re.findall(r"\bskipToMain\s*:", web_i18n)), 2)
+        self.assertEqual(len(re.findall(r"\bskipToMain\s*:", desk_i18n)), 2)
+        self.assertEqual(len(re.findall(r"\bdesktopMainHeading\s*:", desk_i18n)), 2)
+
+    def test_no_placeholder_hash_links_and_thumbnail_has_explicit_dimensions(self):
+        for rel in ("static/index.html", "static/desktop.html"):
+            with open(os.path.join(REPO_ROOT, rel), "r", encoding="utf-8") as fh:
+                html = fh.read()
+            self.assertNotIn('href="#"', html, f"Found placeholder href='#' in {rel}")
+
+        with open(INDEX_HTML_PATH, "r", encoding="utf-8") as fh:
+            index_html = fh.read()
+        thumb_match = re.search(r'<img\b[^>]*id="thumbnail"[^>]*>', index_html)
+        self.assertIsNotNone(thumb_match)
+        self.assertIn('width="640"', thumb_match.group(0))
+        self.assertIn('height="360"', thumb_match.group(0))
+
+        with open(os.path.join(REPO_ROOT, "static", "style.css"), "r", encoding="utf-8") as fh:
+            style_css = fh.read()
+        self.assertIn("aspect-ratio: 16 / 9;", style_css)
+
+    def test_desktop_supports_reduced_motion_and_dynamic_theme_color(self):
+        with open(os.path.join(REPO_ROOT, "static", "desktop.html"), "r", encoding="utf-8") as fh:
+            desktop_html = fh.read()
+        with open(os.path.join(REPO_ROOT, "static", "theme-init.js"), "r", encoding="utf-8") as fh:
+            theme_init_js = fh.read()
+        with open(os.path.join(REPO_ROOT, "static", "desktop.js"), "r", encoding="utf-8") as fh:
+            desktop_js = fh.read()
+        with open(os.path.join(REPO_ROOT, "static", "desktop.css"), "r", encoding="utf-8") as fh:
+            desktop_css = fh.read()
+
+        self.assertIn('<meta name="theme-color" content="#fcfcfb">', desktop_html)
+        self.assertIn('/static/theme-init.js', desktop_html)
+        self.assertIn("querySelector('meta[name=\"theme-color\"]')", theme_init_js)
+        self.assertIn("querySelector('meta[name=\"theme-color\"]')", desktop_js)
+        self.assertIn("resolved === 'dark' ? '#09090b' : '#fcfcfb'", theme_init_js)
+        self.assertIn("isDark ? '#09090b' : '#fcfcfb'", desktop_js)
+
+        rm_idx = desktop_css.rfind("@media (prefers-reduced-motion: reduce)")
+        self.assertGreater(rm_idx, -1)
+        rm_block = desktop_css[rm_idx:]
+        for selector in (
+            "scroll-behavior: auto;",
+            ".view-panel",
+            ".collection-banner",
+            ".toolbox-pane",
+            ".toast",
+            ".btn-spinner",
+            ".act-spinner",
+            ".footer-engine-btn.is-error .engine-status-dot",
+        ):
+            self.assertIn(selector, rm_block)
+
 
 if __name__ == "__main__":
     unittest.main()

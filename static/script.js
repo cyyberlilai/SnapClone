@@ -4,9 +4,20 @@ document.addEventListener('DOMContentLoaded', () => {
     const themeIcon = document.getElementById('themeIcon');
     const langToggleBtn = document.getElementById('langToggleBtn');
     
-    const hydratedInit = (window.__SNAPCLONE_INIT__ && typeof window.__SNAPCLONE_INIT__ === 'object')
+    let hydratedInit = (window.__SNAPCLONE_INIT__ && typeof window.__SNAPCLONE_INIT__ === 'object')
         ? window.__SNAPCLONE_INIT__
         : null;
+    if (!hydratedInit) {
+        const initDataEl = document.getElementById('snapcloneInitData');
+        if (initDataEl && initDataEl.textContent) {
+            try {
+                const parsedInit = JSON.parse(initDataEl.textContent);
+                if (parsedInit && typeof parsedInit === 'object') {
+                    hydratedInit = parsedInit;
+                }
+            } catch (_) {}
+        }
+    }
     const hasHydratedAuth = Boolean(hydratedInit && hydratedInit.auth && typeof hydratedInit.auth === 'object');
     const hasHydratedCookies = Boolean(hydratedInit && hydratedInit.cookies && typeof hydratedInit.cookies === 'object');
 
@@ -603,13 +614,19 @@ document.addEventListener('DOMContentLoaded', () => {
         const cfg = SEARCH_MODE_CONFIG[nextMode];
         const useMobilePlaceholder = Boolean(mobileSearchQuery && mobileSearchQuery.matches);
         const placeholderKey = (useMobilePlaceholder && cfg.mobilePlaceholderKey) ? cfg.mobilePlaceholderKey : cfg.placeholderKey;
+        const searchInputPanel = document.getElementById('searchInputPanel');
         if (searchModeTabs) {
+            let activeTabId = '';
             searchModeTabs.querySelectorAll('.search-mode-btn').forEach((btn) => {
                 const active = btn.dataset.searchMode === nextMode;
                 btn.classList.toggle('is-active', active);
                 btn.setAttribute('aria-selected', String(active));
                 btn.setAttribute('tabindex', active ? '0' : '-1');
+                if (active && btn.id) activeTabId = btn.id;
             });
+            if (searchInputPanel && activeTabId) {
+                searchInputPanel.setAttribute('aria-labelledby', activeTabId);
+            }
         }
         if (urlInput) {
             urlInput.setAttribute('data-i18n-placeholder', placeholderKey);
@@ -758,10 +775,29 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
+    function setAnchorActionState(el, url, options = {}) {
+        if (!el) return;
+        const cleanUrl = String(url || '').trim();
+        if (cleanUrl && cleanUrl !== '#') {
+            el.setAttribute('href', cleanUrl);
+            el.setAttribute('aria-disabled', 'false');
+            el.removeAttribute('tabindex');
+            if (options.download) el.setAttribute('download', '');
+        } else {
+            el.removeAttribute('href');
+            el.setAttribute('aria-disabled', 'true');
+            if (options.disableTabIndex) el.setAttribute('tabindex', '-1');
+            if (options.download) el.removeAttribute('download');
+        }
+    }
+
     function setThumbnailPreview(rawThumbUrl, titleText = '') {
         if (!rawThumbUrl || !thumbnail) {
             resetThumbnailPreview();
-            if (dlThumbnailBtn) dlThumbnailBtn.classList.add('hidden');
+            if (dlThumbnailBtn) {
+                setAnchorActionState(dlThumbnailBtn, '', { download: true });
+                dlThumbnailBtn.classList.add('hidden');
+            }
             return;
         }
         const seq = ++thumbLoadSeq;
@@ -802,7 +838,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         if (dlThumbnailBtn) {
-            dlThumbnailBtn.href = downloadThumb;
+            setAnchorActionState(dlThumbnailBtn, downloadThumb, { download: true });
             dlThumbnailBtn.classList.remove('hidden');
         }
     }
@@ -1770,9 +1806,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
                 setThumbnailPreview(data.thumbnail, data.title || (mediaTitle ? mediaTitle.textContent : ''));
                 
-                dlVideoBtn.href = `/api/download?url=${encodeURIComponent(cleanedUrl)}`;
+                setAnchorActionState(dlVideoBtn, `/api/download?url=${encodeURIComponent(cleanedUrl)}`);
                 if (dlAudioBtn) {
-                    dlAudioBtn.href = `/api/download-audio?url=${encodeURIComponent(cleanedUrl)}`;
+                    setAnchorActionState(dlAudioBtn, `/api/download-audio?url=${encodeURIComponent(cleanedUrl)}`);
                 }
                 if (subtitlePanel) subtitlePanel.classList.add('hidden');
                 if (typeof activeSingleDlCleanup === 'function') {
@@ -2233,12 +2269,17 @@ document.addEventListener('DOMContentLoaded', () => {
     syncBatchCardUi = function () {
         const isVideo = currentBatchType === 'video';
         if (batchTypeTabs) {
+            let activeBatchTabId = '';
             batchTypeTabs.querySelectorAll('.batch-type-btn').forEach((btn) => {
                 const active = btn.dataset.batchType === currentBatchType;
                 btn.classList.toggle('is-active', active);
                 btn.setAttribute('aria-selected', String(active));
                 btn.setAttribute('tabindex', active ? '0' : '-1');
+                if (active && btn.id) activeBatchTabId = btn.id;
             });
+            if (batchInputShell && activeBatchTabId) {
+                batchInputShell.setAttribute('aria-labelledby', activeBatchTabId);
+            }
         }
         if (batchCardDesc) {
             const descKey = isVideo ? 'batchDescVideo' : 'batchDescThumb';
@@ -3393,29 +3434,13 @@ document.addEventListener('DOMContentLoaded', () => {
         ];
         optMap.forEach(({ el, fmt }) => {
             if (!el) return;
-            el.href = disabled ? '#' : buildSubtitleDownloadUrl(fmt);
             el.classList.toggle('is-selected', fmt === subtitleDownloadFmt);
-            el.setAttribute('aria-disabled', String(disabled));
-            if (disabled) {
-                el.setAttribute('tabindex', '-1');
-                el.removeAttribute('download');
-            } else {
-                el.removeAttribute('tabindex');
-                el.setAttribute('download', '');
-            }
+            setAnchorActionState(el, disabled ? '' : buildSubtitleDownloadUrl(fmt), { download: true, disableTabIndex: true });
         });
 
         if (subDlMainBtn) {
-            subDlMainBtn.href = disabled ? '#' : buildSubtitleDownloadUrl(subtitleDownloadFmt);
             subDlMainBtn.classList.toggle('is-disabled', disabled);
-            subDlMainBtn.setAttribute('aria-disabled', String(disabled));
-            if (disabled) {
-                subDlMainBtn.setAttribute('tabindex', '-1');
-                subDlMainBtn.removeAttribute('download');
-            } else {
-                subDlMainBtn.removeAttribute('tabindex');
-                subDlMainBtn.setAttribute('download', '');
-            }
+            setAnchorActionState(subDlMainBtn, disabled ? '' : buildSubtitleDownloadUrl(subtitleDownloadFmt), { download: true, disableTabIndex: true });
         }
         if (subDlMenuToggle) {
             subDlMenuToggle.disabled = disabled;
@@ -3436,13 +3461,22 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function updateSubtitleModeButtons() {
+        let activeSubTabId = '';
         [
             { btn: subModeTranscriptBtn, mode: 'transcript' },
             { btn: subModeTimestampedBtn, mode: 'timestamped' },
             { btn: subModeCuesBtn, mode: 'cues' },
         ].forEach(({ btn, mode }) => {
-            if (btn) btn.classList.toggle('is-active', subtitleMode === mode);
+            if (!btn) return;
+            const active = subtitleMode === mode;
+            btn.classList.toggle('is-active', active);
+            btn.setAttribute('aria-selected', String(active));
+            btn.setAttribute('tabindex', active ? '0' : '-1');
+            if (active && btn.id) activeSubTabId = btn.id;
         });
+        if (subPreviewBox && activeSubTabId) {
+            subPreviewBox.setAttribute('aria-labelledby', activeSubTabId);
+        }
     }
 
     function computeSubtitleReadingStats(rawText) {
@@ -3987,6 +4021,13 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 
+    if (subModeTabs) {
+        bindTablistKeyboardNav(subModeTabs, '.subtitle-mode-btn', (btn) => {
+            subtitleMode = btn.dataset.mode || 'transcript';
+            renderSubtitleContent();
+        });
+    }
+
     if (subDlMainBtn) {
         subDlMainBtn.addEventListener('click', (e) => {
             if (isSubtitleDownloadDisabled()) {
@@ -4435,12 +4476,21 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
+    if (dlThumbnailBtn) {
+        dlThumbnailBtn.addEventListener('click', (e) => {
+            const targetHref = dlThumbnailBtn.getAttribute('href');
+            if (!targetHref || targetHref === '#' || dlThumbnailBtn.getAttribute('aria-disabled') === 'true') {
+                e.preventDefault();
+            }
+        });
+    }
+
     if (dlVideoBtn) {
         dlVideoBtn.addEventListener('click', (e) => {
             if (e.metaKey || e.ctrlKey || e.shiftKey) return;
             e.preventDefault();
             const targetHref = dlVideoBtn.getAttribute('href');
-            if (!targetHref || targetHref === '#') return;
+            if (!targetHref || targetHref === '#' || dlVideoBtn.getAttribute('aria-disabled') === 'true') return;
             const stem = (currentMediaTitle || 'video').replace(/[\\/:*?"<>|]/g, '_') || 'video';
             runSingleMediaProgressDownload({
                 kind: 'video',
@@ -4459,7 +4509,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (e.metaKey || e.ctrlKey || e.shiftKey) return;
             e.preventDefault();
             const targetHref = dlAudioBtn.getAttribute('href');
-            if (!targetHref || targetHref === '#') return;
+            if (!targetHref || targetHref === '#' || dlAudioBtn.getAttribute('aria-disabled') === 'true') return;
             const stem = (currentMediaTitle || 'audio').replace(/[\\/:*?"<>|]/g, '_') || 'audio';
             runSingleMediaProgressDownload({
                 kind: 'audio',

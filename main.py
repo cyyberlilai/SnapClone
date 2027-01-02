@@ -214,7 +214,7 @@ async def access_password_middleware(request: Request, call_next):
 
 CONTENT_SECURITY_POLICY = (
     "default-src 'self'; "
-    "script-src 'self' 'unsafe-inline'; "
+    "script-src 'self'; "
     "style-src 'self' 'unsafe-inline'; "
     "img-src 'self' data: blob: https: http:; "
     "media-src 'self' blob: https: http:; "
@@ -229,6 +229,7 @@ SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "strict-origin-when-cross-origin",
     "X-Frame-Options": "SAMEORIGIN",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
     "Content-Security-Policy": CONTENT_SECURITY_POLICY,
 }
 
@@ -1085,10 +1086,12 @@ def _resolve_public_base_url(request: Request) -> str:
 
 
 def _render_index_seo_metadata(html_text: str, request: Request) -> str:
-    """Inject absolute canonical, og:url, og:image, and twitter:image URLs into index HTML."""
+    """Inject absolute canonical, og:url, og:image, twitter:image, and JSON-LD URLs into index HTML."""
     base_url = _resolve_public_base_url(request)
     safe_canonical = html.escape(f"{base_url}/", quote=True)
     safe_og_image = html.escape(f"{base_url}/static/img/og-cover.png?v=1", quote=True)
+    safe_json_url = json.dumps(f"{base_url}/").replace("</", "<\\/")
+    safe_json_image = json.dumps(f"{base_url}/static/img/og-cover.png?v=1").replace("</", "<\\/")
     rendered = html_text.replace(
         '<link rel="canonical" href="/">',
         f'<link rel="canonical" href="{safe_canonical}">',
@@ -1103,12 +1106,24 @@ def _render_index_seo_metadata(html_text: str, request: Request) -> str:
         'content="/static/img/og-cover.png?v=1"',
         f'content="{safe_og_image}"',
     )
+    rendered = rendered.replace(
+        '"url": "/",',
+        f'"url": {safe_json_url},',
+        1,
+    )
+    rendered = rendered.replace(
+        '"image": "/static/img/og-cover.png?v=1",',
+        f'"image": {safe_json_image},',
+        1,
+    )
     return rendered
 
 
 _BUILT_STATIC_ASSETS = {
     "style.css": "dist/style.min.css",
     "desktop.css": "dist/desktop.min.css",
+    "theme-init.js": "dist/theme-init.min.js",
+    "desktop-titlebar-init.js": "dist/desktop-titlebar-init.min.js",
     "i18n.js": "dist/i18n.min.js",
     "script.js": "dist/script.min.js",
     "desktop-i18n.js": "dist/desktop-i18n.min.js",
@@ -1120,15 +1135,29 @@ def _resolve_built_html_assets(html_text: str) -> str:
     """Point static CSS/JS links at compressed static/dist bundles when up to date."""
     if os.environ.get("SNAPCLONE_USE_SRC_ASSETS") == "1":
         return html_text
+    tokens_path = os.path.join(STATIC_DIR, "tokens.css")
+    tokens_mtime = os.path.getmtime(tokens_path) if os.path.isfile(tokens_path) else 0.0
     rendered = html_text
+    css_bundled = False
     for src_rel, dist_rel in _BUILT_STATIC_ASSETS.items():
         src_path = os.path.join(STATIC_DIR, src_rel)
         dist_path = os.path.join(STATIC_DIR, dist_rel)
         if not (os.path.isfile(src_path) and os.path.isfile(dist_path)):
             continue
-        if os.path.getmtime(dist_path) + 1e-6 < os.path.getmtime(src_path):
+        effective_src_mtime = os.path.getmtime(src_path)
+        if src_rel.endswith(".css"):
+            effective_src_mtime = max(effective_src_mtime, tokens_mtime)
+        if os.path.getmtime(dist_path) + 1e-6 < effective_src_mtime:
             continue
+        if src_rel.endswith(".css") and f"/static/{src_rel}" in rendered:
+            css_bundled = True
         rendered = rendered.replace(f"/static/{src_rel}", f"/static/{dist_rel}")
+    if css_bundled:
+        rendered = re.sub(
+            r'\s*<link\b[^>]*href="/static/tokens\.css[^"]*"[^>]*>\s*\n?',
+            "\n    ",
+            rendered,
+        )
     return rendered
 
 
@@ -1140,7 +1169,7 @@ def read_root(request: Request):
         "cookies": _build_cookies_status_payload(request),
     }
     serialized = json.dumps(init_state, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
-    init_script = f"<script>window.__SNAPCLONE_INIT__={serialized};</script>"
+    init_script = f'<script id="snapcloneInitData" type="application/json">{serialized}</script>'
     if "</body>" in html_text:
         rendered = html_text.replace("</body>", f"    {init_script}\n</body>", 1)
     else:

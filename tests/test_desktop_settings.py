@@ -169,10 +169,13 @@ class DesktopSettingsTests(unittest.TestCase):
         repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         with open(os.path.join(repo_root, "static", "desktop.html"), "r", encoding="utf-8") as fh:
             desktop_html = fh.read()
+        with open(os.path.join(repo_root, "static", "theme-init.js"), "r", encoding="utf-8") as fh:
+            theme_init_js = fh.read()
         with open(os.path.join(repo_root, "static", "desktop.js"), "r", encoding="utf-8") as fh:
             desktop_js = fh.read()
 
-        self.assertIn("window.matchMedia('(prefers-color-scheme: dark)')", desktop_html)
+        self.assertIn('/static/theme-init.js', desktop_html)
+        self.assertIn("window.matchMedia('(prefers-color-scheme: dark)')", theme_init_js)
         self.assertIn('id="themeLightBtn" data-theme-val="light" aria-pressed=', desktop_html)
         self.assertIn('id="themeDarkBtn" data-theme-val="dark" aria-pressed=', desktop_html)
         self.assertIn("lightBtn.setAttribute('aria-pressed', String(!isDark));", desktop_js)

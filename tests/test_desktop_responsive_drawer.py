@@ -64,6 +64,32 @@ class TestDesktopMobileResponsiveDrawer(unittest.TestCase):
         self.assertIn(".btn-ghost-sm {\n    display: inline-flex;\n    align-items: center;\n    gap: 5px;\n    min-height: 32px;", css)
         self.assertIn(".icon-btn-xs {\n    width: 32px;\n    height: 32px;", css)
 
+    def test_desktop_empty_states_fill_remaining_height_and_show_guide_chips(self):
+        with open(DESKTOP_HTML_PATH, "r", encoding="utf-8") as fh:
+            html = fh.read()
+        with open(DESKTOP_CSS_PATH, "r", encoding="utf-8") as fh:
+            css = fh.read()
+        with open(DESKTOP_I18N_PATH, "r", encoding="utf-8") as fh:
+            i18n_text = fh.read()
+
+        self.assertEqual(html.count('class="empty-guide-chips"'), 3)
+        self.assertIn("#view-download.view-panel.is-active", css)
+        self.assertIn("#view-download .table-card", css)
+        self.assertIn(".empty-guide-chip", css)
+        self.assertIn(":root.dark-mode .empty-guide-chip", css)
+        for key in (
+            "dlGuidePlatforms",
+            "dlGuidePasteShortcut",
+            "dlGuideDropTxt",
+            "chGuidePlatforms",
+            "chGuideFilter",
+            "chGuideBatch",
+            "subGuideSources",
+            "subGuideExports",
+            "subGuideAi",
+        ):
+            self.assertEqual(len(re.findall(rf"\b{key}\s*:", i18n_text)), 2, f"Missing zh/en key {key}")
+
 
 if __name__ == "__main__":
     unittest.main()

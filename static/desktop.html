@@ -4,30 +4,17 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>SnapClone Desktop</title>
+    <meta name="theme-color" content="#fcfcfb">
     <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=4">
     <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32x32.png?v=1">
     <link rel="icon" href="/static/favicon.ico?v=1" sizes="any">
     <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=1">
-    <link rel="stylesheet" href="/static/desktop.css?v=37">
-    <script>
-        (function () {
-            try {
-                const savedTheme = localStorage.getItem('snapclone_desktop_theme');
-                const prefersDark = Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
-                const resolvedTheme = (savedTheme === 'dark' || savedTheme === 'light')
-                    ? savedTheme
-                    : (prefersDark ? 'dark' : 'light');
-                if (resolvedTheme === 'dark') {
-                    document.documentElement.classList.add('dark-mode');
-                }
-                if (new URLSearchParams(window.location.search).get('native_titlebar') === 'macos') {
-                    document.documentElement.classList.add('macos-native-titlebar');
-                }
-            } catch (_) {}
-        })();
-    </script>
+    <link rel="stylesheet" href="/static/tokens.css?v=2">
+    <link rel="stylesheet" href="/static/desktop.css?v=40">
+    <script src="/static/theme-init.js?v=1" data-surface="desktop"></script>
 </head>
 <body>
+    <a class="skip-link" href="#mainContent" data-i18n="skipToMain">Skip to main content</a>
     <!-- Shared SVG Symbol Sprite -->
     <svg class="svg-sprite-defs" aria-hidden="true" width="0" height="0" style="position:absolute;width:0;height:0;overflow:hidden;pointer-events:none">
         <defs>
@@ -68,7 +55,7 @@
             </div>
 
             <nav class="sidebar-nav" role="tablist" aria-orientation="vertical">
-                <button type="button" class="nav-item is-active" data-view="download" role="tab" aria-selected="true" data-i18n-title="navDownload" data-i18n-aria-label="navDownload" title="Download" aria-label="Download">
+                <button type="button" id="navTab-download" class="nav-item is-active" data-view="download" role="tab" aria-selected="true" aria-controls="view-download" tabindex="0" data-i18n-title="navDownload" data-i18n-aria-label="navDownload" title="Download" aria-label="Download">
                     <span class="nav-icon" aria-hidden="true">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
@@ -80,7 +67,7 @@
                     <span id="sidebarDownloadBadge" class="nav-badge hidden" aria-live="polite">0</span>
                 </button>
 
-                <button type="button" class="nav-item" data-view="channel" role="tab" aria-selected="false" data-i18n-title="navChannel" data-i18n-aria-label="navChannel" title="Channel" aria-label="Channel">
+                <button type="button" id="navTab-channel" class="nav-item" data-view="channel" role="tab" aria-selected="false" aria-controls="view-channel" tabindex="-1" data-i18n-title="navChannel" data-i18n-aria-label="navChannel" title="Channel" aria-label="Channel">
                     <span class="nav-icon" aria-hidden="true">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <rect x="2" y="7" width="20" height="14" rx="2" ry="2"></rect>
@@ -90,7 +77,7 @@
                     <span class="nav-label" data-i18n="navChannel">Channel</span>
                 </button>
 
-                <button type="button" class="nav-item" data-view="transcribe" role="tab" aria-selected="false" data-i18n-title="navTranscribe" data-i18n-aria-label="navTranscribe" title="Transcribe" aria-label="Transcribe">
+                <button type="button" id="navTab-transcribe" class="nav-item" data-view="transcribe" role="tab" aria-selected="false" aria-controls="view-transcribe" tabindex="-1" data-i18n-title="navTranscribe" data-i18n-aria-label="navTranscribe" title="Transcribe" aria-label="Transcribe">
                     <span class="nav-icon" aria-hidden="true">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
@@ -102,7 +89,7 @@
                     <span class="nav-label" data-i18n="navTranscribe">Transcribe</span>
                 </button>
 
-                <button type="button" class="nav-item" data-view="toolbox" role="tab" aria-selected="false" data-i18n-title="navToolbox" data-i18n-aria-label="navToolbox" title="Toolbox" aria-label="Toolbox">
+                <button type="button" id="navTab-toolbox" class="nav-item" data-view="toolbox" role="tab" aria-selected="false" aria-controls="view-toolbox" tabindex="-1" data-i18n-title="navToolbox" data-i18n-aria-label="navToolbox" title="Toolbox" aria-label="Toolbox">
                     <span class="nav-icon" aria-hidden="true">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <rect x="3" y="7" width="18" height="13" rx="2"></rect>
@@ -192,13 +179,14 @@
                 <div class="global-topbar-right"></div>
             </div>
 
-            <main class="workspace">
+            <main id="mainContent" class="workspace" tabindex="-1">
+                <h1 class="sr-only" data-i18n="desktopMainHeading">SnapClone Desktop</h1>
 
                 <!-- 1. DOWNLOAD PANEL -->
-                <section class="view-panel is-active" id="view-download" role="tabpanel">
+                <section class="view-panel is-active" id="view-download" role="tabpanel" aria-labelledby="navTab-download">
                     <header class="panel-header">
                         <div class="panel-header-titles">
-                            <h1 class="panel-title" data-i18n="dlHeaderTitle">Video/Image/Audio/Live Downloader</h1>
+                            <h2 class="panel-title" data-i18n="dlHeaderTitle">Video/Image/Audio/Live Downloader</h2>
                             <p class="panel-subtitle" data-i18n="dlHeaderSub">Paste one or multiple URLs to detect streams, preserve source quality, and merge losslessly</p>
                         </div>
                     </header>
@@ -307,15 +295,31 @@
                             </div>
                             <h3 data-i18n="emptyQueueTitle">Download queue is empty</h3>
                             <p id="emptyQueueDesc" data-i18n="emptyQueueDescAuto">Paste one or more URLs above and click Parse &amp; Download to inspect formats or download immediately.</p>
+                            <div class="empty-guide-chips">
+                                <span class="empty-guide-chip">
+                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+                                    <span data-i18n="dlGuidePlatforms">YouTube · Bilibili · TikTok · X · 1000+ platforms</span>
+                                </span>
+                                <span class="empty-guide-chip">
+                                    <kbd class="empty-guide-kbd">⌘V</kbd>
+                                    <span class="empty-guide-sep" aria-hidden="true">/</span>
+                                    <kbd class="empty-guide-kbd">Ctrl+V</kbd>
+                                    <span data-i18n="dlGuidePasteShortcut">Quick paste &amp; parse links</span>
+                                </span>
+                                <span class="empty-guide-chip">
+                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>
+                                    <span data-i18n="dlGuideDropTxt">Drop a .txt list for batch download</span>
+                                </span>
+                            </div>
                         </div>
                     </div>
                 </section>
 
                 <!-- 2. CHANNEL PANEL -->
-                <section class="view-panel" id="view-channel" role="tabpanel">
+                <section class="view-panel" id="view-channel" role="tabpanel" aria-labelledby="navTab-channel">
                     <header class="panel-header">
                         <div class="panel-header-titles">
-                            <h1 class="panel-title" data-i18n="channelHeaderTitle">Channel & Playlist Extractor</h1>
+                            <h2 class="panel-title" data-i18n="channelHeaderTitle">Channel & Playlist Extractor</h2>
                             <p class="panel-subtitle" data-i18n="channelHeaderSub">Extract all videos from a channel, creator profile, or playlist URL and batch-send to queue</p>
                         </div>
                     </header>
@@ -392,15 +396,29 @@
                             </div>
                             <h3 data-i18n="channelEmptyTitle">No channel items extracted yet</h3>
                             <p data-i18n="channelEmptyDesc">Enter a channel or playlist URL above to inspect and batch-download entries.</p>
+                            <div class="empty-guide-chips">
+                                <span class="empty-guide-chip">
+                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"></rect><polyline points="17 2 12 7 7 2"></polyline></svg>
+                                    <span data-i18n="chGuidePlatforms">YouTube channels / playlists · Bilibili collections</span>
+                                </span>
+                                <span class="empty-guide-chip">
+                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                                    <span data-i18n="chGuideFilter">Keyword filter &amp; quick Top 20 pick</span>
+                                </span>
+                                <span class="empty-guide-chip">
+                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                                    <span data-i18n="chGuideBatch">Select items to send to Download queue</span>
+                                </span>
+                            </div>
                         </div>
                     </div>
                 </section>
 
                 <!-- 3. TRANSCRIBE PANEL -->
-                <section class="view-panel" id="view-transcribe" role="tabpanel">
+                <section class="view-panel" id="view-transcribe" role="tabpanel" aria-labelledby="navTab-transcribe">
                     <header class="panel-header">
                         <div class="panel-header-titles">
-                            <h1 class="panel-title" data-i18n="transcribeHeaderTitle">Subtitle & Transcript Extractor</h1>
+                            <h2 class="panel-title" data-i18n="transcribeHeaderTitle">Subtitle & Transcript Extractor</h2>
                             <p class="panel-subtitle" data-i18n="transcribeHeaderSub">Extract manual or AI subtitles from YouTube, Bilibili, and more with multi-mode view & export</p>
                         </div>
                     </header>
@@ -427,26 +445,26 @@
                                     <span id="subCopyLabel" data-i18n="subCopyBtn">Copy All</span>
                                 </button>
                                 <div class="sub-split-wrap" id="subDlSplit">
-                                    <a id="subDlMainBtn" href="#" class="btn-dark-sm sub-split-main" download>
+                                    <a id="subDlMainBtn" class="btn-dark-sm sub-split-main" aria-disabled="true" tabindex="-1">
                                         <span id="subDlMainLabel">Download SRT</span>
                                     </a>
                                     <button type="button" id="subDlMenuToggle" class="btn-dark-sm sub-split-caret" aria-haspopup="menu" aria-expanded="false">
                                         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
                                     </button>
                                     <div id="subDlMenu" class="sub-dl-menu hidden" role="menu">
-                                        <a id="subDlSrtOpt" href="#" class="sub-dl-item is-selected" data-fmt="srt" download role="menuitem"><span>SRT</span><span class="sub-dl-ext">.srt</span></a>
-                                        <a id="subDlVttOpt" href="#" class="sub-dl-item" data-fmt="vtt" download role="menuitem"><span>VTT</span><span class="sub-dl-ext">.vtt</span></a>
-                                        <a id="subDlTxtOpt" href="#" class="sub-dl-item" data-fmt="txt" download role="menuitem"><span>TXT</span><span class="sub-dl-ext">.txt</span></a>
+                                        <a id="subDlSrtOpt" class="sub-dl-item is-selected" data-fmt="srt" role="menuitem" aria-disabled="true" tabindex="-1"><span>SRT</span><span class="sub-dl-ext">.srt</span></a>
+                                        <a id="subDlVttOpt" class="sub-dl-item" data-fmt="vtt" role="menuitem" aria-disabled="true" tabindex="-1"><span>VTT</span><span class="sub-dl-ext">.vtt</span></a>
+                                        <a id="subDlTxtOpt" class="sub-dl-item" data-fmt="txt" role="menuitem" aria-disabled="true" tabindex="-1"><span>TXT</span><span class="sub-dl-ext">.txt</span></a>
                                     </div>
                                 </div>
                             </div>
                         </div>
 
                         <div class="sub-mode-bar">
-                            <div class="segmented-tabs" role="tablist">
-                                <button type="button" class="seg-tab is-active" id="subModeTranscriptBtn" data-mode="transcript" data-i18n="subModeTranscript">文字稿</button>
-                                <button type="button" class="seg-tab" id="subModeTimestampedBtn" data-mode="timestamped" data-i18n="subModeTimestamped">带时间戳</button>
-                                <button type="button" class="seg-tab" id="subModeCuesBtn" data-mode="cues" data-i18n="subModeCues">逐句字幕</button>
+                            <div id="subModeTabsDesktop" class="segmented-tabs" role="tablist">
+                                <button type="button" class="seg-tab is-active" id="subModeTranscriptBtn" data-mode="transcript" role="tab" aria-selected="true" aria-controls="subPreviewBox" tabindex="0" data-i18n="subModeTranscript">文字稿</button>
+                                <button type="button" class="seg-tab" id="subModeTimestampedBtn" data-mode="timestamped" role="tab" aria-selected="false" aria-controls="subPreviewBox" tabindex="-1" data-i18n="subModeTimestamped">带时间戳</button>
+                                <button type="button" class="seg-tab" id="subModeCuesBtn" data-mode="cues" role="tab" aria-selected="false" aria-controls="subPreviewBox" tabindex="-1" data-i18n="subModeCues">逐句字幕</button>
                             </div>
                             <span id="subStatsBar" class="sub-stats-bar hidden"></span>
                         </div>
@@ -477,16 +495,16 @@
                                         <span class="sub-local-title" data-i18n="subLocalTitle">Local Offline Whisper Setup</span>
                                         <span class="sub-local-sub" data-i18n="subLocalSub">Works completely offline alongside the Cloud Groq Key option above.</span>
                                     </div>
-                                    <div class="sub-os-tabs" role="tablist">
-                                        <button type="button" id="subOsMacBtn" class="sub-os-tab is-active" data-os="macos">macOS</button>
-                                        <button type="button" id="subOsWinBtn" class="sub-os-tab" data-os="windows">Windows 11</button>
+                                    <div id="subOsTabs" class="sub-os-tabs" role="tablist">
+                                        <button type="button" id="subOsMacBtn" class="sub-os-tab is-active" data-os="macos" role="tab" aria-selected="true" aria-controls="subLocalStepsMac" tabindex="0">macOS</button>
+                                        <button type="button" id="subOsWinBtn" class="sub-os-tab" data-os="windows" role="tab" aria-selected="false" aria-controls="subLocalStepsWin" tabindex="-1">Windows 11</button>
                                     </div>
                                 </div>
                                 <div class="sub-asr-checks">
                                     <span id="subAsrBinStatus" class="sub-asr-pill is-missing">whisper-cli</span>
                                     <span id="subAsrModelStatus" class="sub-asr-pill is-missing">ggml-*.bin</span>
                                 </div>
-                                <ol id="subLocalStepsMac" class="sub-local-steps">
+                                <ol id="subLocalStepsMac" class="sub-local-steps" role="tabpanel" aria-labelledby="subOsMacBtn">
                                     <li>
                                         <span data-i18n="subLocalMacStep1">1. Install whisper.cpp engine in Terminal (Homebrew):</span>
                                         <span class="sub-cmd-inline">
@@ -495,7 +513,7 @@
                                         </span>
                                     </li>
                                 </ol>
-                                <ol id="subLocalStepsWin" class="sub-local-steps hidden">
+                                <ol id="subLocalStepsWin" class="sub-local-steps hidden" role="tabpanel" aria-labelledby="subOsWinBtn">
                                     <li>
                                         <span data-i18n="subLocalWinStep1">1. Download the official Windows build (whisper-bin-x64.zip), extract whisper-cli.exe and its .dll files into the model folder (or PATH):</span>
                                         <span class="sub-cmd-links">
@@ -572,7 +590,7 @@
                             </div>
                         </div>
 
-                        <div id="subPreviewBox" class="sub-preview-box"></div>
+                        <div id="subPreviewBox" class="sub-preview-box" role="tabpanel" aria-labelledby="subModeTranscriptBtn"></div>
                     </div>
 
                     <div class="table-card" id="subEmptyCard">
@@ -587,30 +605,44 @@
                             </div>
                             <h3 data-i18n="subEmptyStateTitle">Ready to extract transcripts</h3>
                             <p data-i18n="subEmptyStateDesc">Paste a video URL above to read clean transcripts, timestamped paragraphs, or line-by-line cues.</p>
+                            <div class="empty-guide-chips">
+                                <span class="empty-guide-chip">
+                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+                                    <span data-i18n="subGuideSources">Manual &amp; auto subtitles from YouTube · Bilibili</span>
+                                </span>
+                                <span class="empty-guide-chip">
+                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                                    <span data-i18n="subGuideExports">One-click export to SRT / VTT / plain text</span>
+                                </span>
+                                <span class="empty-guide-chip">
+                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path></svg>
+                                    <span data-i18n="subGuideAi">Local Whisper / AI fallback when no captions exist</span>
+                                </span>
+                            </div>
                         </div>
                     </div>
                 </section>
 
                 <!-- 4. TOOLBOX PANEL (CONVERT + MERGE) -->
-                <section class="view-panel" id="view-toolbox" role="tabpanel">
+                <section class="view-panel" id="view-toolbox" role="tabpanel" aria-labelledby="navTab-toolbox">
                     <header class="panel-header">
                         <div class="panel-header-titles">
-                            <h1 class="panel-title" data-i18n="toolboxHeaderTitle">Local Media Toolbox</h1>
+                            <h2 class="panel-title" data-i18n="toolboxHeaderTitle">Local Media Toolbox</h2>
                             <p class="panel-subtitle" data-i18n="toolboxHeaderSub">Batch transcode audio &amp; video files or losslessly remux streams with local FFmpeg</p>
                         </div>
                         <div class="panel-header-controls">
-                            <div class="segmented-tabs" role="tablist" data-i18n-aria-label="ariaToolboxMode" aria-label="Toolbox mode">
-                                <button type="button" class="seg-tab is-active" id="toolboxTabConvert" data-toolbox-tab="convert" role="tab" aria-selected="true" data-i18n="toolboxTabConvert">Converter</button>
-                                <button type="button" class="seg-tab" id="toolboxTabMerge" data-toolbox-tab="merge" role="tab" aria-selected="false" data-i18n="toolboxTabMerge">Lossless Merge</button>
+                            <div id="toolboxModeTabs" class="segmented-tabs" role="tablist" data-i18n-aria-label="ariaToolboxMode" aria-label="Toolbox mode">
+                                <button type="button" class="seg-tab is-active" id="toolboxTabConvert" data-toolbox-tab="convert" role="tab" aria-selected="true" aria-controls="toolboxPane-convert" tabindex="0" data-i18n="toolboxTabConvert">Converter</button>
+                                <button type="button" class="seg-tab" id="toolboxTabMerge" data-toolbox-tab="merge" role="tab" aria-selected="false" aria-controls="toolboxPane-merge" tabindex="-1" data-i18n="toolboxTabMerge">Lossless Merge</button>
                             </div>
                         </div>
                     </header>
 
                     <!-- Toolbox Tab 1: Convert -->
-                    <div class="toolbox-pane is-active" id="toolboxPane-convert" role="tabpanel">
+                    <div class="toolbox-pane is-active" id="toolboxPane-convert" role="tabpanel" aria-labelledby="toolboxTabConvert">
                         <div class="feature-card convert-card">
                             <div>
-                                <h2 class="card-heading" data-i18n="mp3LocalTitle">Batch File Transcoding</h2>
+                                <h3 class="card-heading" data-i18n="mp3LocalTitle">Batch File Transcoding</h3>
                                 <p class="card-desc" style="margin-bottom: 0;" data-i18n="mp3LocalDesc">Drop or add one or more local video/audio files (MP4 / MOV / MKV / WEBM / MP3 / M4A / WAV / FLAC), choose output format and bitrate, and transcode sequentially via local FFmpeg.</p>
                             </div>
 
@@ -661,7 +693,7 @@
                     </div>
 
                     <!-- Toolbox Tab 2: Merge -->
-                    <div class="toolbox-pane" id="toolboxPane-merge" role="tabpanel">
+                    <div class="toolbox-pane" id="toolboxPane-merge" role="tabpanel" aria-labelledby="toolboxTabMerge">
                         <div class="feature-card">
                             <div class="two-col-grid">
                                 <div class="field-group">
@@ -726,17 +758,7 @@
             </footer>
         </div>
     </div>
-    <script>
-        (function () {
-            if (!document.documentElement.classList.contains('macos-native-titlebar')) return;
-            var topLeft = document.querySelector('.global-topbar-left');
-            var topRight = document.querySelector('.global-topbar-right');
-            var toggleBtn = document.getElementById('sidebarToggleBtn');
-            var updateBtn = document.getElementById('updateActionBtn');
-            if (topLeft && toggleBtn) topLeft.insertBefore(toggleBtn, topLeft.firstChild);
-            if (topRight && updateBtn) topRight.appendChild(updateBtn);
-        })();
-    </script>
+    <script src="/static/desktop-titlebar-init.js?v=1"></script>
 
     <!-- Row More Menu Popover -->
     <div id="rowMoreMenu" class="context-popover hidden" role="menu">
@@ -757,19 +779,19 @@
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                 </button>
             </div>
-            <div class="settings-tabs-bar" role="tablist" data-i18n-aria-label="ariaSettingsCategories" aria-label="Settings categories">
-                <button type="button" class="settings-tab-btn is-active" id="settingsTabBtn-general" data-settings-tab="general" role="tab" aria-selected="true" aria-controls="settingsTab-general">
+            <div id="settingsTabsBar" class="settings-tabs-bar" role="tablist" data-i18n-aria-label="ariaSettingsCategories" aria-label="Settings categories">
+                <button type="button" class="settings-tab-btn is-active" id="settingsTabBtn-general" data-settings-tab="general" role="tab" aria-selected="true" aria-controls="settingsTab-general" tabindex="0">
                     <span data-i18n="settingsTabGeneral">General</span>
                     <span class="tab-update-dot hidden" id="tabUpdateDot" aria-hidden="true"></span>
                 </button>
-                <button type="button" class="settings-tab-btn" id="settingsTabBtn-downloads" data-settings-tab="downloads" role="tab" aria-selected="false" aria-controls="settingsTab-downloads">
+                <button type="button" class="settings-tab-btn" id="settingsTabBtn-downloads" data-settings-tab="downloads" role="tab" aria-selected="false" aria-controls="settingsTab-downloads" tabindex="-1">
                     <span data-i18n="settingsTabDownloads">Downloads</span>
                 </button>
-                <button type="button" class="settings-tab-btn" id="settingsTabBtn-cookies" data-settings-tab="cookies" role="tab" aria-selected="false" aria-controls="settingsTab-cookies">
+                <button type="button" class="settings-tab-btn" id="settingsTabBtn-cookies" data-settings-tab="cookies" role="tab" aria-selected="false" aria-controls="settingsTab-cookies" tabindex="-1">
                     <span class="cookie-dot tab-status-dot" id="tabCookieDot" aria-hidden="true"></span>
                     <span data-i18n="settingsTabCookies">Cookies</span>
                 </button>
-                <button type="button" class="settings-tab-btn" id="settingsTabBtn-extension" data-settings-tab="extension" role="tab" aria-selected="false" aria-controls="settingsTab-extension">
+                <button type="button" class="settings-tab-btn" id="settingsTabBtn-extension" data-settings-tab="extension" role="tab" aria-selected="false" aria-controls="settingsTab-extension" tabindex="-1">
                     <span data-i18n="settingsTabExtension">Extension</span>
                 </button>
             </div>
@@ -1137,7 +1159,7 @@
 
     <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
-    <script src="/static/desktop-i18n.js?v=29"></script>
-    <script src="/static/desktop.js?v=37"></script>
+    <script src="/static/desktop-i18n.js?v=31"></script>
+    <script src="/static/desktop.js?v=40"></script>
 </body>
 </html>
