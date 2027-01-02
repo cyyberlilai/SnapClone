@@ -212,6 +212,36 @@ async def access_password_middleware(request: Request, call_next):
     )
 
 
+CONTENT_SECURITY_POLICY = (
+    "default-src 'self'; "
+    "script-src 'self' 'unsafe-inline'; "
+    "style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: blob: https: http:; "
+    "media-src 'self' blob: https: http:; "
+    "font-src 'self' data:; "
+    "connect-src 'self'; "
+    "object-src 'none'; "
+    "base-uri 'self'; "
+    "form-action 'self'; "
+    "frame-ancestors 'self'"
+)
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "X-Frame-Options": "SAMEORIGIN",
+    "Content-Security-Policy": CONTENT_SECURITY_POLICY,
+}
+
+
+@app.middleware("http")
+async def security_headers_middleware(request: Request, call_next):
+    """Attach unified HTTP security headers to all responses."""
+    response = await call_next(request)
+    for header_name, header_val in SECURITY_HEADERS.items():
+        response.headers.setdefault(header_name, header_val)
+    return response
+
+
 def get_resource_dir() -> str:
     """Return read-only asset base directory (supports PyInstaller frozen bundles)."""
     if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
@@ -917,31 +947,38 @@ def logout_auth():
     return resp
 
 
-_cookies_status_cache: dict = {"key": None, "payload": None}
+_cookies_status_cache: dict = {}
 
 
-@app.get("/api/cookies/status")
-def cookies_status():
+def _should_redact_cookies_status(request: Optional[Request]) -> tuple[bool, bool]:
+    """Redact cookie domains/login state in public read-only mode or for unauthorized requests."""
     readonly = is_public_readonly_cookies()
+    pwd = get_access_password()
+    unauthorized = bool(pwd) and (request is None or not _request_is_authorized(request, pwd))
+    return (readonly or unauthorized), readonly
+
+
+def _build_cookies_status_payload(request: Optional[Request] = None) -> dict:
+    redact, readonly = _should_redact_cookies_status(request)
     try:
         st = os.stat(COOKIE_FILE)
         configured = st.st_size > 0
-        cache_key = (COOKIE_FILE, st.st_mtime_ns, st.st_size, readonly)
+        cache_key = (COOKIE_FILE, st.st_mtime_ns, st.st_size, redact, readonly)
     except OSError:
         configured = False
-        cache_key = (COOKIE_FILE, 0, 0, readonly)
+        cache_key = (COOKIE_FILE, 0, 0, redact, readonly)
 
-    if _cookies_status_cache["key"] == cache_key and _cookies_status_cache["payload"] is not None:
-        return dict(_cookies_status_cache["payload"])
+    slot = _cookies_status_cache.get((redact, readonly))
+    if slot and slot.get("key") == cache_key and slot.get("payload") is not None:
+        return dict(slot["payload"])
 
-    if readonly:
+    if redact:
+        domain_count = len(cookie_file_domains()) if configured else 0
         payload = {
             "success": True,
             "configured": configured,
-            "readonly": True,
-            "domains": [],
-            "bilibili_logged_in": False,
-            "size": 0,
+            "count": domain_count,
+            "readonly": readonly,
         }
     else:
         payload = {
@@ -952,9 +989,13 @@ def cookies_status():
             "bilibili_logged_in": has_bilibili_login_cookies() if configured else False,
             "size": cache_key[2] if configured else 0,
         }
-    _cookies_status_cache["key"] = cache_key
-    _cookies_status_cache["payload"] = payload
+    _cookies_status_cache[(redact, readonly)] = {"key": cache_key, "payload": payload}
     return dict(payload)
+
+
+@app.get("/api/cookies/status")
+def cookies_status(request: Request):
+    return _build_cookies_status_payload(request)
 
 
 @app.post("/api/cookies/upload")
@@ -1032,12 +1073,71 @@ def _load_index_html_template() -> str:
     return _index_html_cache["text"]
 
 
+def _resolve_public_base_url(request: Request) -> str:
+    """Resolve the public scheme + host base URL for canonical and social metadata."""
+    raw_base = str(request.base_url).rstrip("/")
+    parsed = urlparse(raw_base)
+    fwd_proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+    fwd_host = (request.headers.get("x-forwarded-host") or "").split(",")[0].strip()
+    scheme = fwd_proto if fwd_proto in ("http", "https") else (parsed.scheme or "http")
+    netloc = fwd_host or parsed.netloc
+    return f"{scheme}://{netloc}".rstrip("/")
+
+
+def _render_index_seo_metadata(html_text: str, request: Request) -> str:
+    """Inject absolute canonical, og:url, og:image, and twitter:image URLs into index HTML."""
+    base_url = _resolve_public_base_url(request)
+    safe_canonical = html.escape(f"{base_url}/", quote=True)
+    safe_og_image = html.escape(f"{base_url}/static/img/og-cover.png?v=1", quote=True)
+    rendered = html_text.replace(
+        '<link rel="canonical" href="/">',
+        f'<link rel="canonical" href="{safe_canonical}">',
+        1,
+    )
+    rendered = rendered.replace(
+        '<meta property="og:url" content="/">',
+        f'<meta property="og:url" content="{safe_canonical}">',
+        1,
+    )
+    rendered = rendered.replace(
+        'content="/static/img/og-cover.png?v=1"',
+        f'content="{safe_og_image}"',
+    )
+    return rendered
+
+
+_BUILT_STATIC_ASSETS = {
+    "style.css": "dist/style.min.css",
+    "desktop.css": "dist/desktop.min.css",
+    "i18n.js": "dist/i18n.min.js",
+    "script.js": "dist/script.min.js",
+    "desktop-i18n.js": "dist/desktop-i18n.min.js",
+    "desktop.js": "dist/desktop.min.js",
+}
+
+
+def _resolve_built_html_assets(html_text: str) -> str:
+    """Point static CSS/JS links at compressed static/dist bundles when up to date."""
+    if os.environ.get("SNAPCLONE_USE_SRC_ASSETS") == "1":
+        return html_text
+    rendered = html_text
+    for src_rel, dist_rel in _BUILT_STATIC_ASSETS.items():
+        src_path = os.path.join(STATIC_DIR, src_rel)
+        dist_path = os.path.join(STATIC_DIR, dist_rel)
+        if not (os.path.isfile(src_path) and os.path.isfile(dist_path)):
+            continue
+        if os.path.getmtime(dist_path) + 1e-6 < os.path.getmtime(src_path):
+            continue
+        rendered = rendered.replace(f"/static/{src_rel}", f"/static/{dist_rel}")
+    return rendered
+
+
 @app.get("/")
 def read_root(request: Request):
-    html_text = _load_index_html_template()
+    html_text = _resolve_built_html_assets(_render_index_seo_metadata(_load_index_html_template(), request))
     init_state = {
         "auth": get_auth_state(request),
-        "cookies": cookies_status(),
+        "cookies": _build_cookies_status_payload(request),
     }
     serialized = json.dumps(init_state, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     init_script = f"<script>window.__SNAPCLONE_INIT__={serialized};</script>"
@@ -1071,7 +1171,12 @@ def read_site_manifest():
 def read_desktop():
     desktop_html = os.path.join(STATIC_DIR, "desktop.html")
     if os.path.isfile(desktop_html):
-        return FileResponse(desktop_html)
+        with open(desktop_html, "r", encoding="utf-8") as fh:
+            rendered = _resolve_built_html_assets(fh.read())
+        return HTMLResponse(
+            content=rendered,
+            headers={"Cache-Control": "private, no-cache"},
+        )
     return HTMLResponse(
         content=(
             "<!DOCTYPE html><html><head><meta charset='utf-8'><title>SnapClone Desktop</title></head>"

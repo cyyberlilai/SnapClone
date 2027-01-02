@@ -24,23 +24,29 @@
     </script>
 </head>
 <body>
+    <!-- Shared SVG Symbol Sprite -->
+    <svg class="svg-sprite-defs" aria-hidden="true" width="0" height="0" style="position:absolute;width:0;height:0;overflow:hidden;pointer-events:none">
+        <defs>
+            <linearGradient id="iconLogoGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#fde047" />
+                <stop offset="100%" stop-color="#f59e0b" />
+            </linearGradient>
+            <symbol id="icon-logo" viewBox="0 0 100 100">
+                <g transform="translate(50, 50) scale(1.2) translate(-50, -50)">
+                    <path d="M 20 35 L 35 35 L 40 20 L 60 20 L 65 35 L 80 35 A 5 5 0 0 1 85 40 L 85 75 A 5 5 0 0 1 80 80 L 20 80 A 5 5 0 0 1 15 75 L 15 40 A 5 5 0 0 1 20 35 Z" fill="url(#iconLogoGrad)" />
+                    <path d="M 50 43 L 50 67 M 38 55 L 50 67 L 62 55" fill="none" stroke="#18181b" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
+                    <circle cx="75" cy="48" r="4" fill="#18181b" />
+                </g>
+            </symbol>
+        </defs>
+    </svg>
     <div class="desktop-app" id="desktopApp">
         <!-- Left Sidebar -->
         <aside class="sidebar" id="sidebar" data-i18n-aria-label="ariaPrimaryNav" aria-label="Primary Navigation">
             <div class="sidebar-top">
                 <div class="brand-wrap">
-                    <svg class="brand-logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" aria-hidden="true">
-                        <defs>
-                            <linearGradient id="logoGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                                <stop offset="0%" stop-color="#fde047" />
-                                <stop offset="100%" stop-color="#f59e0b" />
-                            </linearGradient>
-                        </defs>
-                        <g transform="translate(50, 50) scale(1.2) translate(-50, -50)">
-                            <path d="M 20 35 L 35 35 L 40 20 L 60 20 L 65 35 L 80 35 A 5 5 0 0 1 85 40 L 85 75 A 5 5 0 0 1 80 80 L 20 80 A 5 5 0 0 1 15 75 L 15 40 A 5 5 0 0 1 20 35 Z" fill="url(#logoGrad)" />
-                            <path d="M 50 43 L 50 67 M 38 55 L 50 67 L 62 55" fill="none" stroke="#18181b" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
-                            <circle cx="75" cy="48" r="4" fill="#18181b" />
-                        </g>
+                    <svg class="brand-logo" viewBox="0 0 100 100" aria-hidden="true">
+                        <use href="#icon-logo"></use>
                     </svg>
                     <span class="brand-name" data-i18n="brandName">SnapClone</span>
                 </div>
@@ -140,26 +146,40 @@
                 </button>
             </div>
         </aside>
+        <div id="mobileDrawerBackdrop" class="mobile-drawer-backdrop hidden" aria-hidden="true"></div>
 
         <!-- Main Workspace Shell -->
         <div class="main-shell">
+            <!-- Mobile Drawer Topbar (<= 768px) -->
+            <header class="mobile-drawer-topbar">
+                <button type="button" id="mobileDrawerOpenBtn" class="icon-pill-btn mobile-drawer-btn" data-i18n-title="openNavDrawer" data-i18n-aria-label="openNavDrawer" title="打开导航菜单" aria-label="打开导航菜单" aria-controls="sidebar" aria-expanded="false">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <line x1="3" y1="6" x2="21" y2="6"></line>
+                        <line x1="3" y1="12" x2="21" y2="12"></line>
+                        <line x1="3" y1="18" x2="21" y2="18"></line>
+                    </svg>
+                </button>
+                <div class="mobile-topbar-brand">
+                    <svg class="topbar-brand-logo" viewBox="0 0 100 100" aria-hidden="true">
+                        <use href="#icon-logo"></use>
+                    </svg>
+                    <span class="mobile-topbar-title" data-i18n="brandName">SnapClone</span>
+                </div>
+                <button type="button" id="mobileSettingsShortcutBtn" class="icon-pill-btn mobile-settings-btn" data-i18n-title="navSetting" data-i18n-aria-label="navSetting" title="设置" aria-label="设置">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="3"></circle>
+                        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+                    </svg>
+                </button>
+            </header>
+
             <!-- Global Top Utility Bar (macOS Unified Native Titlebar Only) -->
             <div class="global-topbar">
                 <div class="topbar-drag-left pywebview-drag-region" aria-hidden="true"></div>
                 <div class="global-topbar-left">
                     <div class="topbar-brand pywebview-drag-region" aria-hidden="true">
-                        <svg class="topbar-brand-logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-                            <defs>
-                                <linearGradient id="topbarLogoGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                                    <stop offset="0%" stop-color="#fde047" />
-                                    <stop offset="100%" stop-color="#f59e0b" />
-                                </linearGradient>
-                            </defs>
-                            <g transform="translate(50, 50) scale(1.2) translate(-50, -50)">
-                                <path d="M 20 35 L 35 35 L 40 20 L 60 20 L 65 35 L 80 35 A 5 5 0 0 1 85 40 L 85 75 A 5 5 0 0 1 80 80 L 20 80 A 5 5 0 0 1 15 75 L 15 40 A 5 5 0 0 1 20 35 Z" fill="url(#topbarLogoGrad)" />
-                                <path d="M 50 43 L 50 67 M 38 55 L 50 67 L 62 55" fill="none" stroke="#18181b" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
-                                <circle cx="75" cy="48" r="4" fill="#18181b" />
-                            </g>
+                        <svg class="topbar-brand-logo" viewBox="0 0 100 100">
+                            <use href="#icon-logo"></use>
                         </svg>
                         <span class="topbar-brand-name" data-i18n="brandName">SnapClone</span>
                     </div>
@@ -181,8 +201,8 @@
 
                     <!-- Multi-line URL Composer -->
                     <div class="composer-card" id="dlComposerCard">
-                        <textarea id="dlUrlInput" class="url-textarea" rows="3" data-i18n-placeholder="urlPlaceholder" placeholder="Paste video, audio, image, or live stream URLs here (one per line), or drop a .txt file..."></textarea>
-                        <input type="file" id="dlTxtFileInput" accept=".txt,text/plain" class="sr-only">
+                        <textarea id="dlUrlInput" class="url-textarea" rows="3" data-i18n-placeholder="urlPlaceholder" data-i18n-aria-label="ariaDlUrlInput" placeholder="Paste video, audio, image, or live stream URLs here (one per line), or drop a .txt file..." aria-label="Download URL list"></textarea>
+                        <input type="file" id="dlTxtFileInput" accept=".txt,text/plain" data-i18n-aria-label="importTxtBtn" aria-label="Import .txt" class="sr-only">
                         <div class="composer-actions">
                             <div class="composer-left-tools">
                                 <button type="button" id="dlPasteBtn" class="btn-ghost-sm">
@@ -297,7 +317,7 @@
                     </header>
 
                     <div class="single-input-bar">
-                        <input type="url" id="chUrlInput" class="text-input" data-i18n-placeholder="channelInputPlaceholder" placeholder="Paste channel, profile, or playlist URL...">
+                        <input type="url" id="chUrlInput" class="text-input" data-i18n-placeholder="channelInputPlaceholder" data-i18n-aria-label="ariaChUrlInput" placeholder="Paste channel, profile, or playlist URL..." aria-label="Channel or playlist URL">
                         <button type="button" id="chExtractBtn" class="btn-brand-primary">
                             <span class="btn-spinner hidden" id="chSpinner"></span>
                             <span id="chExtractBtnText" data-i18n="channelExtractBtn">Extract Channel</span>
@@ -337,7 +357,7 @@
                                 <circle cx="11" cy="11" r="8"></circle>
                                 <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
                             </svg>
-                            <input type="search" id="chSearchInput" class="ch-search-input" data-i18n-placeholder="channelSearchPlaceholder" placeholder="Filter by title, creator, or URL...">
+                            <input type="search" id="chSearchInput" class="ch-search-input" data-i18n-placeholder="channelSearchPlaceholder" data-i18n-aria-label="ariaChSearchInput" placeholder="Filter by title, creator, or URL..." aria-label="Filter channel items">
                             <button type="button" id="chSearchClearBtn" class="ch-search-clear hidden" data-i18n-aria-label="ariaClearSearch" data-i18n-title="ariaClearSearch" aria-label="Clear search" title="Clear search">
                                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                             </button>
@@ -382,7 +402,7 @@
                     </header>
 
                     <div class="single-input-bar">
-                        <input type="url" id="subUrlInput" class="text-input" data-i18n-placeholder="transcribePlaceholder" placeholder="Paste video URL...">
+                        <input type="url" id="subUrlInput" class="text-input" data-i18n-placeholder="transcribePlaceholder" data-i18n-aria-label="ariaSubUrlInput" placeholder="Paste video URL..." aria-label="Video URL for subtitles">
                         <button type="button" id="subExtractBtn" class="btn-brand-primary">
                             <span class="btn-spinner hidden" id="subSpinner"></span>
                             <span id="subExtractBtnText" data-i18n="extractSubBtn">Extract Subtitles</span>
@@ -395,7 +415,7 @@
                         <div class="sub-viewer-top">
                             <div class="sub-track-controls">
                                 <span id="subVideoTitle" class="sub-video-title"></span>
-                                <select id="subTrackSelect" class="select-compact"></select>
+                                <select id="subTrackSelect" class="select-compact" data-i18n-aria-label="ariaSubTrackSelect" aria-label="Subtitle language"></select>
                             </div>
                             <div class="sub-export-actions">
                                 <button type="button" id="subCopyBtn" class="btn-secondary-sm">
@@ -433,13 +453,13 @@
                                 <button type="button" id="subOpenCookiesBtn" class="btn-ghost-sm hidden" data-i18n="subOpenSettingsCookies">Open Cookies Settings</button>
                             </div>
                             <form id="subAiFallbackRow" class="sub-ai-row hidden" autocomplete="off">
-                                <input type="text" name="username" autocomplete="username" value="groq-api-key" readonly tabindex="-1" aria-hidden="true" class="sr-only">
+                                <input type="text" name="username" autocomplete="username" value="groq-api-key" readonly tabindex="-1" aria-hidden="true" aria-label="Groq API Key" class="sr-only">
                                 <button type="button" id="subAiTranscribeBtn" class="btn-brand-primary">
                                     <span class="btn-spinner hidden" id="subAiSpinner"></span>
                                     <span id="subAiTranscribeLabel" data-i18n="subAiTranscribeBtn">Transcribe Audio with AI</span>
                                 </button>
                                 <select id="subAsrEngineSelect" class="sub-asr-select" data-i18n-aria-label="ariaAsrEngineSelect" aria-label="Speech recognition engine or model"></select>
-                                <input type="password" id="subGroqKeyInput" class="sub-groq-input" data-i18n-placeholder="subAiGroqKeyPlaceholder" placeholder="Paste your Groq API Key (gsk_...)" autocomplete="new-password">
+                                <input type="password" id="subGroqKeyInput" class="sub-groq-input" data-i18n-placeholder="subAiGroqKeyPlaceholder" data-i18n-aria-label="ariaSubGroqKeyInput" placeholder="Paste your Groq API Key (gsk_...)" aria-label="Groq API Key" autocomplete="new-password">
                             </form>
                             <div id="subGroqGuide" class="sub-groq-guide">
                                 <span data-i18n="subAiGroqApplyText">Works with Groq Free Tier · Stored only in this browser ·</span>
@@ -853,7 +873,7 @@
                                 <span class="setting-desc" data-i18n="settingsDefaultFmtHint">Applied automatically to newly parsed URLs</span>
                             </div>
                             <div class="setting-control">
-                                <select id="settingsDefaultFmtSelect" class="select-compact">
+                                <select id="settingsDefaultFmtSelect" class="select-compact" data-i18n-aria-label="settingsDefaultFmtLabel" aria-label="Default Format">
                                     <option value="keep" data-i18n="defaultFormatAuto">Auto (Original)</option>
                                     <option value="best" data-i18n="batchFormatBest">Best Quality</option>
                                     <option value="height:1080" data-i18n="batchFormat1080">1080P MP4</option>
@@ -870,7 +890,7 @@
                                 <span class="setting-desc" data-i18n="settingsMaxConcurrentHint">Number of download tasks running simultaneously (1–6)</span>
                             </div>
                             <div class="setting-control">
-                                <select id="settingsMaxConcurrentSelect" class="select-compact">
+                                <select id="settingsMaxConcurrentSelect" class="select-compact" data-i18n-aria-label="settingsMaxConcurrentLabel" aria-label="Max Concurrent Downloads">
                                     <option value="1">1</option>
                                     <option value="2">2</option>
                                     <option value="3" selected>3</option>
@@ -887,7 +907,7 @@
                                 <span class="setting-desc" data-i18n="settingsProxyHint">Used for yt-dlp parsing &amp; downloads (e.g. http://127.0.0.1:7890 or socks5://127.0.0.1:1080)</span>
                             </div>
                             <div class="setting-control setting-proxy-control">
-                                <input type="text" id="settingsProxyInput" class="text-input setting-proxy-input" data-i18n-placeholder="settingsProxyPlaceholder" placeholder="http://127.0.0.1:7890">
+                                <input type="text" id="settingsProxyInput" class="text-input setting-proxy-input" data-i18n-placeholder="settingsProxyPlaceholder" data-i18n-aria-label="settingsProxyLabel" placeholder="http://127.0.0.1:7890" aria-label="Network Proxy (HTTP / SOCKS5)">
                                 <button type="button" id="settingsProxyApplyBtn" class="btn-secondary-sm" data-i18n="settingsProxyApplyBtn">Apply</button>
                             </div>
                         </div>

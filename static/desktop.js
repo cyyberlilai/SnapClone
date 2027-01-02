@@ -484,6 +484,9 @@
         if (viewName === 'channel' && state.channelItems.length) {
             renderChannelTable();
         }
+        if (typeof closeMobileDrawer === 'function') {
+            closeMobileDrawer();
+        }
     }
 
     function openModal(modalId) {
@@ -536,7 +539,42 @@
         }
     }
 
+    function isMobileDrawerViewport() {
+        return typeof window !== 'undefined'
+            && typeof window.matchMedia === 'function'
+            && window.matchMedia('(max-width: 768px)').matches;
+    }
+
+    function setMobileDrawerOpen(open) {
+        const sidebar = $('sidebar');
+        const backdrop = $('mobileDrawerBackdrop');
+        const openBtn = $('mobileDrawerOpenBtn');
+        const isOpen = Boolean(open) && isMobileDrawerViewport();
+        if (sidebar) sidebar.classList.toggle('is-mobile-open', isOpen);
+        if (backdrop) backdrop.classList.toggle('hidden', !isOpen);
+        if (openBtn) openBtn.setAttribute('aria-expanded', String(isOpen));
+        if (isMobileDrawerViewport()) {
+            const toggleBtn = $('sidebarToggleBtn');
+            if (toggleBtn) {
+                const label = t(isOpen ? 'closeNavDrawer' : 'openNavDrawer');
+                toggleBtn.title = label;
+                toggleBtn.setAttribute('aria-label', label);
+                toggleBtn.setAttribute('aria-expanded', String(isOpen));
+            }
+        }
+    }
+
+    function closeMobileDrawer() {
+        setMobileDrawerOpen(false);
+    }
+
     function toggleSidebar() {
+        if (isMobileDrawerViewport()) {
+            const sidebar = $('sidebar');
+            const currentlyOpen = Boolean(sidebar && sidebar.classList.contains('is-mobile-open'));
+            setMobileDrawerOpen(!currentlyOpen);
+            return;
+        }
         state.sidebarCollapsed = !state.sidebarCollapsed;
         const sidebar = $('sidebar');
         if (sidebar) sidebar.classList.toggle('is-collapsed', state.sidebarCollapsed);
@@ -1573,7 +1611,7 @@
         const tailCellsHtml = spec.isChannel
             ? `<td class="ch-status-cell">${spec.statusHtml}</td>`
             : `<td>
-                <select class="${spec.selectClass}" ${spec.selectAttrName}="${escapeHtml(spec.id)}"${spec.isActive ? ' disabled' : ''}>
+                <select class="${spec.selectClass}" ${spec.selectAttrName}="${escapeHtml(spec.id)}" aria-label="${escapeHtml(t('ariaRowFormatSelect'))}"${spec.isActive ? ' disabled' : ''}>
                     ${spec.formatOpts}
                 </select>
             </td>
@@ -1585,7 +1623,7 @@
             <td>
                 <div class="row-index-cell">
                     <label class="checkbox-wrap">
-                        <input type="checkbox" class="${spec.checkboxClass}" data-id="${escapeHtml(spec.id)}"${spec.selected ? ' checked' : ''}>
+                        <input type="checkbox" class="${spec.checkboxClass}" data-id="${escapeHtml(spec.id)}" aria-label="${escapeHtml(t('ariaRowSelectItem'))}"${spec.selected ? ' checked' : ''}>
                     </label>
                     <span class="row-num">${spec.indexNum}</span>
                 </div>
@@ -3695,10 +3733,25 @@
         });
 
         if ($('sidebarToggleBtn')) $('sidebarToggleBtn').addEventListener('click', toggleSidebar);
-        if ($('settingsBtn')) $('settingsBtn').addEventListener('click', () => openSettingsModal('general'));
-        if ($('sidebarCookiesPill')) $('sidebarCookiesPill').addEventListener('click', () => openSettingsModal('cookies'));
+        if ($('mobileDrawerOpenBtn')) {
+            $('mobileDrawerOpenBtn').addEventListener('click', () => setMobileDrawerOpen(true));
+        }
+        if ($('mobileDrawerBackdrop')) {
+            $('mobileDrawerBackdrop').addEventListener('click', closeMobileDrawer);
+        }
+        if ($('mobileSettingsShortcutBtn')) {
+            $('mobileSettingsShortcutBtn').addEventListener('click', () => openSettingsModal('general'));
+        }
+        if ($('settingsBtn')) $('settingsBtn').addEventListener('click', () => { closeMobileDrawer(); openSettingsModal('general'); });
+        if ($('sidebarCookiesPill')) $('sidebarCookiesPill').addEventListener('click', () => { closeMobileDrawer(); openSettingsModal('cookies'); });
         if ($('dlModeStatusBtn')) $('dlModeStatusBtn').addEventListener('click', () => openSettingsModal('downloads'));
-        if ($('communityBtn')) $('communityBtn').addEventListener('click', openCommunityModal);
+        if ($('communityBtn')) $('communityBtn').addEventListener('click', () => { closeMobileDrawer(); openCommunityModal(); });
+        window.addEventListener('resize', () => {
+            if (!isMobileDrawerViewport()) {
+                closeMobileDrawer();
+                syncSidebarToggleUI();
+            }
+        });
         if ($('communityOpenLogsBtn')) $('communityOpenLogsBtn').addEventListener('click', openLogsFolder);
         if ($('communityCopyDiagBtn')) $('communityCopyDiagBtn').addEventListener('click', copyDiagnosticsInfo);
 
@@ -4319,6 +4372,7 @@
 
         document.addEventListener('keydown', (e) => {
             if (e.key === 'Escape') {
+                closeMobileDrawer();
                 closeRowMoreMenu();
                 closeModal('settingsModal');
                 closeModal('communityModal');

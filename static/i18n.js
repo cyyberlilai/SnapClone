@@ -1,6 +1,6 @@
 const translations = {
     zh: {
-        title: "SnapClone",
+        title: "SnapClone - 专业万能视频解析下载",
         heroTitle: "原画级万能媒体解析引擎",
         subtitle: "支持 1000+ 平台，粘贴链接即可提取最高画质原视频、FFmpeg 无损合流与原始封面",
         singleExtractTitle: "单链接解析",
@@ -15,6 +15,10 @@ const translations = {
         ariaSubTrackSelect: "字幕语言",
         ariaSubFormatMenu: "选择字幕格式",
         ariaMacArchSwitch: "macOS 芯片架构",
+        ariaUrlInput: "粘贴视频、图片或网页链接",
+        ariaBatchUrlsInput: "批量视频链接清单",
+        ariaSubGroqKeyInput: "Groq API Key",
+        ariaAccessCodeInput: "访问授权码",
         inputPlaceholder: "在此粘贴视频、图片或网页链接 (例如: YouTube, TikTok...)",
         inputPlaceholderMobile: "粘贴视频、图片或网页链接...",
         urlPlaceholderMp3: "在此粘贴任意视频或音频链接，解析后自动提取 MP3...",
@@ -145,8 +149,13 @@ const translations = {
         cookiesDomainsPrefix: "覆盖域名：",
         cookiesReadonlyNotice: "已开启公网只读保护：服务器 Cookies 由管理员统一配置，访客无法修改或移除。",
         cookiesReadonlyActive: "当前状态：已配置（公网只读保护）",
+        cookiesReadonlyActiveCount: "当前状态：已配置（公网只读保护 · {count} 个站点）",
         cookiesReadonlyNone: "当前状态：未配置（公网只读模式）",
         cookiesBadgeReadonly: "公网只读保护",
+        cookiesBadgeReadonlyCount: "公网只读 · {count} 个站点",
+        cookiesProtectedSummary: "当前状态：已配置（共 {count} 个站点，授权后查看详情）",
+        cookiesProtectedDetail: "已启用访问授权保护，验证访问授权码后可查看具体域名与管理 Cookies",
+        cookiesBadgeProtectedCount: "已保护 · {count} 个站点",
         accessModalTitle: "输入访问授权码",
         accessModalDesc: "页面可自由浏览；执行解析、转码或下载前需先验证访问授权码（验证一次后当前浏览器自动记住）。",
         accessCodePlaceholder: "请输入访问授权码...",
@@ -335,10 +344,21 @@ const translations = {
         deskMockTask3: "B站原声配乐提取 · 192kbps",
         deskMockTask3Status: "已完成",
         deskMockSaveTo: "保存至:",
-        ecosystemEyebrow: "本地客户端与浏览器扩展"
+        ecosystemEyebrow: "本地客户端与浏览器扩展",
+        ariaSampleLinks: "快速示例链接",
+        quickSamplesLabel: "快速示例：",
+        sampleYoutubeBtn: "YouTube 示例",
+        sampleBilibiliBtn: "Bilibili 示例",
+        sampleTiktokBtn: "TikTok 示例",
+        ariaRecentHistory: "最近解析历史",
+        recentHistoryToggle: "最近解析 ({count})",
+        recentHistoryTitle: "最近解析历史（本地最多保留 10 条）",
+        recentHistoryClear: "清空记录",
+        recentHistoryFill: "点击回填 ↗",
+        recentHistoryEmpty: "暂无解析记录，解析链接后会自动保存在本地浏览器。"
     },
     en: {
-        title: "SnapClone",
+        title: "SnapClone - Universal Original-Quality Media Downloader",
         heroTitle: "Save Anything. In Original Quality.",
         subtitle: "Supports 1000+ platforms — paste a link for original video, lossless FFmpeg merge, and thumbnails.",
         singleExtractTitle: "Single Link Extraction",
@@ -353,6 +373,10 @@ const translations = {
         ariaSubTrackSelect: "Subtitle language",
         ariaSubFormatMenu: "Select subtitle format",
         ariaMacArchSwitch: "macOS architecture",
+        ariaUrlInput: "Paste video, image, or web URL",
+        ariaBatchUrlsInput: "Batch video URL list",
+        ariaSubGroqKeyInput: "Groq API Key",
+        ariaAccessCodeInput: "Access code",
         inputPlaceholder: "Paste video, image, or web link here (e.g., YouTube, TikTok...)",
         inputPlaceholderMobile: "Paste video or web URL...",
         urlPlaceholderMp3: "Paste any video or audio link to extract MP3 automatically...",
@@ -483,8 +507,13 @@ const translations = {
         cookiesDomainsPrefix: "Domains: ",
         cookiesReadonlyNotice: "Public read-only protection active: server Cookies are managed by the admin and cannot be modified or removed by visitors.",
         cookiesReadonlyActive: "Status: configured (read-only)",
+        cookiesReadonlyActiveCount: "Status: configured (read-only · {count} site(s))",
         cookiesReadonlyNone: "Status: not configured (read-only)",
         cookiesBadgeReadonly: "Read-only",
+        cookiesBadgeReadonlyCount: "Read-only · {count} site(s)",
+        cookiesProtectedSummary: "Status: configured ({count} site(s), unlock to view details)",
+        cookiesProtectedDetail: "Access protection enabled — verify your access code to view domains or manage Cookies",
+        cookiesBadgeProtectedCount: "Protected · {count} site(s)",
         accessModalTitle: "Enter Access Code",
         accessModalDesc: "Browsing is open to everyone; enter the access code once before extracting, transcoding, or downloading.",
         accessCodePlaceholder: "Enter access code...",
@@ -673,7 +702,18 @@ const translations = {
         deskMockTask3: "Bilibili Audio Track · 192kbps",
         deskMockTask3Status: "Done",
         deskMockSaveTo: "Save to:",
-        ecosystemEyebrow: "Desktop App & Browser Extension"
+        ecosystemEyebrow: "Desktop App & Browser Extension",
+        ariaSampleLinks: "Quick sample links",
+        quickSamplesLabel: "Try:",
+        sampleYoutubeBtn: "YouTube Sample",
+        sampleBilibiliBtn: "Bilibili Sample",
+        sampleTiktokBtn: "TikTok Sample",
+        ariaRecentHistory: "Recent parse history",
+        recentHistoryToggle: "Recent ({count})",
+        recentHistoryTitle: "Recent Parses (up to 10 stored locally)",
+        recentHistoryClear: "Clear",
+        recentHistoryFill: "Fill ↗",
+        recentHistoryEmpty: "No recent links yet. Successfully parsed URLs will appear here."
     }
 };
 
@@ -719,7 +759,7 @@ window.setLanguage = function(lang) {
         }
     });
 
-    document.documentElement.lang = lang;
+    document.documentElement.lang = lang === 'zh' ? 'zh-CN' : lang;
 }
 
 window.t = function(key) {

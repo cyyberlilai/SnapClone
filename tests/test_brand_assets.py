@@ -9,13 +9,19 @@ from starlette.requests import Request
 import main
 
 
-def _make_request(method: str, path: str) -> Request:
+def _make_request(method: str, path: str, headers: dict | None = None) -> Request:
+    raw_headers = [
+        (k.lower().encode("latin-1"), v.encode("latin-1"))
+        for k, v in (headers or {}).items()
+    ]
     scope = {
         "type": "http",
+        "scheme": "http",
+        "server": ("localhost", 80),
         "method": method,
         "path": path,
         "query_string": b"",
-        "headers": [],
+        "headers": raw_headers,
     }
     return Request(scope)
 
@@ -95,6 +101,9 @@ class BrandAssetsTests(unittest.TestCase):
         with open(os.path.join(main.STATIC_DIR, "index.html"), "r", encoding="utf-8") as fh:
             html = fh.read()
         for snippet in (
+            '<html lang="zh-CN">',
+            '<link rel="canonical" href="/">',
+            'property="og:url" content="/"',
             "/static/favicon.svg",
             "/static/favicon-32x32.png",
             "/static/favicon-16x16.png",
@@ -115,6 +124,23 @@ class BrandAssetsTests(unittest.TestCase):
             "/static/apple-touch-icon.png",
         ):
             self.assertIn(snippet, desktop_html)
+
+    def test_root_renders_absolute_seo_urls_and_i18n_preserves_full_titles(self):
+        req = _make_request("GET", "/", headers={"host": "snapclone.example.com", "x-forwarded-proto": "https"})
+        resp = main.read_root(req)
+        self.assertEqual(resp.status_code, 200)
+        body = resp.body.decode("utf-8")
+        self.assertIn('<html lang="zh-CN">', body)
+        self.assertIn('<link rel="canonical" href="https://snapclone.example.com/">', body)
+        self.assertIn('<meta property="og:url" content="https://snapclone.example.com/">', body)
+        self.assertIn('<meta property="og:image" content="https://snapclone.example.com/static/img/og-cover.png?v=1">', body)
+        self.assertIn('<meta name="twitter:image" content="https://snapclone.example.com/static/img/og-cover.png?v=1">', body)
+
+        with open(os.path.join(main.STATIC_DIR, "i18n.js"), "r", encoding="utf-8") as fh:
+            i18n_js = fh.read()
+        self.assertIn('title: "SnapClone - 专业万能视频解析下载"', i18n_js)
+        self.assertIn('title: "SnapClone - Universal Original-Quality Media Downloader"', i18n_js)
+        self.assertIn("lang === 'zh' ? 'zh-CN' : lang", i18n_js)
 
 
 if __name__ == "__main__":

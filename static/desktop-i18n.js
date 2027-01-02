@@ -8,6 +8,8 @@
             brandName: 'SnapClone',
             collapseSidebar: '收起侧边栏',
             expandSidebar: '展开侧边栏',
+            openNavDrawer: '打开导航菜单',
+            closeNavDrawer: '收起导航菜单',
 
             // Sidebar Nav
             navDownload: '下载',
@@ -91,6 +93,14 @@
             ariaWhisperMirrorSelect: '模型下载源镜像',
             ariaToolboxMode: '工具箱模式',
             ariaSettingsCategories: '设置分类',
+            ariaDlUrlInput: '批量视频或直播链接输入',
+            ariaChUrlInput: '频道、主页或播放列表链接',
+            ariaChSearchInput: '筛选频道列表条目',
+            ariaSubUrlInput: '字幕提取视频链接',
+            ariaSubTrackSelect: '字幕语言轨道',
+            ariaSubGroqKeyInput: 'Groq API Key',
+            ariaRowFormatSelect: '选择清晰度或导出格式',
+            ariaRowSelectItem: '选择当前条目',
 
             // Statuses & Actions
             statusPending: '待下载',
@@ -423,6 +433,8 @@
             brandName: 'SnapClone',
             collapseSidebar: 'Collapse sidebar',
             expandSidebar: 'Expand sidebar',
+            openNavDrawer: 'Open navigation menu',
+            closeNavDrawer: 'Close navigation menu',
 
             // Sidebar Nav
             navDownload: 'Download',
@@ -506,6 +518,14 @@
             ariaWhisperMirrorSelect: 'Model Download Mirror',
             ariaToolboxMode: 'Toolbox mode',
             ariaSettingsCategories: 'Settings categories',
+            ariaDlUrlInput: 'Download URL list',
+            ariaChUrlInput: 'Channel or playlist URL',
+            ariaChSearchInput: 'Filter channel items',
+            ariaSubUrlInput: 'Video URL for subtitles',
+            ariaSubTrackSelect: 'Subtitle language',
+            ariaSubGroqKeyInput: 'Groq API Key',
+            ariaRowFormatSelect: 'Select output format',
+            ariaRowSelectItem: 'Select item',
 
             // Statuses & Actions
             statusPending: 'Ready',

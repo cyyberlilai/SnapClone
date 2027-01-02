@@ -30,8 +30,8 @@
     --input-bg: #ffffff;
     --footer-bg: #f7f7f5;
 
-    --font-sans: 'Inter', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
     --shadow-sm: 0 2px 8px rgba(24, 24, 27, 0.04);
     --shadow-md: 0 10px 28px rgba(24, 24, 27, 0.08);
@@ -3733,6 +3733,11 @@ html.macos-native-titlebar.dark-mode .global-topbar-right .icon-pill-btn:active 
 }
 
 /* --- RESPONSIVE --- */
+.mobile-drawer-topbar,
+.mobile-drawer-backdrop {
+    display: none;
+}
+
 @media (max-width: 900px) {
     .two-col-grid,
     .ext-features-grid {
@@ -3745,5 +3750,233 @@ html.macos-native-titlebar.dark-mode .global-topbar-right .icon-pill-btn:active 
 
     .col-type {
         width: 135px;
+    }
+}
+
+@media (max-width: 768px) {
+    .desktop-app {
+        width: 100%;
+        overflow-x: hidden;
+    }
+
+    .mobile-drawer-topbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        height: 50px;
+        padding: 0 14px;
+        background: var(--sidebar-bg);
+        border-bottom: 1px solid var(--border-subtle);
+        flex-shrink: 0;
+        position: relative;
+        z-index: 30;
+    }
+
+    html.macos-native-titlebar .mobile-drawer-topbar {
+        display: none;
+    }
+
+    .mobile-topbar-brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+    }
+
+    .mobile-topbar-brand .topbar-brand-logo {
+        width: 24px;
+        height: 24px;
+        flex-shrink: 0;
+    }
+
+    .mobile-topbar-title {
+        font-size: 15px;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+        color: var(--text-main);
+        white-space: nowrap;
+    }
+
+    .mobile-drawer-btn,
+    .mobile-settings-btn {
+        width: 34px;
+        height: 34px;
+        min-width: 34px;
+        padding: 0;
+        flex-shrink: 0;
+    }
+
+    .mobile-drawer-backdrop {
+        display: block;
+        position: fixed;
+        inset: 0;
+        background: rgba(15, 23, 42, 0.45);
+        backdrop-filter: blur(2px);
+        -webkit-backdrop-filter: blur(2px);
+        z-index: 75;
+    }
+
+    .mobile-drawer-backdrop.hidden {
+        display: none;
+    }
+
+    .sidebar,
+    .sidebar.is-collapsed {
+        position: fixed;
+        top: 0;
+        left: 0;
+        bottom: 0;
+        width: min(272px, 82vw);
+        padding: 16px 12px;
+        z-index: 80;
+        transform: translateX(-100%);
+        transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.28);
+    }
+
+    .sidebar.is-mobile-open,
+    .sidebar.is-collapsed.is-mobile-open {
+        transform: translateX(0);
+    }
+
+    .sidebar.is-collapsed .sidebar-top {
+        justify-content: space-between;
+        gap: 8px;
+        padding: 2px 4px 14px 8px;
+    }
+
+    .sidebar.is-collapsed .brand-wrap {
+        display: flex;
+    }
+
+    .sidebar.is-collapsed .brand-name,
+    .sidebar.is-collapsed .nav-label {
+        opacity: 1;
+        width: auto;
+        overflow: visible;
+    }
+
+    .sidebar.is-collapsed .nav-item,
+    .sidebar.is-collapsed .nav-item-subtle,
+    .sidebar.is-collapsed .cookies-status-pill,
+    .sidebar.is-collapsed .sidebar-bottom .update-pill-btn {
+        width: 100%;
+        justify-content: flex-start;
+        padding-left: 12px;
+        padding-right: 12px;
+        gap: 10px;
+    }
+
+    .sidebar.is-collapsed .sidebar-bottom #updateActionLabel {
+        display: inline;
+    }
+
+    .main-shell {
+        width: 100%;
+        flex: 1 1 100%;
+        min-width: 0;
+        height: 100vh;
+        height: 100dvh;
+    }
+
+    .workspace {
+        width: 100%;
+        padding: 14px 14px 18px;
+        overflow-x: hidden;
+    }
+
+    .view-panel {
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+    }
+
+    .panel-header {
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-bottom: 14px;
+    }
+
+    .panel-title {
+        font-size: 18px;
+    }
+
+    .panel-header-controls {
+        width: 100%;
+        flex-wrap: wrap;
+    }
+
+    .composer-card {
+        width: 100%;
+        padding: 12px;
+    }
+
+    .composer-actions {
+        flex-wrap: wrap;
+        gap: 10px;
+    }
+
+    .composer-left-tools {
+        flex: 1 1 100%;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+
+    .composer-watch-pill {
+        margin-left: 0;
+        max-width: 100%;
+    }
+
+    .composer-actions .btn-brand-primary {
+        width: 100%;
+        justify-content: center;
+    }
+
+    .queue-toolbar {
+        flex-wrap: wrap;
+        gap: 8px;
+        padding: 10px 12px;
+    }
+
+    .queue-toolbar-left,
+    .queue-toolbar-right {
+        width: 100%;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+
+    .queue-toolbar-right .mode-status-pill {
+        max-width: 100%;
+        white-space: normal;
+        text-align: left;
+        line-height: 1.35;
+    }
+
+    .queue-toolbar-right .btn-dark-sm {
+        margin-left: auto;
+    }
+
+    .table-card {
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    .app-footer {
+        height: auto;
+        min-height: 44px;
+        padding: 8px 14px;
+    }
+
+    .footer-left {
+        width: 100%;
+        flex: 1 1 100%;
+        gap: 6px;
+    }
+
+    .footer-path {
+        flex: 1 1 auto;
+        max-width: none;
+        min-width: 0;
     }
 }

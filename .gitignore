@@ -31,6 +31,7 @@ downloads/
 # 打包构建产物
 build/
 dist/
+!static/dist/
 packaging/assets/
 packaging/bin/
 packaging/*.spec
