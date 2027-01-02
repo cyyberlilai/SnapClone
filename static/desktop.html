@@ -8,12 +8,16 @@
     <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32x32.png?v=1">
     <link rel="icon" href="/static/favicon.ico?v=1" sizes="any">
     <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=1">
-    <link rel="stylesheet" href="/static/desktop.css?v=35">
+    <link rel="stylesheet" href="/static/desktop.css?v=37">
     <script>
         (function () {
             try {
                 const savedTheme = localStorage.getItem('snapclone_desktop_theme');
-                if (savedTheme === 'dark') {
+                const prefersDark = Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+                const resolvedTheme = (savedTheme === 'dark' || savedTheme === 'light')
+                    ? savedTheme
+                    : (prefersDark ? 'dark' : 'light');
+                if (resolvedTheme === 'dark') {
                     document.documentElement.classList.add('dark-mode');
                 }
                 if (new URLSearchParams(window.location.search).get('native_titlebar') === 'macos') {
@@ -714,8 +718,10 @@
                     </button>
                 </div>
                 <div class="footer-right">
-                    <span class="engine-status-dot"></span>
-                    <span class="footer-engine-text" data-i18n="footerEngine">Local Engine Ready · FFmpeg + yt-dlp</span>
+                    <button type="button" id="footerEngineStatusBtn" class="footer-engine-btn is-ready" data-i18n-title="footerEngine" data-i18n-aria-label="footerEngine" data-tooltip="Local Engine Ready · FFmpeg + yt-dlp" title="Local Engine Ready · FFmpeg + yt-dlp" aria-label="Local Engine Ready · FFmpeg + yt-dlp">
+                        <span class="engine-status-dot" aria-hidden="true"></span>
+                        <span id="footerEngineText" class="footer-engine-text" data-i18n="footerEngine">Local Engine Ready · FFmpeg + yt-dlp</span>
+                    </button>
                 </div>
             </footer>
         </div>
@@ -779,8 +785,8 @@
                             </div>
                             <div class="setting-control">
                                 <div class="segmented-tabs">
-                                    <button type="button" class="seg-tab" id="themeLightBtn" data-theme-val="light" data-i18n="themeLight">Light</button>
-                                    <button type="button" class="seg-tab" id="themeDarkBtn" data-theme-val="dark" data-i18n="themeDark">Dark</button>
+                                    <button type="button" class="seg-tab" id="themeLightBtn" data-theme-val="light" aria-pressed="true" data-i18n="themeLight">Light</button>
+                                    <button type="button" class="seg-tab" id="themeDarkBtn" data-theme-val="dark" aria-pressed="false" data-i18n="themeDark">Dark</button>
                                 </div>
                             </div>
                         </div>
@@ -1131,7 +1137,7 @@
 
     <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
-    <script src="/static/desktop-i18n.js?v=28"></script>
-    <script src="/static/desktop.js?v=35"></script>
+    <script src="/static/desktop-i18n.js?v=29"></script>
+    <script src="/static/desktop.js?v=37"></script>
 </body>
 </html>

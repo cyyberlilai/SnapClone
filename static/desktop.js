@@ -30,6 +30,7 @@
         completedHistoryByUrl: new Map(),
         autoDlTouchedByUser: false,
         defaultFmtTouchedByUser: false,
+        themeTouchedByUser: false,
         pollTimer: null,
         activeMenuRowId: null,
         clipboardWatch: false,
@@ -75,6 +76,7 @@
             pollTimer: null,
         },
         diagnostics: null,
+        engineConnectionError: false,
     };
 
     // --- DOM HELPERS ---
@@ -189,18 +191,43 @@
     }
 
     // --- THEME, LANGUAGE & SETTINGS ---
-    function applyTheme(theme) {
+    function getStoredDesktopTheme() {
+        try {
+            const saved = localStorage.getItem('snapclone_desktop_theme');
+            return (saved === 'dark' || saved === 'light') ? saved : '';
+        } catch (_) {
+            return '';
+        }
+    }
+
+    function resolveFallbackDesktopTheme() {
+        const stored = getStoredDesktopTheme();
+        if (stored) return stored;
+        const prefersDark = Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        return prefersDark ? 'dark' : 'light';
+    }
+
+    function applyTheme(theme, options = {}) {
         const isDark = theme === 'dark';
+        const persistLocal = options.persistLocal !== false;
         state.settings.theme = isDark ? 'dark' : 'light';
         document.documentElement.classList.toggle('dark-mode', isDark);
-        try {
-            localStorage.setItem('snapclone_desktop_theme', state.settings.theme);
-        } catch (_) {}
+        if (persistLocal) {
+            try {
+                localStorage.setItem('snapclone_desktop_theme', state.settings.theme);
+            } catch (_) {}
+        }
 
         const lightBtn = $('themeLightBtn');
         const darkBtn = $('themeDarkBtn');
-        if (lightBtn) lightBtn.classList.toggle('is-active', !isDark);
-        if (darkBtn) darkBtn.classList.toggle('is-active', isDark);
+        if (lightBtn) {
+            lightBtn.classList.toggle('is-active', !isDark);
+            lightBtn.setAttribute('aria-pressed', String(!isDark));
+        }
+        if (darkBtn) {
+            darkBtn.classList.toggle('is-active', isDark);
+            darkBtn.setAttribute('aria-pressed', String(isDark));
+        }
     }
 
     function applyLanguage(lang) {
@@ -220,6 +247,7 @@
         updateParseButtonLabel();
         renderDownloadModeStatus();
         renderAboutEngineStatus();
+        renderFooterEngineStatus();
         if (state.pendingCollection) showCollectionBanner(state.pendingCollection);
         renderQueue();
         renderChannelTable();
@@ -368,12 +396,14 @@
     }
 
     async function loadDesktopSettings() {
-        let initialTheme = 'light';
+        const storedLocalTheme = getStoredDesktopTheme();
+        const initialTheme = resolveFallbackDesktopTheme();
         let initialLang = 'en';
         try {
-            initialTheme = localStorage.getItem('snapclone_desktop_theme') || 'light';
             initialLang = localStorage.getItem('snapclone_desktop_lang') || (navigator.language && navigator.language.toLowerCase().startsWith('zh') ? 'zh' : 'en');
         } catch (_) {}
+
+        applyTheme(initialTheme, { persistLocal: Boolean(storedLocalTheme) });
 
         try {
             const data = await apiJson('/api/desktop/settings');
@@ -389,26 +419,42 @@
             }
             if (typeof s.ffmpeg_ready === 'boolean') {
                 state.settings.ffmpeg_ready = s.ffmpeg_ready;
-                const dot = document.querySelector('.engine-status-dot');
-                if (dot) dot.style.background = s.ffmpeg_ready ? 'var(--color-success)' : 'var(--color-warn)';
+                state.engineConnectionError = false;
                 renderAboutEngineStatus();
+                renderFooterEngineStatus();
             }
             applyDownloadsExtraSettings(s);
-            applyTheme(s.theme || initialTheme);
+            if (!state.themeTouchedByUser) {
+                if (storedLocalTheme) {
+                    applyTheme(storedLocalTheme, { persistLocal: true });
+                    if (s.theme !== storedLocalTheme || !s.theme_explicit) {
+                        saveDesktopSettings({ theme: storedLocalTheme });
+                    }
+                } else if (s.theme_explicit && (s.theme === 'dark' || s.theme === 'light')) {
+                    applyTheme(s.theme, { persistLocal: true });
+                } else {
+                    applyTheme(initialTheme, { persistLocal: false });
+                }
+            }
             applyLanguage(s.lang || initialLang);
         } catch (_) {
-            applyTheme(initialTheme);
+            state.engineConnectionError = true;
+            renderFooterEngineStatus();
+            if (!state.themeTouchedByUser) {
+                applyTheme(initialTheme, { persistLocal: Boolean(storedLocalTheme) });
+            }
             applyLanguage(initialLang);
         }
     }
 
     async function saveDesktopSettings(patch) {
-        Object.assign(state.settings, patch);
+        const payload = (patch && typeof patch === 'object') ? patch : state.settings;
+        Object.assign(state.settings, payload);
         try {
             const data = await apiJson('/api/desktop/settings', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(state.settings),
+                body: JSON.stringify(payload),
             });
             const s = data.settings || data;
             if (s.save_dir) applySaveDir(s.save_dir);
@@ -3746,6 +3792,7 @@
         if ($('sidebarCookiesPill')) $('sidebarCookiesPill').addEventListener('click', () => { closeMobileDrawer(); openSettingsModal('cookies'); });
         if ($('dlModeStatusBtn')) $('dlModeStatusBtn').addEventListener('click', () => openSettingsModal('downloads'));
         if ($('communityBtn')) $('communityBtn').addEventListener('click', () => { closeMobileDrawer(); openCommunityModal(); });
+        if ($('footerEngineStatusBtn')) $('footerEngineStatusBtn').addEventListener('click', () => { closeMobileDrawer(); openCommunityModal(); });
         window.addEventListener('resize', () => {
             if (!isMobileDrawerViewport()) {
                 closeMobileDrawer();
@@ -3772,8 +3819,16 @@
         });
 
         // Settings modal controls
-        if ($('themeLightBtn')) $('themeLightBtn').addEventListener('click', () => { applyTheme('light'); saveDesktopSettings({ theme: 'light' }); });
-        if ($('themeDarkBtn')) $('themeDarkBtn').addEventListener('click', () => { applyTheme('dark'); saveDesktopSettings({ theme: 'dark' }); });
+        if ($('themeLightBtn')) $('themeLightBtn').addEventListener('click', () => {
+            state.themeTouchedByUser = true;
+            applyTheme('light', { persistLocal: true });
+            saveDesktopSettings({ theme: 'light' });
+        });
+        if ($('themeDarkBtn')) $('themeDarkBtn').addEventListener('click', () => {
+            state.themeTouchedByUser = true;
+            applyTheme('dark', { persistLocal: true });
+            saveDesktopSettings({ theme: 'dark' });
+        });
         if ($('langZhBtn')) $('langZhBtn').addEventListener('click', () => { applyLanguage('zh'); saveDesktopSettings({ lang: 'zh' }); });
         if ($('langEnBtn')) $('langEnBtn').addEventListener('click', () => { applyLanguage('en'); saveDesktopSettings({ lang: 'en' }); });
         if ($('settingsAutoDlSwitch')) {
@@ -4695,12 +4750,38 @@
         if (releasesLink && d && d.releases_url) releasesLink.href = d.releases_url;
     }
 
+    function renderFooterEngineStatus() {
+        const btn = $('footerEngineStatusBtn');
+        if (!btn) return;
+        const textEl = $('footerEngineText');
+        const hasIssue = Boolean(state.engineConnectionError) || state.settings.ffmpeg_ready === false;
+        const label = state.engineConnectionError
+            ? t('footerEngineError')
+            : (state.settings.ffmpeg_ready === false ? t('footerEngineAbnormal') : t('footerEngine'));
+
+        btn.classList.toggle('is-ready', !hasIssue);
+        btn.classList.toggle('is-error', hasIssue);
+        btn.title = label;
+        btn.setAttribute('aria-label', label);
+        btn.setAttribute('data-tooltip', label);
+        if (textEl) textEl.textContent = label;
+    }
+
     async function loadDesktopDiagnostics() {
         try {
             const data = await apiJson('/api/desktop/diagnostics');
             state.diagnostics = data;
+            state.engineConnectionError = false;
+            if (typeof data.ffmpeg_ready === 'boolean') {
+                state.settings.ffmpeg_ready = data.ffmpeg_ready;
+                renderAboutEngineStatus();
+            }
             renderDiagnosticsUI();
-        } catch (_) {}
+            renderFooterEngineStatus();
+        } catch (_) {
+            state.engineConnectionError = true;
+            renderFooterEngineStatus();
+        }
     }
 
     function openCommunityModal() {
@@ -4743,6 +4824,7 @@
     // --- INIT ---
     document.addEventListener('DOMContentLoaded', async () => {
         bindEvents();
+        renderFooterEngineStatus();
         renderQueue();
         await Promise.all([loadDesktopSettings(), refreshCookiesStatus(), loadExistingTasks(), refreshUpdateStatus(), loadDesktopDiagnostics()]);
     });

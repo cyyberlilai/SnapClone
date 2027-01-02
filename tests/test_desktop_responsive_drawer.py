@@ -40,8 +40,29 @@ class TestDesktopMobileResponsiveDrawer(unittest.TestCase):
         self.assertIn("setMobileDrawerOpen", js)
         self.assertIn("isMobileDrawerViewport", js)
         self.assertIn("is-mobile-open", js)
-        for key in ("openNavDrawer", "closeNavDrawer"):
+        for key in ("openNavDrawer", "closeNavDrawer", "footerEngineAbnormal", "footerEngineError"):
             self.assertEqual(len(re.findall(rf"\b{key}\s*:", i18n_text)), 2)
+
+    def test_narrow_footer_keeps_compact_engine_status_dot_and_diagnostics_link(self):
+        with open(DESKTOP_HTML_PATH, "r", encoding="utf-8") as fh:
+            html = fh.read()
+        with open(DESKTOP_CSS_PATH, "r", encoding="utf-8") as fh:
+            css = fh.read()
+        with open(DESKTOP_JS_PATH, "r", encoding="utf-8") as fh:
+            js = fh.read()
+
+        self.assertIn('id="footerEngineStatusBtn"', html)
+        self.assertIn("renderFooterEngineStatus", js)
+        self.assertIn("$('footerEngineStatusBtn').addEventListener('click'", js)
+        self.assertNotIn(".footer-right {\n        display: none;", css)
+        self.assertIn(".footer-engine-btn.is-error", css)
+        self.assertIn(".footer-engine-text {\n        display: none;", css)
+
+    def test_desktop_toolbar_and_icon_buttons_meet_32px_target(self):
+        with open(DESKTOP_CSS_PATH, "r", encoding="utf-8") as fh:
+            css = fh.read()
+        self.assertIn(".btn-ghost-sm {\n    display: inline-flex;\n    align-items: center;\n    gap: 5px;\n    min-height: 32px;", css)
+        self.assertIn(".icon-btn-xs {\n    width: 32px;\n    height: 32px;", css)
 
 
 if __name__ == "__main__":

@@ -303,6 +303,8 @@
             changeFolderBtn: '更改目录',
             openFolderTooltip: '打开保存目录',
             footerEngine: '本地引擎就绪 · FFmpeg + yt-dlp',
+            footerEngineAbnormal: '本地引擎异常（缺少 FFmpeg）· 点击查看诊断',
+            footerEngineError: '本地引擎连接异常 · 点击查看诊断',
 
             // Settings Modal
             settingsTitle: '应用设置',
@@ -728,6 +730,8 @@
             changeFolderBtn: 'Change Folder',
             openFolderTooltip: 'Open Save Folder',
             footerEngine: 'Local Engine Ready · FFmpeg + yt-dlp',
+            footerEngineAbnormal: 'Local Engine Issue (FFmpeg missing) · Click for diagnostics',
+            footerEngineError: 'Local Engine Unreachable · Click for diagnostics',
 
             // Settings Modal
             settingsTitle: 'Settings',

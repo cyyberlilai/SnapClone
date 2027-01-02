@@ -4166,6 +4166,7 @@ def _default_desktop_settings() -> dict:
         "auto_download": "on",
         "default_format": "keep",
         "theme": "light",
+        "theme_explicit": False,
         "lang": "zh",
         "max_concurrent": _DEFAULT_CONCURRENT_DOWNLOADS,
         "proxy_url": "",
@@ -4277,6 +4278,7 @@ def _load_desktop_settings() -> dict:
         merged["default_format"] = _LEGACY_AUTO_DL_TO_FORMAT[raw_auto.strip().lower()]
     if raw.get("theme") in _VALID_THEMES:
         merged["theme"] = raw["theme"]
+    merged["theme_explicit"] = bool(raw.get("theme_explicit") is True)
     if raw.get("lang") in _VALID_LANGS:
         merged["lang"] = raw["lang"]
     mc = _normalize_max_concurrent(raw.get("max_concurrent"))
@@ -4301,9 +4303,10 @@ def _save_desktop_settings(updates: dict) -> dict:
                 with open(path, "r", encoding="utf-8") as fh:
                     raw = json.load(fh)
                 if isinstance(raw, dict):
-                    for key in ("save_dir", "auto_download", "default_format", "theme", "lang", "max_concurrent", "proxy_url", "desktop_notify"):
+                    for key in ("save_dir", "auto_download", "default_format", "theme", "theme_explicit", "lang", "max_concurrent", "proxy_url", "desktop_notify"):
                         if key in raw:
                             current[key] = raw[key]
+                    current["theme_explicit"] = bool(current.get("theme_explicit") is True)
                     saved_dir = current.get("save_dir")
                     if not isinstance(saved_dir, str) or not saved_dir.strip() or not os.path.isdir(os.path.abspath(os.path.expanduser(saved_dir.strip()))):
                         current["save_dir"] = defaults_dir = _default_save_dir()
@@ -4355,6 +4358,7 @@ def _save_desktop_settings(updates: dict) -> dict:
             if val not in _VALID_THEMES:
                 raise HTTPException(status_code=400, detail=f"Invalid theme: {val}")
             current["theme"] = val
+            current["theme_explicit"] = True
 
         if "lang" in updates and updates["lang"] is not None:
             val = str(updates["lang"]).strip().lower()

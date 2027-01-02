@@ -153,6 +153,31 @@ class DesktopSettingsTests(unittest.TestCase):
         self.assertEqual(saved_valid["save_dir"], os.path.abspath(valid_dir))
         self.assertEqual(main._load_desktop_settings()["save_dir"], os.path.abspath(valid_dir))
 
+    def test_theme_explicit_flag_and_desktop_html_prefers_color_scheme_fallback(self):
+        # Default / unrelated setting save does not mark theme as explicitly chosen
+        defaults = main._load_desktop_settings()
+        self.assertFalse(defaults["theme_explicit"])
+        after_unrelated = main._save_desktop_settings({"max_concurrent": 4})
+        self.assertFalse(after_unrelated["theme_explicit"])
+
+        # Explicit theme save marks theme_explicit True and persists
+        after_theme = main._save_desktop_settings({"theme": "dark"})
+        self.assertEqual(after_theme["theme"], "dark")
+        self.assertTrue(after_theme["theme_explicit"])
+        self.assertTrue(main._load_desktop_settings()["theme_explicit"])
+
+        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(repo_root, "static", "desktop.html"), "r", encoding="utf-8") as fh:
+            desktop_html = fh.read()
+        with open(os.path.join(repo_root, "static", "desktop.js"), "r", encoding="utf-8") as fh:
+            desktop_js = fh.read()
+
+        self.assertIn("window.matchMedia('(prefers-color-scheme: dark)')", desktop_html)
+        self.assertIn('id="themeLightBtn" data-theme-val="light" aria-pressed=', desktop_html)
+        self.assertIn('id="themeDarkBtn" data-theme-val="dark" aria-pressed=', desktop_html)
+        self.assertIn("lightBtn.setAttribute('aria-pressed', String(!isDark));", desktop_js)
+        self.assertIn("darkBtn.setAttribute('aria-pressed', String(isDark));", desktop_js)
+
 
 if __name__ == "__main__":
     unittest.main()

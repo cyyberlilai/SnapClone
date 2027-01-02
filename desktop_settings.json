@@ -3,6 +3,7 @@
   "auto_download": "on",
   "default_format": "keep",
   "theme": "light",
+  "theme_explicit": true,
   "lang": "zh",
   "max_concurrent": 3,
   "proxy_url": "",

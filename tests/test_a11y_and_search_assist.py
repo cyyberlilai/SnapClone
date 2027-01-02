@@ -49,6 +49,7 @@ class TestAccessibilityAndSearchAssist(unittest.TestCase):
             "sampleYoutubeBtn",
             "sampleBilibiliBtn",
             "sampleTiktokBtn",
+            "sampleFilledHint",
             "ariaRecentHistory",
             "recentHistoryToggle",
             "recentHistoryTitle",
@@ -108,6 +109,32 @@ console.log(JSON.stringify({{
         self.assertEqual(res["firstPlatform"], "YouTube")
         # vid1 and vid2 were evicted; vid3 moved to top, so vid4 is now oldest kept
         self.assertEqual(res["lastUrl"], "https://www.youtube.com/watch?v=vid4")
+
+    def test_quick_sample_focuses_cta_pulses_and_shows_status_notice(self):
+        with open(INDEX_HTML_PATH, "r", encoding="utf-8") as fh:
+            html = fh.read()
+        with open(SCRIPT_JS_PATH, "r", encoding="utf-8") as fh:
+            script_text = fh.read()
+
+        notice_match = re.search(r'<div[^>]*id="sampleAssistNotice"[^>]*>', html)
+        self.assertIsNotNone(notice_match, "Missing #sampleAssistNotice element")
+        self.assertIn('role="status"', notice_match.group(0))
+        self.assertIn('aria-live="polite"', notice_match.group(0))
+        self.assertIn('data-i18n="sampleFilledHint"', html)
+
+        self.assertIn("fillSearchInputFromAssist(sampleUrl, { focusTarget: 'cta' });", script_text)
+        self.assertIn("extractBtn.classList.add('is-sample-pulse');", script_text)
+        self.assertIn("extractBtn.focus({ preventScroll: true });", script_text)
+        self.assertIn("sampleAssistNotice.classList.remove('hidden');", script_text)
+
+    def test_web_touch_targets_meet_minimum_hit_area_rules(self):
+        with open(os.path.join(REPO_ROOT, "static", "style.css"), "r", encoding="utf-8") as fh:
+            css = fh.read()
+        self.assertIn("#themeToggleBtn,\n#langToggleBtn {", css)
+        self.assertIn("min-width: 36px;", css)
+        self.assertIn("min-height: 36px;", css)
+        self.assertIn(".assist-chip-btn,\n    .assist-history-btn {", css)
+        self.assertIn("inset: -5px 0;", css)
 
 
 if __name__ == "__main__":

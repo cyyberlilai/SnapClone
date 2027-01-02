@@ -82,6 +82,19 @@ class TestSecurityHeadersAndFrontendAssets(unittest.TestCase):
         self.assertIn("script-src 'self' 'unsafe-inline'", csp)
         self.assertIn("frame-ancestors 'self'", csp)
 
+    def test_bg_blobs_containment_accessibility_and_mobile_optimization(self):
+        with open(os.path.join(REPO_ROOT, "static", "index.html"), "r", encoding="utf-8") as fh:
+            index_html = fh.read()
+        with open(os.path.join(REPO_ROOT, "static", "style.css"), "r", encoding="utf-8") as fh:
+            css = fh.read()
+
+        self.assertIn('<div class="bg-blobs" aria-hidden="true">', index_html)
+        self.assertIn("contain: strict;", css)
+        self.assertNotIn("right: -120px;", css)
+        self.assertNotIn("left: -120px;", css)
+        self.assertIn("width: 240px;", css)
+        self.assertIn("filter: none;", css)
+
 
 if __name__ == "__main__":
     unittest.main()

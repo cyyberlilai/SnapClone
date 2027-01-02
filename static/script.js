@@ -97,6 +97,10 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     const subPreviewBox = document.getElementById('subPreviewBox');
     const subStatsBar = document.getElementById('subStatsBar');
+    const batchCard = document.getElementById('batchCard');
+    const batchToggleBtn = document.getElementById('batchToggleBtn');
+    const batchBody = document.getElementById('batchBody');
+    const batchToggleLabel = document.getElementById('batchToggleLabel');
     const mp3Card = document.getElementById('mp3Card');
     const mp3ToggleBtn = document.getElementById('mp3ToggleBtn');
     const mp3Body = document.getElementById('mp3Body');
@@ -124,6 +128,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let pendingToolAction = '';
     let isPartSwitchExtract = false;
     let mp3Expanded = false;
+    let batchExpanded = false;
     let selectedMp3File = null;
     let currentBatchType = 'thumb';
     let importedBatchFileName = '';
@@ -189,6 +194,9 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         if (typeof setMp3Expanded === 'function') {
             setMp3Expanded(mp3Expanded);
+        }
+        if (typeof setBatchExpanded === 'function') {
+            setBatchExpanded(batchExpanded);
         }
         if (typeof refreshSubtitleLanguageLabels === 'function') {
             refreshSubtitleLanguageLabels();
@@ -400,9 +408,27 @@ document.addEventListener('DOMContentLoaded', () => {
     const ercCloseBtn = document.getElementById('ercCloseBtn');
     const ercFooterNote = document.getElementById('ercFooterNote');
 
+    function setInputInvalidState(inputEl, errorElId, invalid) {
+        if (!inputEl) return;
+        const shellEl = inputEl.closest ? inputEl.closest('.spotlight-shell, .batch-input-shell') : null;
+        if (invalid) {
+            inputEl.setAttribute('aria-invalid', 'true');
+            if (errorElId) inputEl.setAttribute('aria-describedby', errorElId);
+            inputEl.classList.add('is-invalid');
+            if (shellEl) shellEl.classList.add('is-invalid');
+        } else {
+            inputEl.removeAttribute('aria-invalid');
+            inputEl.removeAttribute('aria-describedby');
+            inputEl.classList.remove('is-invalid');
+            if (shellEl) shellEl.classList.remove('is-invalid');
+        }
+    }
+
     function hideMainErrorDisplays() {
         const errEl = document.getElementById('error');
         if (errEl) errEl.classList.add('hidden');
+        const urlEl = document.getElementById('urlInput');
+        if (urlEl) setInputInvalidState(urlEl, 'error', false);
         if (ytErrorRecoveryCard) ytErrorRecoveryCard.classList.add('hidden');
         activeYtRecoveryState = null;
     }
@@ -410,10 +436,13 @@ document.addEventListener('DOMContentLoaded', () => {
     function renderErrorMessageElement(el, msg) {
         if (!el) return;
         const iconSvg = `
-            <svg viewBox="0 0 24 24" style="width: 1.2rem; height: 1.2rem; flex-shrink: 0;" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-                <circle cx="12" cy="12" r="10" fill="currentColor"/>
-                <text x="12" y="18" fill="white" font-family="Georgia, serif" font-weight="900" font-style="italic" font-size="16" text-anchor="middle">i</text>
-            </svg>
+            <span class="error-msg-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" style="width: 1.2rem; height: 1.2rem; flex-shrink: 0; display: block;" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                    <circle cx="12" cy="12" r="10" fill="currentColor"/>
+                    <circle cx="12" cy="7.6" r="1.35" fill="white"/>
+                    <rect x="10.8" y="10.6" width="2.4" height="6.8" rx="1.2" fill="white"/>
+                </svg>
+            </span>
         `;
         el.innerHTML = iconSvg;
         const span = document.createElement('span');
@@ -948,6 +977,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 mediaPartAddBatchBtn.classList.remove('is-added');
                 mediaPartAddBatchBtn.textContent = window.t('mediaPartAddBatchBtn') || '加入批量';
             }, 2000);
+            if (typeof setBatchExpanded === 'function') setBatchExpanded(true);
             const batchTarget = document.getElementById('batchCard');
             if (batchTarget) {
                 batchTarget.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -959,6 +989,7 @@ document.addEventListener('DOMContentLoaded', () => {
         mediaPartDownloadAllBtn.addEventListener('click', () => {
             const count = populateBatchFromParts();
             if (!count) return;
+            if (typeof setBatchExpanded === 'function') setBatchExpanded(true);
             if (typeof setBatchType === 'function') setBatchType('video');
             const batchTarget = document.getElementById('batchCard');
             const startBtn = document.getElementById('batchActionBtn');
@@ -1317,6 +1348,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (urlInput) {
         urlInput.addEventListener('input', () => {
+            if (urlInput.classList.contains('is-invalid') || urlInput.getAttribute('aria-invalid') === 'true') {
+                hideMainErrorDisplays();
+            }
+            if (typeof hideSampleAssistNotice === 'function') hideSampleAssistNotice();
             syncUrlClearBtn();
             syncPlaylistHintFromInput();
         });
@@ -1326,6 +1361,10 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         urlInput.addEventListener('paste', () => {
             requestAnimationFrame(() => {
+                if (urlInput.classList.contains('is-invalid') || urlInput.getAttribute('aria-invalid') === 'true') {
+                    hideMainErrorDisplays();
+                }
+                if (typeof hideSampleAssistNotice === 'function') hideSampleAssistNotice();
                 syncUrlClearBtn();
                 syncPlaylistHintFromInput(true);
             });
@@ -1350,6 +1389,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     return;
                 }
                 urlInput.value = text;
+                hideMainErrorDisplays();
                 syncUrlClearBtn();
                 syncPlaylistHintFromInput(true);
                 urlInput.focus({ preventScroll: true });
@@ -1366,6 +1406,7 @@ document.addEventListener('DOMContentLoaded', () => {
             urlInput.value = '';
             cachedCollectionParts = null;
             playlistPreviewSeq += 1;
+            if (typeof hideSampleAssistNotice === 'function') hideSampleAssistNotice();
             syncUrlClearBtn();
             syncPlaylistHintFromInput();
             hideMainErrorDisplays();
@@ -1416,13 +1457,17 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-    function fillSearchInputFromAssist(nextUrl) {
+    function fillSearchInputFromAssist(nextUrl, options = {}) {
         if (!urlInput || !nextUrl) return;
         urlInput.value = nextUrl;
         syncUrlClearBtn();
         syncPlaylistHintFromInput();
         hideMainErrorDisplays();
-        urlInput.focus({ preventScroll: true });
+        if (options && options.focusTarget === 'cta' && typeof triggerSampleFillFeedback === 'function') {
+            triggerSampleFillFeedback();
+        } else {
+            urlInput.focus({ preventScroll: true });
+        }
     }
 
     function renderRecentHistory() {
@@ -1502,10 +1547,58 @@ document.addEventListener('DOMContentLoaded', () => {
         renderRecentHistory();
     }
 
+    const sampleAssistNotice = document.getElementById('sampleAssistNotice');
+    const sampleAssistNoticeText = document.getElementById('sampleAssistNoticeText');
+    let sampleAssistNoticeTimer = null;
+    let sampleCtaPulseTimer = null;
+
+    function hideSampleAssistNotice() {
+        clearTimeout(sampleAssistNoticeTimer);
+        sampleAssistNoticeTimer = null;
+        clearTimeout(sampleCtaPulseTimer);
+        sampleCtaPulseTimer = null;
+        if (sampleAssistNotice) sampleAssistNotice.classList.add('hidden');
+        if (extractBtn) extractBtn.classList.remove('is-sample-pulse');
+        const shellEl = urlInput && urlInput.closest ? urlInput.closest('.spotlight-shell') : null;
+        if (shellEl) shellEl.classList.remove('is-sample-ready');
+    }
+
+    function triggerSampleFillFeedback() {
+        clearTimeout(sampleAssistNoticeTimer);
+        clearTimeout(sampleCtaPulseTimer);
+        const shellEl = urlInput && urlInput.closest ? urlInput.closest('.spotlight-shell') : null;
+        if (shellEl) {
+            shellEl.classList.remove('is-sample-ready');
+            void shellEl.offsetWidth;
+            shellEl.classList.add('is-sample-ready');
+        }
+        if (extractBtn) {
+            extractBtn.classList.remove('is-sample-pulse');
+            void extractBtn.offsetWidth;
+            extractBtn.classList.add('is-sample-pulse');
+            extractBtn.focus({ preventScroll: true });
+            sampleCtaPulseTimer = setTimeout(() => {
+                extractBtn.classList.remove('is-sample-pulse');
+                if (shellEl) shellEl.classList.remove('is-sample-ready');
+            }, 1400);
+        }
+        if (sampleAssistNotice) {
+            if (sampleAssistNoticeText) {
+                sampleAssistNoticeText.textContent =
+                    (typeof window.t === 'function' ? window.t('sampleFilledHint') : '')
+                    || '已填入示例链接，按回车或点击按钮即可体验';
+            }
+            sampleAssistNotice.classList.remove('hidden');
+            sampleAssistNoticeTimer = setTimeout(() => {
+                sampleAssistNotice.classList.add('hidden');
+            }, 4800);
+        }
+    }
+
     document.querySelectorAll('#searchAssistBar .assist-chip-btn[data-sample-url]').forEach((btn) => {
         btn.addEventListener('click', () => {
             const sampleUrl = btn.getAttribute('data-sample-url') || '';
-            fillSearchInputFromAssist(sampleUrl);
+            fillSearchInputFromAssist(sampleUrl, { focusTarget: 'cta' });
         });
     });
 
@@ -1603,11 +1696,20 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     extractBtn.addEventListener('click', async () => {
+        hideSampleAssistNotice();
         const rawUrl = urlInput.value.trim();
+        if (!rawUrl) {
+            resultDiv.classList.add('hidden');
+            showError({ key: 'errEmptyUrl' });
+            setInputInvalidState(urlInput, 'error', true);
+            if (urlInput) urlInput.focus();
+            return;
+        }
         const urlCheck = normalizeAndValidateMediaUrl(rawUrl);
         if (!urlCheck.valid) {
             resultDiv.classList.add('hidden');
             showError({ key: 'errInvalidUrl' });
+            setInputInvalidState(urlInput, 'error', true);
             if (urlInput) urlInput.focus();
             return;
         }
@@ -2103,19 +2205,29 @@ document.addEventListener('DOMContentLoaded', () => {
         state: null,
     };
 
-    function parseBatchUrlsFromText(rawText) {
+    function analyzeBatchUrlsText(rawText) {
         const lines = String(rawText || '').split(/\r?\n/);
+        const seen = new Set();
         const urls = [];
+        let duplicateCount = 0;
         lines.forEach((rawLine) => {
             const line = rawLine.trim();
             if (!line || line.startsWith('#') || line.startsWith('//')) return;
             const token = line.split(/\s+/)[0];
             const check = normalizeAndValidateMediaUrl(token);
-            if (check.valid) {
-                urls.push(check.url);
+            if (!check.valid) return;
+            if (seen.has(check.url)) {
+                duplicateCount += 1;
+                return;
             }
+            seen.add(check.url);
+            urls.push(check.url);
         });
-        return urls;
+        return { urls, duplicateCount };
+    }
+
+    function parseBatchUrlsFromText(rawText) {
+        return analyzeBatchUrlsText(rawText).urls;
     }
 
     syncBatchCardUi = function () {
@@ -2141,8 +2253,9 @@ document.addEventListener('DOMContentLoaded', () => {
         if (batchActionIconThumb) batchActionIconThumb.classList.toggle('hidden', isVideo);
         if (batchActionIconVideo) batchActionIconVideo.classList.toggle('hidden', !isVideo);
         const rawVal = batchUrlsInput ? batchUrlsInput.value : '';
-        const parsedUrls = parseBatchUrlsFromText(rawVal);
+        const { urls: parsedUrls, duplicateCount } = analyzeBatchUrlsText(rawVal);
         const hasValidUrls = parsedUrls.length > 0;
+        const hasAnyInput = rawVal.trim().length > 0;
         if (batchActionBtn) {
             batchActionBtn.disabled = isVideo ? videoJobRunning : thumbJobRunning;
             batchActionBtn.classList.toggle('btn-primary', hasValidUrls);
@@ -2155,31 +2268,55 @@ document.addEventListener('DOMContentLoaded', () => {
             progressPanel.classList.toggle('hidden', !isVideo || !videoPanelHasData);
         }
         if (batchUrlCountBadge) {
-            if (hasValidUrls) {
-                batchUrlCountBadge.textContent = window.t('batchUrlCountTpl').replace('{count}', String(parsedUrls.length));
-                batchUrlCountBadge.classList.remove('hidden');
-            } else {
-                batchUrlCountBadge.classList.add('hidden');
-            }
+            const countText = duplicateCount > 0
+                ? window.t('batchUrlCountDedupTpl')
+                    .replace('{count}', String(parsedUrls.length))
+                    .replace('{dups}', String(duplicateCount))
+                : window.t('batchUrlCountTpl').replace('{count}', String(parsedUrls.length));
+            batchUrlCountBadge.textContent = countText;
+            batchUrlCountBadge.classList.toggle('is-empty', !hasValidUrls);
+            batchUrlCountBadge.classList.toggle('is-ready', hasValidUrls);
+            batchUrlCountBadge.classList.remove('hidden');
         }
         if (batchClearBtn) {
-            batchClearBtn.classList.toggle('hidden', rawVal.trim().length === 0);
+            batchClearBtn.disabled = !hasAnyInput;
+            batchClearBtn.classList.toggle('is-disabled', !hasAnyInput);
         }
         if (batchSourceHint) {
             if (importedBatchFileName) {
                 batchSourceHint.removeAttribute('data-i18n');
                 batchSourceHint.classList.add('is-imported');
+                batchSourceHint.classList.remove('hidden');
                 batchSourceHint.textContent = window.t('batchImportedSourceTpl').replace('{name}', importedBatchFileName);
             } else {
-                batchSourceHint.setAttribute('data-i18n', 'batchDropInlineHint');
                 batchSourceHint.classList.remove('is-imported');
-                batchSourceHint.textContent = window.t('batchDropInlineHint');
+                batchSourceHint.classList.add('hidden');
+                batchSourceHint.textContent = '';
             }
         }
     }
 
+    function setBatchExpanded(expanded) {
+        batchExpanded = Boolean(expanded);
+        if (batchCard) batchCard.classList.toggle('is-open', batchExpanded);
+        if (batchBody) batchBody.classList.toggle('hidden', !batchExpanded);
+        if (batchToggleBtn) batchToggleBtn.setAttribute('aria-expanded', String(batchExpanded));
+        if (batchToggleLabel) {
+            batchToggleLabel.textContent = window.t(batchExpanded ? 'batchCollapse' : 'batchExpand');
+        }
+    }
+
+    setBatchExpanded(false);
+
+    if (batchToggleBtn) {
+        batchToggleBtn.addEventListener('click', () => {
+            setBatchExpanded(!batchExpanded);
+        });
+    }
+
     function setBatchType(type) {
         currentBatchType = type === 'video' ? 'video' : 'thumb';
+        setInputInvalidState(batchUrlsInput, 'batchError', false);
         if (batchErrorEl) batchErrorEl.classList.add('hidden');
         syncBatchCardUi();
     }
@@ -2189,12 +2326,14 @@ document.addEventListener('DOMContentLoaded', () => {
             batchUrlsInput.value = String(text || '').replace(/^\uFEFF/, '');
         }
         importedBatchFileName = sourceFileName || '';
+        setInputInvalidState(batchUrlsInput, 'batchError', false);
         if (batchErrorEl) batchErrorEl.classList.add('hidden');
         syncBatchCardUi();
     }
 
     async function importBatchTxtFile(file) {
         if (!file) return;
+        setBatchExpanded(true);
         const lowerName = String(file.name || '').toLowerCase();
         const isTxt = lowerName.endsWith('.txt') || file.type === 'text/plain';
         if (!isTxt) {
@@ -2225,6 +2364,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!batchUrlsInput.value.trim()) {
                 importedBatchFileName = '';
             }
+            setInputInvalidState(batchUrlsInput, 'batchError', false);
             if (batchErrorEl) batchErrorEl.classList.add('hidden');
             syncBatchCardUi();
         });
@@ -2242,6 +2382,31 @@ document.addEventListener('DOMContentLoaded', () => {
             const file = batchTxtFileInput.files && batchTxtFileInput.files[0];
             if (file) importBatchTxtFile(file);
             batchTxtFileInput.value = '';
+        });
+    }
+
+    if (batchCard) {
+        const hasDraggedFilesOnCard = (e) => (
+            e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')
+        );
+        batchCard.addEventListener('dragenter', (e) => {
+            if (!hasDraggedFilesOnCard(e)) return;
+            e.preventDefault();
+            if (!batchExpanded) setBatchExpanded(true);
+            if (batchInputShell) batchInputShell.classList.add('is-dragover');
+        });
+        batchCard.addEventListener('dragover', (e) => {
+            if (!hasDraggedFilesOnCard(e)) return;
+            e.preventDefault();
+            if (!batchExpanded) setBatchExpanded(true);
+        });
+        batchCard.addEventListener('drop', (e) => {
+            if (!hasDraggedFilesOnCard(e)) return;
+            if (batchInputShell && batchInputShell.contains(e.target)) return;
+            e.preventDefault();
+            if (batchInputShell) batchInputShell.classList.remove('is-dragover');
+            const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+            if (file) importBatchTxtFile(file);
         });
     }
 
@@ -2573,9 +2738,11 @@ document.addEventListener('DOMContentLoaded', () => {
             const urls = parseBatchUrlsFromText(batchUrlsInput ? batchUrlsInput.value : '');
             if (!urls.length) {
                 showError({ key: 'errEmptyBatchUrls' }, 'batchError');
+                setInputInvalidState(batchUrlsInput, 'batchError', true);
                 if (batchUrlsInput) batchUrlsInput.focus();
                 return;
             }
+            setInputInvalidState(batchUrlsInput, 'batchError', false);
             if (batchErrorEl) batchErrorEl.classList.add('hidden');
             const fileName = importedBatchFileName || 'batch_urls.txt';
             const file = new File([urls.join('\n') + '\n'], fileName, { type: 'text/plain' });
@@ -3595,8 +3762,19 @@ document.addEventListener('DOMContentLoaded', () => {
 
     async function fetchAndRenderSubtitles() {
         const rawTargetUrl = currentExtractedUrl || (urlInput ? urlInput.value.trim() : '');
+        if (!rawTargetUrl) {
+            showError({ key: 'errEmptyUrl' });
+            setInputInvalidState(urlInput, 'error', true);
+            if (urlInput) urlInput.focus();
+            return;
+        }
         const urlCheck = normalizeAndValidateMediaUrl(rawTargetUrl);
-        if (!urlCheck.valid) return showError({ key: 'errInvalidUrl' });
+        if (!urlCheck.valid) {
+            showError({ key: 'errInvalidUrl' });
+            setInputInvalidState(urlInput, 'error', true);
+            if (urlInput) urlInput.focus();
+            return;
+        }
         const targetUrl = urlCheck.url;
         if (!extractSubBtn || !subtitlePanel) return;
 
@@ -3671,8 +3849,19 @@ document.addEventListener('DOMContentLoaded', () => {
     if (subAiTranscribeBtn) {
         subAiTranscribeBtn.addEventListener('click', async () => {
             const rawTargetUrl = currentExtractedUrl || (urlInput ? urlInput.value.trim() : '');
+            if (!rawTargetUrl) {
+                showError({ key: 'errEmptyUrl' });
+                setInputInvalidState(urlInput, 'error', true);
+                if (urlInput) urlInput.focus();
+                return;
+            }
             const urlCheck = normalizeAndValidateMediaUrl(rawTargetUrl);
-            if (!urlCheck.valid) return showError({ key: 'errInvalidUrl' });
+            if (!urlCheck.valid) {
+                showError({ key: 'errInvalidUrl' });
+                setInputInvalidState(urlInput, 'error', true);
+                if (urlInput) urlInput.focus();
+                return;
+            }
             const targetUrl = urlCheck.url;
             if (subAiTranscribeBtn.disabled) return;
 
@@ -4435,6 +4624,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     return;
                 }
                 if (action === 'batch-download') {
+                    setBatchExpanded(true);
                     const batchCardEl = document.getElementById('batchCard');
                     if (batchCardEl) batchCardEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
                     const batchUrlsEl = document.getElementById('batchUrlsInput');

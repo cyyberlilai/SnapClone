@@ -103,8 +103,30 @@ console.log(JSON.stringify({{ zhEmpty, enEmpty, zhLarge, enLarge, zhParse, enPar
         self.assertIn("245.3 MB", data["zhLarge"])
         self.assertIn("Cloud limit is 200 MB", data["enLarge"])
         self.assertIn("245.3 MB", data["enLarge"])
-        self.assertTrue(data["zhParse"].startswith("解析失败: 请输入有效的 http/https 链接"))
-        self.assertTrue(data["enParse"].startswith("Extraction failed: Please enter a valid http/https URL"))
+        self.assertTrue(data["zhParse"].startswith("解析失败: 链接格式无效，请以 http:// 或 https:// 开头"))
+        self.assertTrue(data["enParse"].startswith("Extraction failed: Invalid URL format"))
+
+    def test_empty_vs_invalid_url_and_aria_invalid_linkage(self):
+        with open(SCRIPT_JS_PATH, "r", encoding="utf-8") as fh:
+            script_text = fh.read()
+        with open(I18N_JS_PATH, "r", encoding="utf-8") as fh:
+            i18n_text = fh.read()
+
+        self.assertIn("showError({ key: 'errEmptyUrl' })", script_text)
+        self.assertIn("showError({ key: 'errInvalidUrl' })", script_text)
+        self.assertIn("inputEl.setAttribute('aria-invalid', 'true');", script_text)
+        self.assertIn("inputEl.setAttribute('aria-describedby', errorElId);", script_text)
+        self.assertIn("inputEl.classList.add('is-invalid');", script_text)
+        self.assertIn('class="error-msg-icon" aria-hidden="true"', script_text)
+        # Ensure error icon uses vector shapes instead of SVG <text>i</text> that leaks into textContent/screen readers
+        render_match = re.search(
+            r"function renderErrorMessageElement\(el, msg\)\s*\{([\s\S]*?)\n    \}",
+            script_text,
+        )
+        self.assertIsNotNone(render_match)
+        self.assertNotIn("<text", render_match.group(1))
+        self.assertIn('errEmptyUrl: "请先粘贴要解析的链接"', i18n_text)
+        self.assertIn('errInvalidUrl: "链接格式无效，请以 http:// 或 https:// 开头"', i18n_text)
 
 
 if __name__ == "__main__":
